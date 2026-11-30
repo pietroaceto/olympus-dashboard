@@ -441,3 +441,39 @@ button.danger-filled { background: var(--error); color: #fff; }
 .st-habit-yes { color: var(--ok); }
 .st-habit-no { color: var(--warn); }
 .habit { color: var(--on-surface-var); }
+
+/* ------------------------------------------------------------------
+ *  Liste dei giorni compatte e scorrevoli
+ *  (Disponibili, Indisponibili e Contattati non si allungano all'infinito)
+ * ------------------------------------------------------------------ */
+.zone-body .chip, .contacted .chip { min-height: 24px; padding: 0 0 0 6px; gap: 4px; font-size: .75rem; line-height: 1.2;
+  border-left-width: 3px; border-radius: 6px; }
+.zone-body .chip:not(:has(.icon-btn)), .contacted .chip:not(:has(.icon-btn)) { padding-right: 6px; }
+.zone-body .chip .chip-level, .contacted .chip .chip-level { font-size: .625rem; padding: 1px 4px; }
+.zone-body .chip .chip-sub, .contacted .chip .chip-sub { font-size: .625rem; }
+.zone-body .chip .icon-btn.sm, .contacted .chip .icon-btn.sm { width: 22px; height: 22px; }
+.zone-body .chip .icon-btn.sm .material-symbols-outlined, .contacted .chip .icon-btn.sm .material-symbols-outlined { font-size: 15px; }
+.zone-body, .contacted .col-body { gap: 2px; }
+
+/* al massimo ~7 righe visibili, poi si scorre */
+.zone-body, .contacted .col-body { max-height: 186px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 2px; }
+/* nella vista espansa del giorno c'è più spazio */
+.day.expanded .zone-body { max-height: 40vh; }
+
+/* ------------------------------------------------------------------
+ *  Elenco giocatori compatto e sempre scorrevole
+ * ------------------------------------------------------------------ */
+#players-list { gap: 3px; scrollbar-width: thin; overscroll-behavior: contain; }
+.pcard { padding: 4px 6px 4px 9px; border-left-width: 3px; border-radius: 8px; }
+.pcard-top { gap: 4px; min-height: 24px; }
+.pcard-name { font-size: .8125rem; }
+.pcard .chip-level { font-size: .625rem; padding: 1px 4px; }
+.pcard .wa { width: 22px; height: 22px; }
+.pcard .wa svg { width: 16px; height: 16px; }
+.pcard .aff { font-size: 16px !important; }
+.pcard-meta { font-size: .6875rem; gap: 2px 8px; margin-top: 0; line-height: 1.3; }
+.pcard-meta .material-symbols-outlined { font-size: 12px; }
+.pcard-note { font-size: .6875rem; margin-top: 0; line-height: 1.3; }
+/* su schermi stretti il pannello non è più alto quanto la finestra: la lista si ferma comunque */
+@media (max-width: 1000px) { #players-list { max-height: 60vh; } }
+.pcard-meta .sex { font-weight: 700; }

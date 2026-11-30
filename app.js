@@ -1162,7 +1162,7 @@ function playerCard(p, sel, nMatches, aff = 0) {
   if (waNumber(p.telefono)) top.append(waButton(p, sel));
   top.append(el("span", "chip-level", fmtLevel(p.livello)));
   const meta = el("div", "pcard-meta");
-  meta.append(el("span", "", p.sesso === "M" ? "♂ Uomo" : "♀ Donna"));
+  meta.append(Object.assign(el("span", "sex", p.sesso === "M" ? "♂" : "♀"), { title: p.sesso === "M" ? "Uomo" : "Donna" }));
   if (hasHabit(p)) meta.append(el("span", "habit", habitSummary(p)));
   if (sel) {
     const a = getAvail(sel.date, p.id);
@@ -1170,7 +1170,7 @@ function playerCard(p, sel, nMatches, aff = 0) {
     meta.append(el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, sel.date)));
     if (sel.contacted.includes(p.id)) { const s = el("span", "st-contacted"); s.append(icon("call"), document.createTextNode("contattato")); meta.append(s); }
   }
-  if (nMatches) meta.append(el("span", "", `${nMatches} partit${nMatches === 1 ? "a" : "e"} in settimana`));
+  if (nMatches) meta.append(Object.assign(el("span", "", `${nMatches} partit${nMatches === 1 ? "a" : "e"}`), { title: "Partite in questa settimana" }));
   c.append(top, meta);
   if (p.note) c.append(el("div", "pcard-note", p.note));
   c.addEventListener("click", () => openPlayerDialog(p.id));
