@@ -515,19 +515,22 @@ function matchText(m) {
   const found = m.players.map((id) => state.players.get(id)).filter(Boolean);
   const pool = { M: found.filter((p) => p.sesso === "M"), F: found.filter((p) => p.sesso === "F") };
   const order = [...Array(t.need.M).fill("M"), ...Array(t.need.F).fill("F")];
-  const rows = order.map((sx, i) => {
+  // un rigo per posto: i posti liberi restano "🎾" vuoti
+  const rows = order.map((sx) => {
     const p = pool[sx].shift();
-    return `${i + 1}. ${p ? `${p.nome} ${p.cognome}` : `_posto libero (${sx === "M" ? "uomo" : "donna"})_`}`;
+    return p ? `🎾 ${p.nome} ${p.cognome}` : "🎾";
   });
+  const free = Math.max(0, 4 - m.players.length);
   const lines = [
-    `🎾 *Partita ${t.adj}*`,
-    `📅 ${capFirst(fmtLong.format(parse(m.date)))} · ore ${m.time}`,
+    free ? "🟢 *PARTITA APERTA* 🟢" : "🔴 *PARTITA CHIUSA* 🔴",
+    `📅 ${capFirst(fmtLong.format(parse(m.date)))}`,
+    `🕙 Ore ${m.time}`,
+    `👥 Partita ${t.adj}`,
   ];
   const lv = matchLevel(m);
   if (lv !== null) lines.push(`📊 Livello ~${lv.toFixed(1)}`);
-  lines.push("", ...rows, "");
-  const free = Math.max(0, 4 - m.players.length);
-  lines.push(free ? `👉 Cerchiamo ancora ${free} giocator${free === 1 ? "e" : "i"}!` : "✅ Partita completa");
+  lines.push("", ...rows);
+  if (free) lines.push("", `👉 Cerchiamo ancora ${free} giocator${free === 1 ? "e" : "i"}!`);
   return lines.join("\n");
 }
 
