@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planner Padel</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- LOGIN -->
+  <section id="login" class="login" hidden>
+    <form id="login-form">
+      <h1>🎾 Planner Padel</h1>
+      <input id="email" type="email" placeholder="Email" required autocomplete="username">
+      <input id="password" type="password" placeholder="Password" required autocomplete="current-password">
+      <button type="submit" class="primary">Entra</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </section>
+
+  <!-- APP -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="left">
+        <h1>🎾 Planner Padel</h1>
+        <div class="weeknav">
+          <button id="prev-week" class="ghost" title="Settimana precedente">‹</button>
+          <button id="today-week" class="ghost">Oggi</button>
+          <button id="next-week" class="ghost" title="Settimana successiva">›</button>
+          <span id="week-label"></span>
+        </div>
+      </div>
+      <div class="right">
+        <span id="user-email"></span>
+        <button id="logout" class="ghost">Esci</button>
+        <button id="cleanup" class="ghost" title="Elimina partite e disponibilità più vecchie di 30 giorni (con backup)">🧹 Pulizia</button>
+        <button id="add-player" class="primary">+ Giocatore</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section id="days" class="days"></section>
+
+      <aside id="players-panel" class="panel">
+        <h2 class="col-head" data-collapse="panel:players"><span class="chev"></span> Giocatori <span id="players-count" class="muted"></span></h2>
+        <div id="filter-banner" class="banner" hidden></div>
+        <input id="player-search" type="search" placeholder="Cerca giocatore…">
+        <div id="players-list"></div>
+        <p class="hint">Trascina un giocatore su un giorno o su una partita. Trascinalo qui per toglierlo.</p>
+      </aside>
+    </div>
+
+    <section class="notes">
+      <h2 class="col-head" data-collapse="notes"><span class="chev"></span> Note generali</h2>
+      <textarea id="general-notes" rows="4" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise)…"></textarea>
+      <div id="notes-status" class="hint"></div>
+    </section>
+  </div>
+
+  <!-- DIALOG GIOCATORE -->
+  <dialog id="player-dialog">
+    <form id="player-form">
+      <h2 id="player-dialog-title">Nuovo giocatore</h2>
+      <div class="row2">
+        <label>Nome <input name="nome" required maxlength="40"></label>
+        <label>Cognome <input name="cognome" required maxlength="40"></label>
+      </div>
+      <div class="row2">
+        <label>Sesso
+          <select name="sesso" required>
+            <option value="M">Uomo</option>
+            <option value="F">Donna</option>
+          </select>
+        </label>
+        <label>Livello (0–7)
+          <input name="livello" type="number" min="0" max="7" step="0.5" value="3">
+        </label>
+      </div>
+      <label>Note <textarea name="note" rows="3" maxlength="500"></textarea></label>
+      <div class="actions">
+        <button type="button" id="player-delete" class="danger" hidden>Elimina</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost" data-close>Annulla</button>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG PARTITA -->
+  <dialog id="match-dialog">
+    <form id="match-form">
+      <h2 id="match-dialog-title">Nuova partita</h2>
+      <p id="match-dialog-date" class="muted"></p>
+      <div class="row2">
+        <label>Orario <input name="time" type="time" required value="18:00"></label>
+        <label>Tipo
+          <select name="type" required>
+            <option value="M">Maschile (4 uomini)</option>
+            <option value="X">Misto (2 uomini + 2 donne)</option>
+            <option value="F">Femminile (4 donne)</option>
+          </select>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="button" id="match-delete" class="danger" hidden>Elimina</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost" data-close>Annulla</button>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG STATO GIOCATORE NEL GIORNO -->
+  <dialog id="status-dialog">
+    <form id="status-form">
+      <h2 id="status-title"></h2>
+      <label>Stato
+        <select name="status">
+          <option value="available">Disponibile</option>
+          <option value="unavailable">Indisponibile</option>
+          <option value="">Nessuna risposta</option>
+        </select>
+      </label>
+      <div id="status-times" class="row2">
+        <label>Dalle <input type="time" name="from"></label>
+        <label>Alle <input type="time" name="to"></label>
+      </div>
+      <p class="hint">Con una fascia oraria il giocatore compare solo per le partite comprese in quella fascia.</p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="ghost" data-close>Annulla</button>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

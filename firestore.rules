@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Solo gli utenti autorizzati possono leggere e scrivere.
+    // Sostituisci le email con quelle reali dei tuoi utenti.
+    function isAllowed() {
+      return request.auth != null
+          && request.auth.token.email in [
+               "utente1@esempio.it",
+               "utente2@esempio.it"
+             ];
+    }
+
+    match /players/{id}      { allow read, write: if isAllowed(); }
+    match /matches/{id}      { allow read, write: if isAllowed(); }
+    match /availability/{id} { allow read, write: if isAllowed(); }
+    match /notes/{id}        { allow read, write: if isAllowed(); }
+  }
+}

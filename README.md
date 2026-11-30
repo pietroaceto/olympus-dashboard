@@ -1,0 +1,47 @@
+# Planner Padel (Firebase + Firestore)
+
+Web app per organizzare le partite di padel di un centro sportivo.
+HTML/CSS/JS puro, nessuna build.
+
+## Funzioni
+
+- Vista settimanale (lun–dom) con navigazione tra le settimane.
+- Per ogni giorno: partite (con orario e tipo), elenco **Disponibili** e **Indisponibili**.
+- Tipi di partita: Maschile (4 uomini), Misto (2 uomini + 2 donne), Femminile (4 donne).
+- Pannello giocatori a destra, con pulsante **+ Giocatore** in alto a destra (nome, cognome, sesso, livello, note, modificabili).
+- Cliccando una partita, il pannello mostra solo i giocatori compatibili per sesso, orario e disponibilità.
+- Drag & drop: dal pannello ai giorni e alle partite, tra giorni e tra partite. Trascinando sul pannello si toglie il giocatore.
+
+## Configurazione
+
+1. Apri `firebase-config.js` e incolla la tua `firebaseConfig` (la stessa che avevi in `app.js`).
+2. Console Firebase > Firestore > **Regole**: incolla `firestore.rules`, metti le email reali dei tuoi utenti e **Pubblica**. Le collezioni sono cambiate (`players`, `matches`, `availability`), quindi le vecchie regole non bastano.
+
+## Avvio in locale
+
+    cd dashboard
+    python3 -m http.server 8000
+
+poi apri http://localhost:8000
+
+## Pubblicazione (opzionale)
+
+    npm install -g firebase-tools
+    firebase login
+    firebase init hosting     # cartella pubblica: . (punto)
+    firebase deploy
+
+## Struttura dati
+
+- `players`: nome, cognome, sesso (M/F), livello (0–7), note
+- `matches`: date (YYYY-MM-DD), time (HH:MM), type (M/X/F), players (array di id)
+- `availability`: id `data_idGiocatore`, con date, playerId, status (available/unavailable), from, to
+- Pulizia: il pulsante "🧹 Pulizia" elimina partite e disponibilità più vecchie di 30 giorni, dopo conferma e con download di un backup JSON. Giocatori e note non vengono toccati.
+- `notes`: un solo documento `general` con le note generali in fondo alla pagina (salvataggio automatico)
+
+## Regole
+
+- Una partita dura 90 minuti: un giocatore non può stare in due partite sovrapposte.
+- Trascinare tra giorni diversi sposta il giocatore; dal pannello è una copia.
+- Il drag & drop non funziona sui browser touch: da telefono clicca un giocatore dentro un giorno per cambiarne lo stato.
+- Le regole Firestore devono includere `players`, `matches`, `availability` e `notes`, e la tua email nell'elenco: altrimenti i salvataggi falliscono con "permesso negato".
