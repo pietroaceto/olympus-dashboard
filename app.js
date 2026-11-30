@@ -23,7 +23,7 @@ const TYPES = {
   F: { label: "Femminile", adj: "femminile", need: { M: 0, F: 4 } },
 };
 const DAY_NAMES = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
-const LEVEL_RANGE = 1; // partita selezionata: livello medio ±1
+const LEVEL_RANGE = 1; // intervallo proposto dal pulsante "Filtra livello" (media partita ±1)
 
 /* ------------------------------------------------------------------ *
  *  Utilità
@@ -959,10 +959,10 @@ function renderPlayers() {
 
   let arr = [...state.players.values()];
   const total = arr.length;
-  // partita selezionata: compatibili per sesso/orario/disponibilità e livello medio ±1 (chi non ha livello resta)
+  // partita selezionata: compatibili per sesso/orario/disponibilità.
+  // Il livello NON filtra in automatico: si usano i filtri manuali (il banner propone media ±1).
   const lv = sel ? matchLevel(sel) : null;
   if (sel) arr = arr.filter((p) => eligibleFor(sel, p));
-  if (lv !== null) arr = arr.filter((p) => !hasLevel(p) || Math.abs(Number(p.livello) - lv) <= LEVEL_RANGE);
   // filtri manuali
   if (state.filterDay !== "") arr = arr.filter((p) => playsOnDay(p, Number(state.filterDay)));
   if (state.filterMin !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) >= Number(state.filterMin));
@@ -993,13 +993,25 @@ function renderPlayers() {
       Object.assign(el("strong"), { textContent: `${fmtWeekday.format(d)} ${fmtDayMonth.format(d)} · ${sel.time} · ${TYPES[sel.type].label}` }),
       document.createTextNode(` (${arr.length})`),
     );
-    if (lv !== null) {
-      txt.append(el("br"), el("span", "muted",
-        `Livello ${Math.max(0, lv - LEVEL_RANGE).toFixed(1)}–${Math.min(7, lv + LEVEL_RANGE).toFixed(1)} (media partita ${lv.toFixed(1)})`));
-    }
+    if (lv !== null) txt.append(el("br"), el("span", "muted", `Livello medio della partita: ${lv.toFixed(1)}`));
+    const btns = el("div", "banner-btns");
     const btn = el("button", "ghost", "Mostra tutti");
     btn.addEventListener("click", () => { state.selectedMatchId = null; render(); });
-    banner.append(txt, btn);
+    btns.append(btn);
+    if (lv !== null) {
+      // propone media ±1 (arrotondata ai mezzi punti) impostando i filtri manuali
+      const lo = Math.max(0, Math.floor((lv - LEVEL_RANGE) * 2) / 2);
+      const hi = Math.min(7, Math.ceil((lv + LEVEL_RANGE) * 2) / 2);
+      const f = el("button", "ghost", `Filtra livello ${lo.toFixed(1)}–${hi.toFixed(1)}`);
+      f.title = "Imposta i filtri di livello a media partita ±1";
+      f.addEventListener("click", () => {
+        state.filterMin = $("filter-min").value = String(lo);
+        state.filterMax = $("filter-max").value = String(hi);
+        renderPlayers();
+      });
+      btns.append(f);
+    }
+    banner.append(txt, btns);
   } else {
     banner.hidden = true;
   }
@@ -1026,7 +1038,8 @@ function waButton(p, sel) {
   a.rel = "noopener";
   a.draggable = false;
   a.title = sel ? "Scrivi su WhatsApp (invito alla partita selezionata)" : "Scrivi su WhatsApp";
-  a.append(icon("chat"));
+  // logo WhatsApp (tracciato da Simple Icons, licenza CC0)
+  a.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>';
   a.addEventListener("click", (e) => {
     e.stopPropagation();
     // con una partita selezionata il giocatore finisce tra i contattati

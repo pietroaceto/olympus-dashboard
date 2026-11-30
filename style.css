@@ -243,10 +243,10 @@ label > input, label > select, label > textarea { margin-top: 4px; }
 .aff.bad { color: var(--error); }
 
 /* WhatsApp */
-.wa { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #25d366; color: #fff;
-  flex: none; text-decoration: none; transition: box-shadow .15s; }
-.wa .material-symbols-outlined { font-size: 16px; font-variation-settings: "FILL" 1; }
-.wa:hover { box-shadow: var(--e2); }
+.wa { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #25d366;
+  flex: none; text-decoration: none; transition: background-color .15s; }
+.wa svg { width: 20px; height: 20px; display: block; }
+.wa:hover { background: rgba(37, 211, 102, .12); }
 
 /* ------------------------------------------------------------------
  *  Parte bassa: note generali + cose da fare
@@ -317,3 +317,6 @@ dialog.day-dialog { width: calc(100vw - 48px); max-width: 1600px; height: calc(1
   dialog.day-dialog { width: 100vw; height: 100vh; max-width: none; border-radius: 0; }
   .day-dialog-inner { overflow-y: auto; height: 100%; }
 }
+
+/* pulsanti nel riquadro della partita selezionata */
+.banner-btns { display: flex; gap: 6px; flex-wrap: wrap; }
