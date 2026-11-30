@@ -1,4 +1,4 @@
-# Planner Padel (Firebase + Firestore)
+# Padel Planner (Firebase + Firestore)
 
 Web app per organizzare le partite di padel di un centro sportivo.
 HTML/CSS/JS puro, nessuna build.
@@ -33,9 +33,11 @@ poi apri http://localhost:8000
 
 ## Struttura dati
 
-- `players`: nome, cognome, sesso (M/F), livello (0–7), telefono (per WhatsApp), giorni (giorni abituali, 0 = lun … 5 = sab), note
+- `players`: nome, cognome, sesso (M/F), livello (0–7), telefono (per WhatsApp), giorni (giorni abituali, 0 = lun … 5 = sab), orari (fascia abituale per giorno: {"0": {from, to}}; vuoti = tutto il giorno), note. La disponibilità segnata per una data precisa ha la precedenza su quella abituale
 - `matches`: date (YYYY-MM-DD), time (HH:MM), type (M/X/F), players (array di id), contacted (array di id), rating (voto di equilibrio 1–5), ratedPlayers (giocatori al momento del voto)
-- `notes/todo`: lista "Cose da fare" condivisa (items: id, text, done)
+- `notes/todo`: lista "Cose da fare" condivisa (items: id, text, done, assignees = uid dei collaboratori assegnati)
+- `notes/collaborators`: collaboratori che usano il planner (people: uid → email, name, phone, color). Chi accede viene aggiunto da solo; il nome si usa nei tag @Nome, il colore per etichette e avatar
+- `notes/notifications`: notifiche per utente (inbox: uid → ultime 50 notifiche con kind note/todo, from, text, todoId, at, read)
 - `notes/pairs`: affinità tra giocatori calcolata dai voti di equilibrio (somma e numero dei voti per coppia). Resta anche dopo la Pulizia.
 - `availability`: id `data_idGiocatore`, con date, playerId, status (available/unavailable), from, to
 - Pulizia: il pulsante "🧹 Pulizia" elimina partite e disponibilità più vecchie di 30 giorni, dopo conferma e con download di un backup JSON. Giocatori e note non vengono toccati.

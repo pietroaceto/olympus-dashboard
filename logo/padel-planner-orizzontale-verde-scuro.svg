@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 372 72" width="372" height="72" role="img" aria-label="Padel Planner">
+  <rect width="372" height="72" fill="#00352F"/>
+  <g transform="translate(4 4)">
+  <rect x="14" y="4" width="36" height="41" rx="18" fill="#9EE6D6"/>
+  <path d="M23 41L29.5 50H34.5L41 41Z" fill="#7FD3C2"/>
+  <path d="M29.6 44.5L32 41.2L34.4 44.5Z" fill="#00241F"/>
+  <rect x="28.5" y="48" width="7" height="13" rx="2.5" fill="#C8F2E8"/>
+  <path d="M28.5 53H35.5M28.5 56.5H35.5" stroke="#3FB3A2" stroke-width="1.2"/>
+  <circle cx="23" cy="15" r="2.8" fill="#00352F"/><circle cx="32" cy="15" r="2.8" fill="#00352F"/><circle cx="41" cy="15" r="2.8" fill="#00352F"/>
+  <circle cx="23" cy="24" r="2.8" fill="#00352F"/><circle cx="32" cy="24" r="2.8" fill="#00352F"/><circle cx="41" cy="24" r="3.4" fill="#CBEA2B"/>
+  <circle cx="23" cy="33" r="2.8" fill="#00352F"/><circle cx="32" cy="33" r="2.8" fill="#00352F"/><circle cx="41" cy="33" r="2.8" fill="#00352F"/>
+  </g>
+  <text x="82" y="48" font-family="'Montserrat','Poppins','Segoe UI',system-ui,-apple-system,sans-serif" font-size="34" font-weight="800" letter-spacing="-0.5" fill="#FFFFFF">Padel<tspan dx="9" font-weight="500" fill="#CBEA2B">Planner</tspan></text>
+</svg>

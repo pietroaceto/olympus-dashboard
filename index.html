@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Planner Padel</title>
+  <title>Padel Planner</title>
+  <link rel="icon" href="logo/padel-plan-simbolo-verde.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Montserrat:wght@500;800&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=block">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -15,7 +16,7 @@
   <!-- LOGIN -->
   <section id="login" class="login" hidden>
     <form id="login-form" class="surface">
-      <h1><span class="material-symbols-outlined brand">sports_tennis</span> Planner Padel</h1>
+      <h1><img src="logo/padel-plan-simbolo-verde.svg" class="logo" alt=""><span class="wordmark"><b>Padel</b> <span>Planner</span></span></h1>
       <input id="email" type="email" placeholder="Email" required autocomplete="username">
       <input id="password" type="password" placeholder="Password" required autocomplete="current-password">
       <button type="submit" class="primary">Entra</button>
@@ -27,7 +28,7 @@
   <div id="app" hidden>
     <header class="topbar">
       <div class="left">
-        <h1><span class="material-symbols-outlined brand">sports_tennis</span> Planner Padel</h1>
+        <h1><img src="logo/padel-plan-simbolo-verde.svg" class="logo" alt=""><span class="wordmark"><b>Padel</b> <span>Planner</span></span></h1>
         <div class="weeknav">
           <button id="prev-week" class="icon-btn" title="Settimana precedente" aria-label="Settimana precedente"><span class="material-symbols-outlined">chevron_left</span></button>
           <button id="today-week" class="outlined">Oggi</button>
@@ -36,7 +37,9 @@
         </div>
       </div>
       <div class="right">
-        <span id="user-email"></span>
+        <span id="user-email" title="Impostazioni: come aprire WhatsApp"></span>
+        <button id="notif-btn" class="icon-btn bell" aria-label="Notifiche"><span class="material-symbols-outlined">notifications</span><span id="notif-badge" class="badge-count" hidden></span></button>
+        <button id="collab-btn" class="icon-btn" title="Collaboratori: nomi per i tag e telefoni WhatsApp" aria-label="Collaboratori"><span class="material-symbols-outlined">group</span></button>
         <button id="cleanup" class="icon-btn" title="Pulizia: elimina partite e disponibilità più vecchie di 30 giorni (con backup)" aria-label="Pulizia"><span class="material-symbols-outlined">cleaning_services</span></button>
         <button id="logout" class="icon-btn" title="Esci" aria-label="Esci"><span class="material-symbols-outlined">logout</span></button>
         <button id="add-player" class="primary"><span class="material-symbols-outlined">person_add</span> Giocatore</button>
@@ -73,14 +76,22 @@
     <div class="bottom">
       <section class="notes surface">
         <h2 class="col-head" data-collapse="notes"><span class="chev"></span> Note generali</h2>
-        <textarea id="general-notes" rows="4" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise)…"></textarea>
+        <div class="hl-wrap">
+          <div id="notes-hl" class="hl-backdrop" aria-hidden="true"></div>
+          <textarea id="general-notes" rows="4" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise). Scrivi @ per menzionare un collaboratore…"></textarea>
+        </div>
+        <div id="notes-mentions" class="mentions" hidden></div>
         <div id="notes-status" class="hint"></div>
       </section>
 
       <section class="todo surface">
         <h2 class="col-head" data-collapse="todo"><span class="chev"></span> Cose da fare <span id="todo-count" class="muted"></span></h2>
+        <div id="todo-filter" class="seg">
+          <button type="button" data-f="all">Tutte</button>
+          <button type="button" data-f="mine">Assegnate a me</button>
+        </div>
         <form id="todo-form">
-          <input id="todo-input" placeholder="Aggiungi un'attività…" maxlength="200" autocomplete="off">
+          <input id="todo-input" placeholder="Aggiungi… (@Nome per assegnare)" maxlength="200" autocomplete="off">
           <button type="submit" class="icon-btn filled" title="Aggiungi" aria-label="Aggiungi"><span class="material-symbols-outlined">add</span></button>
         </form>
         <ul id="todo-list"></ul>
@@ -119,14 +130,10 @@
       <label>Telefono WhatsApp
         <input name="telefono" type="tel" maxlength="20" placeholder="333 1234567 (senza prefisso = Italia)">
       </label>
-      <fieldset class="days-pick">
-        <legend>Di solito disponibile</legend>
-        <label><input type="checkbox" name="giorni" value="0"> Lun</label>
-        <label><input type="checkbox" name="giorni" value="1"> Mar</label>
-        <label><input type="checkbox" name="giorni" value="2"> Mer</label>
-        <label><input type="checkbox" name="giorni" value="3"> Gio</label>
-        <label><input type="checkbox" name="giorni" value="4"> Ven</label>
-        <label><input type="checkbox" name="giorni" value="5"> Sab</label>
+      <fieldset class="avail-pick">
+        <legend>Disponibilità abituale</legend>
+        <div id="avail-rows"></div>
+        <p class="hint">Spunta i giorni in cui di solito gioca. Senza orari vale tutto il giorno.</p>
       </fieldset>
       <label>Note <textarea name="note" rows="3" maxlength="500"></textarea></label>
       <div class="actions">
@@ -144,7 +151,12 @@
       <h2 id="match-dialog-title">Nuova partita</h2>
       <p id="match-dialog-date" class="muted"></p>
       <div class="row2">
-        <label>Orario <input name="time" type="time" required value="18:00"></label>
+        <label>Orario
+          <span id="time-field" class="combo">
+            <input id="time-input" name="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" required>
+            <button type="button" id="time-btn" class="icon-btn sm" title="Scegli dall'elenco" aria-label="Scegli dall'elenco" aria-haspopup="listbox"><span class="material-symbols-outlined">arrow_drop_down</span></button>
+          </span>
+        </label>
         <label>Tipo
           <select name="type" required>
             <option value="M">Maschile (4 uomini)</option>
@@ -174,10 +186,11 @@
         </select>
       </label>
       <div id="status-times" class="row2">
-        <label>Dalle <input type="time" name="from"></label>
-        <label>Alle <input type="time" name="to"></label>
+        <label>Dalle <span id="status-from"></span></label>
+        <label>Alle <span id="status-to"></span></label>
       </div>
-      <p class="hint">Con una fascia oraria il giocatore compare solo per le partite comprese in quella fascia.</p>
+      <p id="status-habit" class="hint"></p>
+      <p class="hint">Con una fascia oraria il giocatore compare solo per le partite comprese in quella fascia. Per questa data vale al posto della disponibilità abituale.</p>
       <div class="actions">
         <span class="spacer"></span>
         <button type="button" class="text-btn" data-close>Annulla</button>
@@ -186,7 +199,37 @@
     </form>
   </dialog>
 
+  <!-- DIALOG COLLABORATORI -->
+  <dialog id="collab-dialog" class="collab-dialog">
+    <form id="collab-form">
+      <h2>Collaboratori</h2>
+      <p class="hint">Chi accede al planner compare qui da solo. Il nome si usa nei tag (@Nome, una sola parola); il telefono serve per avvisarlo su WhatsApp.</p>
+      <div id="collab-list"></div>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="text-btn" data-close>Annulla</button>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG DI CONFERMA (usato al posto di confirm()) -->
+  <dialog id="confirm-dialog" class="confirm-dialog">
+    <form method="dialog">
+      <span id="confirm-icon" class="material-symbols-outlined confirm-icon">help</span>
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button value="cancel" class="text-btn">Annulla</button>
+        <button value="ok" id="confirm-ok" class="primary">Conferma</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="menu" class="menu" popover></div>
+  <div id="notif-panel" class="notif-panel" popover></div>
+  <div id="mention-menu" class="menu mention-menu" popover="manual"></div>
   <div id="toast" class="toast" popover="manual"></div>
 
   <script type="module" src="app.js"></script>

@@ -71,10 +71,17 @@ function iconBtn(name, title, onClick, cls = "") {
 }
 
 // Snackbar: è un popover, così resta visibile anche sopra le finestre aperte
+// action (facoltativa): {label, onClick(button)} → pulsante sulla destra della snackbar
 let toastTimer;
-function toast(msg, ms = 4000) {
+function toast(msg, ms = 4000, action = null) {
   const t = $("toast");
-  t.textContent = msg;
+  t.replaceChildren(el("span", "toast-msg", msg));
+  if (action) {
+    const b = el("button", "toast-action", action.label);
+    b.type = "button";
+    b.addEventListener("click", () => action.onClick(b));
+    t.append(b);
+  }
   try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch { t.hidden = false; }
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { try { t.hidePopover(); } catch { t.hidden = true; } }, ms);
@@ -83,27 +90,41 @@ function toast(msg, ms = 4000) {
 /* ------------------------------------------------------------------ *
  *  Menu a comparsa (stile Material): un solo menu aperto alla volta
  * ------------------------------------------------------------------ */
-function openMenu(anchor, items) {
+// opts: {cls: classe in più, align: "right" | "left", selected: indice da mostrare (menu che si scorre)}
+function openMenu(anchor, items, opts = {}) {
   const menu = $("menu");
+  menu.className = "menu" + (opts.cls ? " " + opts.cls : "");
   // con una finestra modale aperta il menu deve stare dentro di lei, altrimenti non è cliccabile
   const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
   if (menu.parentElement !== host) host.append(menu);
-  menu.replaceChildren(...items.map(({ icon: ic, label, onClick }) => {
-    const b = el("button", "menu-item");
+  menu.replaceChildren(...items.map(({ icon: ic, label, onClick, danger }) => {
+    const b = el("button", "menu-item" + (danger ? " danger" : ""));
     b.type = "button";
     b.append(icon(ic), el("span", "", label));
     b.addEventListener("click", (e) => { e.stopPropagation(); menu.hidePopover(); onClick(); });
     return b;
   }));
-  menu.showPopover();
-  // posizione: sotto il pulsante, allineato a destra, senza uscire dallo schermo
   const r = anchor.getBoundingClientRect();
+  // larghezza esplicita: come il campo per gli elenchi a scelta, altrimenti quanto il contenuto
+  menu.style.width = opts.align === "left" ? `${Math.max(r.width, 120)}px` : "max-content";
+  menu.showPopover();
+  // posizione: sotto il pulsante, senza uscire dallo schermo
   const w = menu.offsetWidth, h = menu.offsetHeight;
-  const left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8));
+  const x = opts.align === "left" ? r.left : r.right - w;
+  const left = Math.max(8, Math.min(x, innerWidth - w - 8));
   const top = r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4;
   Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
+  if (opts.selected >= 0) {
+    const sel = menu.children[opts.selected];
+    if (sel) { menu.scrollTop = sel.offsetTop - (menu.clientHeight - sel.offsetHeight) / 2; sel.focus(); }
+  }
 }
-addEventListener("scroll", () => { try { $("menu").hidePopover(); } catch { /* chiuso */ } }, true);
+// lo scorrimento della pagina chiude il menu (ma non quello dentro il menu stesso)
+addEventListener("scroll", (e) => {
+  const menu = $("menu");
+  if (e.target instanceof Node && menu.contains(e.target)) return;
+  try { menu.hidePopover(); } catch { /* chiuso */ }
+}, true);
 function explain(err) {
   if (err && err.code === "permission-denied") {
     return "permesso negato da Firestore. Pubblica le regole di firestore.rules (players, matches, availability, notes) e controlla che la tua email sia nell'elenco.";
@@ -131,7 +152,12 @@ const state = {
   filterMin: "",
   filterMax: "",
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
-  todos: [],                   // [{id, text, done}]
+  todos: [],                   // [{id, text, done, assignees:[uid]}]
+  collab: {},                  // uid -> {email, name, phone}: collaboratori che usano il planner
+  todoFilter: "all",           // "all" | "mine"
+  notifs: [],                  // notifiche dell'utente collegato [{id, kind, from, text, todoId, at, read}]
+  notesText: "",               // testo delle note come salvato (anche mentre qualcuno sta scrivendo)
+  loaded: {},                  // {notes, todos, collab, notifs}: dati già arrivati da Firestore
   dragging: null,              // {pid, from:{kind:'panel'|'avail'|'match'|'contacted', ...}}
 };
 let pendingRender = false;
@@ -219,6 +245,9 @@ onAuthStateChanged(auth, (user) => {
     subscribeNotes();
     subscribeMisc();
     subscribeWeek();
+    notifFirstLoad = true;
+    state.loaded = {};
+    registerMe();
   } else {
     unsubMisc.forEach((f) => f());
     unsubMisc = [];
@@ -265,17 +294,36 @@ function subscribeWeek() {
 // Documenti della collezione "notes" usati come archivio condiviso (le regole lo permettono già)
 const pairsRef = doc(db, "notes", "pairs");
 const todoRef = doc(db, "notes", "todo");
+const collabRef = doc(db, "notes", "collaborators");
+const notifRef = doc(db, "notes", "notifications");
+let notifFirstLoad = true;
 
 function subscribeMisc() {
   unsubMisc.forEach((f) => f());
   unsubMisc = [
+    onSnapshot(notifRef, (snap) => {
+      const me = auth.currentUser?.uid;
+      state.notifs = snap.exists() ? ((snap.data().inbox || {})[me] || []) : [];
+      state.loaded.notifs = true;
+      renderBell();
+    }, onErr),
+    onSnapshot(collabRef, (snap) => {
+      state.collab = snap.exists() ? (snap.data().people || {}) : {};
+      state.loaded.collab = true;
+      renderTodos();
+      renderBell();
+      renderMentions();
+      if ($("collab-dialog").open) renderCollabDialog();
+    }, onErr),
     onSnapshot(pairsRef, (snap) => {
       state.pairs = snap.exists() ? (snap.data().pairs || {}) : {};
       render();
     }, onErr),
     onSnapshot(todoRef, (snap) => {
       state.todos = snap.exists() ? (snap.data().items || []) : [];
+      state.loaded.todos = true;
       renderTodos();
+      renderBell();
     }, onErr),
   ];
 }
@@ -332,28 +380,43 @@ dayDialog.addEventListener("click", (e) => { if (e.target === dayDialog) dayDial
 const notesRef = doc(db, "notes", "general");
 const notesBox = $("general-notes");
 let notesTimer;
+let notesSavedText = ""; // ultimo testo salvato: serve a capire chi è stato menzionato di nuovo
 
 function subscribeNotes() {
   if (unsubNotes) unsubNotes();
   unsubNotes = onSnapshot(notesRef, (snap) => {
+    const text = snap.exists() ? (snap.data().text || "") : "";
+    state.notesText = text;
+    state.loaded.notes = true;
+    renderBell(); // una menzione tolta dalle note fa sparire la notifica
     if (snap.metadata.hasPendingWrites) return;
     if (document.activeElement === notesBox) return; // non sovrascrivere mentre scrivi
-    notesBox.value = snap.exists() ? (snap.data().text || "") : "";
+    notesBox.value = notesSavedText = text;
+    renderMentions();
   }, onErr);
 }
 async function saveNotes() {
   $("notes-status").textContent = "Salvataggio…";
+  const text = notesBox.value;
   const ok = await run(() => setDoc(notesRef, {
-    text: notesBox.value,
+    text,
     updatedAt: serverTimestamp(),
     updatedBy: auth.currentUser.email,
   }));
   $("notes-status").textContent = ok ? "Salvato" : "Salvataggio non riuscito";
+  if (!ok) return;
+  // proposta di avviso solo per le persone menzionate in questo salvataggio (non per sé stessi)
+  const before = mentionsIn(notesSavedText);
+  const added = [...mentionsIn(text)].filter((uid) => !before.has(uid) && uid !== auth.currentUser.uid);
+  notesSavedText = text;
+  offerNotify(added, "Hai menzionato");
+  pushNotifs(added, (uid) => ({ kind: "note", text: mentionSnippet(text, uid) }));
 }
 notesBox.addEventListener("input", () => {
   $("notes-status").textContent = "Modifiche non salvate…";
   clearTimeout(notesTimer);
-  notesTimer = setTimeout(saveNotes, 800);
+  notesTimer = setTimeout(saveNotes, 1500);
+  renderMentions();
 });
 notesBox.addEventListener("blur", () => {
   if ($("notes-status").textContent.startsWith("Modifiche")) { clearTimeout(notesTimer); saveNotes(); }
@@ -415,8 +478,13 @@ function eligibleFor(m, p) {
   return true;
 }
 
-function availLabel(a) {
-  if (!a) return "Nessuna risposta";
+function availLabel(a, p = null, date = null) {
+  if (!a) {
+    if (!p || !date || !hasHabit(p)) return "Nessuna risposta";
+    const h = habitFor(p, date);
+    if (!h) return "Di solito non disponibile";
+    return h.from || h.to ? `Di solito ${h.from || "…"}–${h.to || "…"}` : "Di solito disponibile";
+  }
   if (a.status === "unavailable") return "Indisponibile";
   return a.from || a.to ? `Disponibile ${a.from || "…"}–${a.to || "…"}` : "Disponibile";
 }
@@ -489,6 +557,8 @@ async function rateMatch(m, r) {
 /* ------------------------------------------------------------------ *
  *  WhatsApp
  * ------------------------------------------------------------------ */
+// logo WhatsApp (tracciato da Simple Icons, licenza CC0)
+const WA_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>';
 // Numero in formato internazionale senza "+" (wa.me lo richiede così). Senza prefisso si assume l'Italia.
 function waNumber(tel) {
   const raw = String(tel || "").trim();
@@ -508,6 +578,36 @@ function waLink(p, m) {
   const n = waNumber(p.telefono);
   return `https://wa.me/${n}` + (m ? `?text=${encodeURIComponent(inviteText(p, m))}` : "");
 }
+
+/* Come aprire WhatsApp (scelta salvata su questo PC):
+ *  - "app": WhatsApp Desktop/telefono con il link whatsapp:// → nessuna scheda nel browser
+ *  - "web": WhatsApp Web, sempre nella stessa scheda (non se ne accumulano altre) */
+const WA_MODE_STORE = "padel-wa-mode";
+let waMode = "app";
+try { waMode = localStorage.getItem(WA_MODE_STORE) || "app"; } catch { /* ignora */ }
+
+function openWhatsApp(number, text = "") {
+  const q = `phone=${number}` + (text ? `&text=${encodeURIComponent(text)}` : "");
+  if (waMode === "web") {
+    const w = window.open(`https://web.whatsapp.com/send?${q}`, "padel-whatsapp");
+    if (w) w.focus();
+  } else {
+    window.location.href = `whatsapp://send?${q}`;
+  }
+}
+
+// Menu sull'email in alto: scelta del modo di apertura
+$("user-email").addEventListener("click", (e) => {
+  const set = (mode) => {
+    waMode = mode;
+    try { localStorage.setItem(WA_MODE_STORE, mode); } catch { /* ignora */ }
+    toast(mode === "app" ? "WhatsApp si aprirà nell'app installata" : "WhatsApp si aprirà in WhatsApp Web");
+  };
+  openMenu(e.currentTarget, [
+    { icon: waMode === "app" ? "radio_button_checked" : "radio_button_unchecked", label: "WhatsApp: app installata", onClick: () => set("app") },
+    { icon: waMode === "web" ? "radio_button_checked" : "radio_button_unchecked", label: "WhatsApp: WhatsApp Web", onClick: () => set("web") },
+  ]);
+});
 
 // Messaggio da incollare nei gruppi (*grassetto* e _corsivo_ sono la formattazione di WhatsApp)
 function matchText(m) {
@@ -806,6 +906,7 @@ function matchCard(m, ex = false) {
   const more = iconBtn("more_vert", "Altre azioni", () => openMenu(more, [
     { icon: "edit", label: "Modifica partita", onClick: () => openMatchDialog(m.date, m) },
     { icon: "content_copy", label: "Copia per WhatsApp", onClick: () => copyMatch(m) },
+    { icon: "delete", label: "Elimina partita", danger: true, onClick: () => deleteMatch(m) },
   ]), "more");
   head.append(el("span", "chev"), el("span", "match-time", m.time), badge(`type-${m.type}`, "", t.label, "Tipo di partita"),
     badge("cnt", "group", `${m.players.length}/4`, "Giocatori in partita"));
@@ -975,6 +1076,8 @@ function renderPlayers() {
   if (sel && sel.players.length) arr.forEach((p) => aff.set(p.id, affinity(p.id, sel.players)));
   arr.sort((a, b) => {
     if (sel) {
+      const na = habitFit(sel, a) === "no" ? 1 : 0, nb = habitFit(sel, b) === "no" ? 1 : 0;
+      if (na !== nb) return na - nb; // in fondo chi di solito non è disponibile a quell'ora
       const fa = aff.get(a.id) || 0, fb = aff.get(b.id) || 0;
       if (fa !== fb) return fb - fa; // prima i più affini
       const ra = getAvail(sel.date, a.id) ? 0 : 1, rb = getAvail(sel.date, b.id) ? 0 : 1;
@@ -1033,15 +1136,14 @@ const AFFINITY_SHOW = 0.3; // soglia per mostrare "consigliato" / "poco affine"
 
 function waButton(p, sel) {
   const a = el("a", "wa");
-  a.href = waLink(p, sel);
-  a.target = "_blank";
-  a.rel = "noopener";
+  a.href = waLink(p, sel); // resta come link (es. clic destro → copia), ma il clic usa openWhatsApp
   a.draggable = false;
   a.title = sel ? "Scrivi su WhatsApp (invito alla partita selezionata)" : "Scrivi su WhatsApp";
-  // logo WhatsApp (tracciato da Simple Icons, licenza CC0)
-  a.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>';
+  a.innerHTML = WA_SVG;
   a.addEventListener("click", (e) => {
+    e.preventDefault();
     e.stopPropagation();
+    openWhatsApp(waNumber(p.telefono), sel ? inviteText(p, sel) : "");
     // con una partita selezionata il giocatore finisce tra i contattati
     if (sel && checkContact(p.id, sel).ok) {
       run(() => updateDoc(matchRef(sel.id), { contacted: arrayUnion(p.id) }));
@@ -1061,12 +1163,11 @@ function playerCard(p, sel, nMatches, aff = 0) {
   top.append(el("span", "chip-level", fmtLevel(p.livello)));
   const meta = el("div", "pcard-meta");
   meta.append(el("span", "", p.sesso === "M" ? "♂ Uomo" : "♀ Donna"));
-  if (p.giorni && p.giorni.length) {
-    meta.append(el("span", "", [...p.giorni].sort().map((i) => DAY_NAMES[i]).join(" ")));
-  }
+  if (hasHabit(p)) meta.append(el("span", "habit", habitSummary(p)));
   if (sel) {
     const a = getAvail(sel.date, p.id);
-    meta.append(el("span", a ? `st-${a.status}` : "", availLabel(a)));
+    const fit = a ? "" : habitFit(sel, p);
+    meta.append(el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, sel.date)));
     if (sel.contacted.includes(p.id)) { const s = el("span", "st-contacted"); s.append(icon("call"), document.createTextNode("contattato")); meta.append(s); }
   }
   if (nMatches) meta.append(el("span", "", `${nMatches} partit${nMatches === 1 ? "a" : "e"} in settimana`));
@@ -1104,7 +1205,7 @@ function openPlayerDialog(pid = null) {
     f.elements.telefono.value = p.telefono || "";
     f.elements.note.value = p.note || "";
   }
-  f.querySelectorAll('input[name="giorni"]').forEach((cb) => { cb.checked = !!p && (p.giorni || []).includes(Number(cb.value)); });
+  renderAvailRows(p);
   $("player-dialog").showModal();
 }
 
@@ -1117,9 +1218,11 @@ $("player-form").addEventListener("submit", async (e) => {
     sesso: fd.get("sesso"),
     livello: fd.get("livello") === "" ? null : Number(fd.get("livello")),
     telefono: fd.get("telefono").trim(),
-    giorni: fd.getAll("giorni").map(Number),
     note: fd.get("note").trim(),
   };
+  const habit = readAvailRows();
+  if (!habit) return; // orari non validi: messaggio già mostrato
+  Object.assign(data, habit);
   if (data.telefono && !waNumber(data.telefono)) { toast("Numero di telefono non valido"); return; }
   if (!data.nome || !data.cognome) return;
 
@@ -1160,6 +1263,46 @@ $("player-delete").addEventListener("click", async () => {
 let editingMatch = null;
 let matchDate = null;
 
+// Orari di inizio selezionabili: ogni 30 minuti dalle 14:00 alle 22:00 (l'ultima partita finisce alle 23:30)
+const SLOT_FIRST = 14 * 60, SLOT_LAST = 22 * 60, SLOT_STEP = 30, SLOT_DEFAULT = "18:00";
+const fromMin = (n) => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
+let timeSlots = [];
+const timeInput = $("time-input");
+function setMatchTime(t) {
+  timeInput.value = t;
+  timeInput.classList.remove("invalid");
+}
+// Orario scritto a mano → "HH:MM" (accetta 18, 930, 1830, 18.30, 18:30, 18h30); null se non valido
+function normTime(s) {
+  const m = String(s || "").trim().replace(/[.,h\s]+/gi, ":").match(/^(\d{1,2})(?::?(\d{2}))?$/);
+  if (!m) return null;
+  const h = Number(m[1]), mi = Number(m[2] || 0);
+  return h > 23 || mi > 59 ? null : `${pad(h)}:${pad(mi)}`;
+}
+timeInput.addEventListener("blur", () => {
+  const t = normTime(timeInput.value);
+  if (t) setMatchTime(t); else timeInput.classList.toggle("invalid", timeInput.value.trim() !== "");
+});
+timeInput.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); $("time-btn").click(); } });
+function fillTimeSlots(current) {
+  timeSlots = [];
+  for (let n = SLOT_FIRST; n <= SLOT_LAST; n += SLOT_STEP) timeSlots.push(fromMin(n));
+  // una partita già salvata con un orario fuori elenco (es. 18:15) resta selezionabile
+  if (current && !timeSlots.includes(current)) timeSlots.push(current), timeSlots.sort();
+  setMatchTime(current || SLOT_DEFAULT);
+}
+// Elenco orari a comparsa (stile mat-select): alto poche voci, si scorre, parte dall'orario scelto
+$("time-btn").addEventListener("click", (e) => {
+  e.preventDefault();
+  const cur = normTime(timeInput.value);
+  // si apre sull'orario scritto o, se non è in elenco, su quello più vicino
+  let near = 0;
+  if (cur) timeSlots.forEach((t, i) => { if (Math.abs(toMin(t) - toMin(cur)) < Math.abs(toMin(timeSlots[near]) - toMin(cur))) near = i; });
+  openMenu($("time-field"), timeSlots.map((t) => ({
+    icon: t === cur ? "check" : "", label: t, onClick: () => { setMatchTime(t); timeInput.focus(); },
+  })), { cls: "scroll", align: "left", selected: near });
+});
+
 function openMatchDialog(date, m = null) {
   editingMatch = m;
   matchDate = date;
@@ -1168,16 +1311,18 @@ function openMatchDialog(date, m = null) {
   $("match-dialog-title").textContent = m ? "Modifica partita" : "Nuova partita";
   $("match-dialog-date").textContent = fmtLong.format(parse(date));
   $("match-delete").hidden = !m;
-  if (m) { f.elements.time.value = m.time; f.elements.type.value = m.type; }
+  fillTimeSlots(m ? m.time : null);
+  if (m) f.elements.type.value = m.type;
   $("match-dialog").showModal();
 }
 
 $("match-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
-  const time = fd.get("time");
+  const time = normTime(fd.get("time"));
   const type = fd.get("type");
-  if (!time) return;
+  if (!time) { timeInput.classList.add("invalid"); toast("Orario non valido: scrivilo come 18:30"); return; }
+  setMatchTime(time);
 
   if (!editingMatch) {
     const created = await run(() => addDoc(collection(db, "matches"), {
@@ -1209,11 +1354,46 @@ $("match-form").addEventListener("submit", async (e) => {
   $("match-dialog").close();
 });
 
+/* Finestra di conferma (stile Material) al posto di confirm() del browser.
+ * Restituisce una Promise: true = confermato, false = annullato (anche con Esc o clic fuori). */
+function confirmDialog({ title, text, okLabel = "Conferma", icon: ic = "help", danger = false }) {
+  const d = $("confirm-dialog");
+  $("confirm-icon").textContent = ic;
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text || "";
+  const ok = $("confirm-ok");
+  ok.textContent = okLabel;
+  ok.classList.toggle("danger-filled", danger);
+  d.classList.toggle("danger", danger);
+  d.returnValue = "";
+  d.showModal();
+  // azione distruttiva: il fuoco va su Annulla, così Invio non elimina per sbaglio
+  (danger ? d.querySelector('button[value="cancel"]') : ok).focus();
+  return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true }));
+}
+$("confirm-dialog").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+// Elimina una partita dopo conferma (dal menu ⋮ o dalla finestra di modifica); true se eliminata
+async function deleteMatch(m) {
+  const t = TYPES[m.type] || TYPES.X;
+  const n = m.players.length;
+  const ok = await confirmDialog({
+    title: "Eliminare la partita?",
+    text: `${capFirst(fmtLong.format(parse(m.date)))} alle ${m.time} · partita ${t.adj}` +
+      (n ? ` con ${n} giocator${n === 1 ? "e" : "i"}` : "") +
+      ". I giocatori resteranno disponibili nel giorno. L'operazione non si può annullare.",
+    okLabel: "Elimina",
+    icon: "delete",
+    danger: true,
+  });
+  if (!ok) return false;
+  if (state.selectedMatchId === m.id) state.selectedMatchId = null;
+  const removed = await run(() => deleteDoc(matchRef(m.id)));
+  if (removed) toast("Partita eliminata");
+  return removed;
+}
 $("match-delete").addEventListener("click", async () => {
-  if (!editingMatch || !confirm("Eliminare questa partita? I giocatori resteranno disponibili nel giorno.")) return;
-  if (state.selectedMatchId === editingMatch.id) state.selectedMatchId = null;
-  const removed = await run(() => deleteDoc(matchRef(editingMatch.id)));
-  if (removed) $("match-dialog").close();
+  if (editingMatch && await deleteMatch(editingMatch)) $("match-dialog").close();
 });
 
 /* ------------------------------------------------------------------ *
@@ -1231,8 +1411,15 @@ function openStatusDialog(date, pid) {
   const f = $("status-form");
   $("status-title").textContent = `${p.nome} ${p.cognome} · ${fmtLong.format(parse(date))}`;
   f.elements.status.value = a ? a.status : "";
-  f.elements.from.value = a?.from || "";
-  f.elements.to.value = a?.to || "";
+  // se non c'è ancora una fascia per questa data si propone quella abituale
+  const h = habitFor(p, date);
+  const useH = !a || a.status !== "available";
+  $("status-from").replaceChildren(timeField("from", a?.from || (useH && h ? h.from : "")));
+  $("status-to").replaceChildren(timeField("to", a?.to || (useH && h ? h.to : "")));
+  $("status-habit").textContent = hasHabit(p)
+    ? (h ? `Disponibilità abituale del ${DAY_LONG[weekdayIdx(date)]}: ${h.from || h.to ? `${h.from || "…"}–${h.to || "…"}` : "tutto il giorno"}`
+      : `Di solito il ${DAY_LONG[weekdayIdx(date)]} non è disponibile`)
+    : "";
   toggleTimes();
   $("status-dialog").showModal();
 }
@@ -1242,9 +1429,11 @@ $("status-form").addEventListener("submit", async (e) => {
   const { date, pid } = statusCtx;
   const fd = new FormData(e.target);
   const status = fd.get("status");
+  const range = status === "available" ? readRange(fd.get("from"), fd.get("to")) : { from: "", to: "" };
+  if (!range) return;
   const b = writeBatch(db);
   if (status === "") bClearAvail(b, date, pid);
-  else bSetAvail(b, date, pid, status, { from: fd.get("from"), to: fd.get("to") });
+  else bSetAvail(b, date, pid, status, range);
   const done = await run(() => b.commit());
   if (done) $("status-dialog").close();
 });
@@ -1295,32 +1484,337 @@ $("cleanup").addEventListener("click", async () => {
   });
 });
 
+
 /* ------------------------------------------------------------------ *
- *  TODO list condivisa (documento notes/todo)
+ *  Collaboratori (documento notes/collaborators)
+ *  Chi entra nel planner viene aggiunto da solo; nome e telefono si
+ *  modificano dalla finestra "Collaboratori".
+ * ------------------------------------------------------------------ */
+// I nomi si usano nei tag (@Nome): una sola parola, solo lettere, numeri, "_" e "-"
+const cleanName = (s) => String(s || "").trim().replace(/\s+/g, "").replace(/[^\p{L}\p{N}_-]/gu, "");
+const collabList = () => Object.entries(state.collab)
+  .map(([uid, c]) => ({ uid, ...c }))
+  .sort((a, b) => (a.name || "").localeCompare(b.name || "", "it"));
+const collabByName = (name) => collabList().find((c) => (c.name || "").toLowerCase() === name.toLowerCase());
+const initials = (name) => (name || "?").slice(0, 2).toUpperCase();
+
+// Colore di ogni collaboratore (sfondo, testo): salvato come indice, così resta lo stesso per tutti
+const PALETTE = [
+  ["#d7e3ff", "#0b3a75"], ["#ffd8e4", "#7d2550"], ["#c8f1d4", "#0f5223"], ["#ffdcc2", "#7a3500"],
+  ["#e9ddff", "#4a2a8a"], ["#c2ecf5", "#004e5c"], ["#fff0b3", "#5c4a00"], ["#ffdad5", "#8c1d18"],
+  ["#dbe7c9", "#344b16"], ["#f3dafc", "#6b2b80"],
+];
+function colorIdx(uid) {
+  const c = state.collab[uid];
+  if (c && Number.isInteger(c.color)) return c.color % PALETTE.length;
+  let h = 0;
+  for (const ch of String(uid)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % PALETTE.length;
+}
+function paint(node, uid) {
+  const [bg, fg] = PALETTE[colorIdx(uid)];
+  node.style.background = bg;
+  node.style.color = fg;
+  node.style.setProperty("--tag-bg", bg);
+  return node;
+}
+function freeColor(people) {
+  const used = new Set(Object.values(people).map((c) => c.color));
+  for (let i = 0; i < PALETTE.length; i++) if (!used.has(i)) return i;
+  return Object.keys(people).length % PALETTE.length;
+}
+
+// Testo con i tag @Nome trasformati in etichette colorate
+function richText(text) {
+  const frag = document.createDocumentFragment();
+  let last = 0;
+  for (const m of String(text || "").matchAll(MENTION_RE)) {
+    const c = collabByName(m[1]);
+    if (!c) continue;
+    frag.append(text.slice(last, m.index), paint(el("span", "tag", `@${c.name}`), c.uid));
+    last = m.index + m[0].length;
+  }
+  frag.append(String(text || "").slice(last));
+  return frag;
+}
+
+function uniqueName(base, people, selfUid) {
+  const taken = new Set(Object.entries(people).filter(([u]) => u !== selfUid).map(([, c]) => (c.name || "").toLowerCase()));
+  let name = base || "Utente", i = 2;
+  while (taken.has(name.toLowerCase())) name = `${base || "Utente"}${i++}`;
+  return name;
+}
+
+// Al login: si aggiunge alla lista (se manca) con un nome ricavato dall'email
+async function registerMe() {
+  const u = auth.currentUser;
+  if (!u) return;
+  try {
+    await runTransaction(db, async (tx) => {
+      const s = await tx.get(collabRef);
+      const people = s.exists() ? { ...(s.data().people || {}) } : {};
+      const cur = people[u.uid];
+      if (cur && cur.email === u.email && Number.isInteger(cur.color)) return; // già registrato: nessuna scrittura
+      const base = cleanName(capFirst(u.email.split("@")[0].split(/[._]/)[0]));
+      people[u.uid] = cur
+        ? { ...cur, email: u.email, color: Number.isInteger(cur.color) ? cur.color : freeColor(people) }
+        : { email: u.email, name: uniqueName(base, people, u.uid), phone: "", color: freeColor(people) };
+      tx.set(collabRef, { people, updatedAt: serverTimestamp() });
+    });
+  } catch (err) { console.error(err); }
+}
+
+// Finestra "Collaboratori": nome e telefono di ognuno
+$("collab-btn").addEventListener("click", () => { renderCollabDialog(); $("collab-dialog").showModal(); });
+
+function renderCollabDialog() {
+  const me = auth.currentUser?.uid;
+  const rows = collabList().map((c) => {
+    const row = el("div", "collab-row");
+    row.dataset.uid = c.uid;
+    const av = paint(el("span", "avatar", initials(c.name)), c.uid);
+    const name = Object.assign(el("input"), { name: "name", value: c.name || "", maxLength: 20, placeholder: "Nome", title: "Nome usato nei tag (@Nome)" });
+    const phone = Object.assign(el("input"), { name: "phone", type: "tel", value: c.phone || "", maxLength: 20, placeholder: "Telefono WhatsApp" });
+    const info = el("div", "collab-info");
+    info.append(name, el("span", "collab-email", c.email + (c.uid === me ? " (tu)" : "")));
+    const del = iconBtn("person_remove", "Togli dall'elenco", async () => {
+      if (!confirm(`Togliere ${c.name} dai collaboratori? Se accede di nuovo verrà aggiunto di nuovo.`)) return;
+      await run(() => runTransaction(db, async (tx) => {
+        const s = await tx.get(collabRef);
+        const people = { ...(s.data()?.people || {}) };
+        delete people[c.uid];
+        tx.set(collabRef, { people, updatedAt: serverTimestamp() });
+      }));
+    }, "sm");
+    row.append(av, info, phone, del);
+    return row;
+  });
+  $("collab-list").replaceChildren(...(rows.length ? rows : [el("div", "empty", "Nessun collaboratore")]));
+}
+
+$("collab-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const edits = [...$("collab-list").querySelectorAll(".collab-row")].map((r) => ({
+    uid: r.dataset.uid,
+    name: cleanName(r.querySelector('[name="name"]').value),
+    phone: r.querySelector('[name="phone"]').value.trim(),
+  }));
+  if (edits.some((x) => !x.name)) { toast("Ogni collaboratore deve avere un nome"); return; }
+  const lower = edits.map((x) => x.name.toLowerCase());
+  if (new Set(lower).size !== lower.length) { toast("Due collaboratori non possono avere lo stesso nome"); return; }
+  const bad = edits.find((x) => x.phone && !waNumber(x.phone));
+  if (bad) { toast(`Telefono non valido per ${bad.name}`); return; }
+  const ok = await run(() => runTransaction(db, async (tx) => {
+    const s = await tx.get(collabRef);
+    const people = { ...(s.data()?.people || {}) };
+    edits.forEach((x) => { if (people[x.uid]) people[x.uid] = { ...people[x.uid], name: x.name, phone: x.phone }; });
+    tx.set(collabRef, { people, updatedAt: serverTimestamp() });
+  }));
+  if (ok) { $("collab-dialog").close(); toast("Collaboratori salvati"); }
+});
+
+/* ------------------------------------------------------------------ *
+ *  Menzioni (@Nome) e avviso su WhatsApp
+ * ------------------------------------------------------------------ */
+const MENTION_RE = /@([\p{L}\p{N}_-]+)/gu;
+
+// uid dei collaboratori menzionati in un testo
+function mentionsIn(text) {
+  const out = new Set();
+  for (const [, name] of String(text || "").matchAll(MENTION_RE)) {
+    const c = collabByName(name);
+    if (c) out.add(c.uid);
+  }
+  return out;
+}
+
+const NOTIFY_TEXT = (c) => `Ciao ${c.name}, hai nuove consegne su Padel Planner!`;
+
+function notifyCollab(uid) {
+  const c = state.collab[uid];
+  if (!c) return;
+  const n = waNumber(c.phone);
+  if (!n) {
+    toast(`${c.name} non ha un telefono: aggiungilo in Collaboratori`, 6000,
+      { label: "Apri", onClick: () => $("collab-btn").click() });
+    return;
+  }
+  openWhatsApp(n, NOTIFY_TEXT(c));
+}
+
+// Snackbar "Hai assegnato a Marco · Avvisa su WhatsApp" (con più persone apre un menu)
+function offerNotify(uids, verb) {
+  const ids = uids.filter((u) => state.collab[u]);
+  if (!ids.length) return;
+  const names = ids.map((u) => state.collab[u].name).join(", ");
+  toast(`${verb} ${names}`, 10000, {
+    label: "Avvisa su WhatsApp",
+    onClick: (btn) => {
+      if (ids.length === 1) { notifyCollab(ids[0]); return; }
+      openMenu(btn, ids.map((u) => ({ icon: "chat", label: `Avvisa ${state.collab[u].name}`, onClick: () => notifyCollab(u) })));
+    },
+  });
+}
+
+// Avatar con iniziali: clic = avviso WhatsApp a quella persona
+function avatarBtn(uid) {
+  const c = state.collab[uid];
+  const b = el("button", "avatar", initials(c ? c.name : "?"));
+  if (c) paint(b, uid);
+  b.type = "button";
+  b.title = c ? `${c.name} · clic per avvisarlo su WhatsApp` : "Collaboratore non più in elenco";
+  b.addEventListener("click", (e) => { e.stopPropagation(); if (c) notifyCollab(uid); });
+  return b;
+}
+
+// Sotto le note: chi è menzionato (con avviso) ed evidenza se ci sei tu
+function renderMentions() {
+  syncNotesHl();
+  const box = $("notes-mentions");
+  const uids = [...mentionsIn(notesBox.value)];
+  box.hidden = !uids.length;
+  if (!uids.length) return;
+  const me = auth.currentUser?.uid;
+  box.replaceChildren(el("span", "muted", "Menzionati:"), ...uids.map((u) => {
+    const chip = el("span", "mention-chip" + (u === me ? " me" : ""));
+    chip.append(avatarBtn(u), el("span", "", state.collab[u].name));
+    return chip;
+  }));
+  if (uids.includes(me)) box.prepend(el("strong", "mention-me", "Ti hanno menzionato"));
+}
+
+/* Suggerimenti mentre si scrive "@…" in un campo di testo (note e cose da fare) */
+const mentionMenu = $("mention-menu");
+let mentionCtx = null; // {input, start, items, index}
+
+function mentionQuery(input) {
+  const before = input.value.slice(0, input.selectionStart);
+  const m = before.match(/(^|\s)@([\p{L}\p{N}_-]*)$/u);
+  return m ? { start: before.length - m[2].length - 1, q: m[2].toLowerCase() } : null;
+}
+function closeMentions() {
+  mentionCtx = null;
+  try { mentionMenu.hidePopover(); } catch { /* già chiuso */ }
+}
+function showMentions(input) {
+  const mq = mentionQuery(input);
+  const items = mq ? collabList().filter((c) => (c.name || "").toLowerCase().startsWith(mq.q)) : [];
+  if (!mq || !items.length) { closeMentions(); return; }
+  const prev = mentionCtx && mentionCtx.input === input ? mentionCtx.index : 0;
+  mentionCtx = { input, start: mq.start, items, index: Math.min(prev, items.length - 1) };
+  mentionMenu.replaceChildren(...items.map((c, i) => {
+    const b = el("button", "menu-item" + (i === mentionCtx.index ? " active" : ""));
+    b.type = "button";
+    b.append(paint(el("span", "avatar", initials(c.name)), c.uid), el("span", "", c.name), el("span", "muted", c.email));
+    b.addEventListener("mousedown", (e) => { e.preventDefault(); pickMention(i); }); // non togliere il focus al campo
+    return b;
+  }));
+  try { mentionMenu.showPopover(); } catch { /* già aperto */ }
+  const r = input.getBoundingClientRect();
+  const h = mentionMenu.offsetHeight;
+  const top = r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4;
+  const left = Math.max(8, Math.min(r.left, innerWidth - mentionMenu.offsetWidth - 8));
+  Object.assign(mentionMenu.style, { left: `${left}px`, top: `${top}px` });
+}
+function pickMention(i) {
+  const { input, start, items } = mentionCtx;
+  const c = items[i];
+  const end = input.selectionStart;
+  const ins = `@${c.name} `;
+  input.value = input.value.slice(0, start) + ins + input.value.slice(end);
+  input.selectionStart = input.selectionEnd = start + ins.length;
+  closeMentions();
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function attachMentions(input) {
+  input.addEventListener("input", () => showMentions(input));
+  input.addEventListener("click", () => showMentions(input));
+  input.addEventListener("blur", () => setTimeout(closeMentions, 100));
+  input.addEventListener("keydown", (e) => {
+    if (!mentionCtx || mentionCtx.input !== input) return;
+    const n = mentionCtx.items.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      mentionCtx.index = (mentionCtx.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+      showMentions(input);
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      e.preventDefault();
+      pickMention(mentionCtx.index);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeMentions();
+    }
+  });
+}
+attachMentions(notesBox);
+attachMentions($("todo-input"));
+
+/* ------------------------------------------------------------------ *
+ *  TODO list condivisa (documento notes/todo) con assegnazioni
  * ------------------------------------------------------------------ */
 // Ogni modifica rilegge la lista dentro una transazione, così due persone non si sovrascrivono
 async function editTodos(fn) {
-  await run(() => runTransaction(db, async (tx) => {
+  return run(() => runTransaction(db, async (tx) => {
     const s = await tx.get(todoRef);
     const items = s.exists() ? (s.data().items || []) : [];
     tx.set(todoRef, { items: fn(items), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.email });
   }));
 }
 
+const TODO_FILTER_STORE = "padel-todo-filter";
+try { state.todoFilter = localStorage.getItem(TODO_FILTER_STORE) || "all"; } catch { /* ignora */ }
+document.querySelectorAll("#todo-filter [data-f]").forEach((b) => b.addEventListener("click", () => {
+  state.todoFilter = b.dataset.f;
+  try { localStorage.setItem(TODO_FILTER_STORE, state.todoFilter); } catch { /* ignora */ }
+  renderTodos();
+}));
+
+async function toggleAssignee(t, uid) {
+  const adding = !(t.assignees || []).includes(uid);
+  const ok = await editTodos((xs) => xs.map((x) => {
+    if (x.id !== t.id) return x;
+    const cur = new Set(x.assignees || []);
+    if (adding) cur.add(uid); else cur.delete(uid);
+    return { ...x, assignees: [...cur] };
+  }));
+  if (ok && adding && uid !== auth.currentUser.uid) {
+    offerNotify([uid], "Hai assegnato a");
+    pushNotifs([uid], () => ({ kind: "todo", text: t.text, todoId: t.id }));
+  }
+}
+
 function renderTodos() {
-  const items = [...state.todos].sort((a, b) => Number(a.done) - Number(b.done));
-  const open = items.filter((t) => !t.done).length;
-  $("todo-count").textContent = items.length ? `(${open})` : "";
+  const me = auth.currentUser?.uid;
+  const mine = (t) => (t.assignees || []).includes(me);
+  const all = [...state.todos];
+  const openMine = all.filter((t) => !t.done && mine(t)).length;
+  const open = all.filter((t) => !t.done).length;
+  $("todo-count").textContent = all.length ? `(${open}${openMine ? ` · ${openMine} per te` : ""})` : "";
+  document.querySelectorAll("#todo-filter [data-f]").forEach((b) => b.classList.toggle("on", b.dataset.f === state.todoFilter));
+
+  const items = all.filter((t) => state.todoFilter === "all" || mine(t)).sort((a, b) => Number(a.done) - Number(b.done));
   $("todo-clear").hidden = !items.some((t) => t.done);
   const rows = items.map((t) => {
-    const li = el("li", t.done ? "done" : "");
+    const li = el("li", (t.done ? "done" : "") + (mine(t) ? " mine" : ""));
+    li.dataset.id = t.id;
     const cb = Object.assign(el("input"), { type: "checkbox", checked: !!t.done, title: "Fatto" });
     cb.addEventListener("change", () => editTodos((xs) => xs.map((x) => (x.id === t.id ? { ...x, done: cb.checked } : x))));
-    const x = iconBtn("close", "Elimina", () => editTodos((xs) => xs.filter((y) => y.id !== t.id)), "sm");
-    li.append(cb, el("span", "todo-text", t.text), x);
+    const who = el("span", "avatars");
+    (t.assignees || []).forEach((u) => who.append(avatarBtn(u)));
+    const more = iconBtn("more_vert", "Altre azioni", () => openMenu(more, [
+      ...collabList().map((c) => {
+        const has = (t.assignees || []).includes(c.uid);
+        return { icon: has ? "person_remove" : "person_add", label: `${has ? "Togli" : "Assegna a"} ${c.name}`, onClick: () => toggleAssignee(t, c.uid) };
+      }),
+      { icon: "delete", label: "Elimina", onClick: () => editTodos((xs) => xs.filter((y) => y.id !== t.id)) },
+    ]), "sm");
+    const txt = el("span", "todo-text");
+    txt.append(richText(t.text));
+    li.append(cb, txt, who, more);
     return li;
   });
-  $("todo-list").replaceChildren(...(rows.length ? rows : [el("li", "empty", "Niente da fare 🎉")]));
+  const empty = state.todoFilter === "mine" ? "Niente assegnato a te 🎉" : "Niente da fare 🎉";
+  $("todo-list").replaceChildren(...(rows.length ? rows : [el("li", "empty", empty)]));
 }
 
 $("todo-form").addEventListener("submit", async (e) => {
@@ -1330,6 +1824,313 @@ $("todo-form").addEventListener("submit", async (e) => {
   if (!text) return;
   input.value = "";
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  await editTodos((xs) => [...xs, { id, text, done: false }]);
+  const assignees = [...mentionsIn(text)]; // chi è taggato con @Nome viene assegnato
+  const ok = await editTodos((xs) => [...xs, { id, text, done: false, assignees }]);
+  if (ok) {
+    offerNotify(assignees.filter((u) => u !== auth.currentUser.uid), "Hai assegnato a");
+    pushNotifs(assignees, () => ({ kind: "todo", text, todoId: id }));
+  }
 });
 $("todo-clear").addEventListener("click", () => editTodos((xs) => xs.filter((t) => !t.done)));
+
+/* ------------------------------------------------------------------ *
+ *  Note: etichette colorate sotto i tag @Nome.
+ *  Il campo di testo non può colorare parti del testo, quindi dietro di
+ *  lui c'è un livello con lo stesso testo (invisibile) e le etichette.
+ * ------------------------------------------------------------------ */
+function syncNotesHl() {
+  const hl = $("notes-hl");
+  hl.replaceChildren(richText(notesBox.value), document.createTextNode("\n"));
+  // stessa larghezza utile del campo anche quando compare la barra di scorrimento
+  const sb = notesBox.offsetWidth - notesBox.clientWidth - 2;
+  hl.style.paddingRight = `${12 + Math.max(0, sb)}px`;
+  hl.scrollTop = notesBox.scrollTop;
+}
+notesBox.addEventListener("scroll", () => { $("notes-hl").scrollTop = notesBox.scrollTop; });
+new ResizeObserver(() => syncNotesHl()).observe(notesBox);
+
+/* ------------------------------------------------------------------ *
+ *  Notifiche (documento notes/notifications: inbox per utente)
+ * ------------------------------------------------------------------ */
+const NOTIF_MAX = 50; // per utente si tengono le ultime 50
+
+// La riga del testo in cui compare la menzione (accorciata), per l'anteprima
+function mentionSnippet(text, uid) {
+  const name = state.collab[uid]?.name || "";
+  const line = String(text).split("\n").find((l) => l.toLowerCase().includes(`@${name.toLowerCase()}`)) || "";
+  const s = line.trim();
+  return s.length > 140 ? s.slice(0, 137) + "…" : s;
+}
+
+// Aggiunge una notifica a ciascun destinatario (mai a sé stessi). make(uid) → {kind, text, todoId?}
+async function pushNotifs(uids, make) {
+  const me = auth.currentUser?.uid;
+  const to = [...new Set(uids)].filter((u) => u && u !== me && state.collab[u]);
+  if (!to.length) return;
+  try {
+    await runTransaction(db, async (tx) => {
+      const s = await tx.get(notifRef);
+      const inbox = s.exists() ? { ...(s.data().inbox || {}) } : {};
+      for (const u of to) {
+        const n = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, from: me, at: Date.now(), read: false, ...make(u) };
+        inbox[u] = [n, ...(inbox[u] || [])].slice(0, NOTIF_MAX);
+      }
+      tx.set(notifRef, { inbox, updatedAt: serverTimestamp() });
+    });
+  } catch (err) { console.error(err); toast("Notifica non inviata: " + explain(err), 6000); }
+}
+
+// ids = null → tutte
+async function markRead(ids = null) {
+  const me = auth.currentUser?.uid;
+  await run(() => runTransaction(db, async (tx) => {
+    const s = await tx.get(notifRef);
+    const inbox = s.exists() ? { ...(s.data().inbox || {}) } : {};
+    inbox[me] = (inbox[me] || []).map((n) => (!ids || ids.includes(n.id) ? { ...n, read: true } : n));
+    tx.set(notifRef, { inbox, updatedAt: serverTimestamp() });
+  }));
+}
+
+const rtf = new Intl.RelativeTimeFormat("it", { numeric: "auto" });
+function ago(ts) {
+  const s = (ts - Date.now()) / 1000, a = Math.abs(s);
+  if (a < 60) return "adesso";
+  if (a < 3600) return rtf.format(Math.round(s / 60), "minute");
+  if (a < 86400) return rtf.format(Math.round(s / 3600), "hour");
+  if (a < 7 * 86400) return rtf.format(Math.round(s / 86400), "day");
+  return new Date(ts).toLocaleDateString("it-IT", { day: "numeric", month: "short" });
+}
+
+/* Una notifica vale finché esiste ancora il suo motivo:
+ *  - menzione: il destinatario è ancora menzionato nelle note
+ *  - attività: l'attività esiste ed è ancora assegnata al destinatario
+ * Finché i dati non sono tutti arrivati non si giudica (per non cancellare per errore). */
+const allLoaded = () => ["notes", "todos", "collab", "notifs"].every((k) => state.loaded[k]);
+function validNotif(n) {
+  if (!allLoaded()) return true;
+  const me = auth.currentUser?.uid;
+  if (n.kind === "todo") return state.todos.some((t) => t.id === n.todoId && (t.assignees || []).includes(me));
+  return mentionsIn(state.notesText).has(me);
+}
+const visibleNotifs = () => state.notifs.filter(validNotif);
+
+// Toglie dai dati le notifiche non più valide (una scrittura alla volta)
+let pruning = false;
+async function pruneNotifs() {
+  if (pruning || !allLoaded()) return;
+  // solo quelle con più di un minuto: una notifica nuova può arrivare un attimo prima dell'attività
+  const bad = state.notifs.filter((n) => !validNotif(n) && Date.now() - (n.at || 0) > 60000).map((n) => n.id);
+  if (!bad.length) return;
+  pruning = true;
+  const me = auth.currentUser?.uid;
+  try {
+    await runTransaction(db, async (tx) => {
+      const s = await tx.get(notifRef);
+      const inbox = s.exists() ? { ...(s.data().inbox || {}) } : {};
+      inbox[me] = (inbox[me] || []).filter((n) => !bad.includes(n.id));
+      tx.set(notifRef, { inbox, updatedAt: serverTimestamp() });
+    });
+  } catch (err) { console.error(err); }
+  pruning = false;
+}
+
+// All'accesso, quando tutti i dati sono arrivati: avviso se ci sono notifiche non lette
+function maybeLoginToast() {
+  if (!notifFirstLoad || !allLoaded()) return;
+  notifFirstLoad = false;
+  const unread = visibleNotifs().filter((n) => !n.read).length;
+  if (unread) {
+    toast(`Hai ${unread} notific${unread === 1 ? "a" : "he"} nuov${unread === 1 ? "a" : "e"}`, 8000,
+      { label: "Apri", onClick: () => $("notif-btn").click() });
+  }
+}
+
+function renderBell() {
+  pruneNotifs();
+  maybeLoginToast();
+  const unread = visibleNotifs().filter((n) => !n.read).length;
+  const badge = $("notif-badge");
+  badge.hidden = !unread;
+  badge.textContent = unread > 99 ? "99+" : String(unread);
+  $("notif-btn").title = unread ? `${unread} notifiche non lette` : "Notifiche";
+  $("notif-btn").querySelector(".material-symbols-outlined").textContent = unread ? "notifications_active" : "notifications";
+  if ($("notif-panel").matches(":popover-open")) renderNotifPanel();
+}
+
+function renderNotifPanel() {
+  const p = $("notif-panel");
+  const notifs = visibleNotifs();
+  const unread = notifs.some((n) => !n.read);
+  const head = el("div", "notif-head");
+  head.append(el("strong", "", "Notifiche"));
+  if (unread) {
+    const all = el("button", "text-btn small", "Segna tutte come lette");
+    all.type = "button";
+    all.addEventListener("click", () => markRead());
+    head.append(all);
+  }
+  const list = el("div", "notif-list");
+  if (!notifs.length) list.append(el("div", "empty", "Nessuna notifica"));
+  notifs.forEach((n) => {
+    const who = state.collab[n.from]?.name || "Qualcuno";
+    const item = el("button", "notif-item" + (n.read ? "" : " unread"));
+    item.type = "button";
+    const av = el("span", "avatar", initials(who));
+    if (state.collab[n.from]) paint(av, n.from);
+    const body = el("span", "notif-body");
+    const line = el("span", "notif-line");
+    line.append(el("strong", "", who), document.createTextNode(n.kind === "todo" ? " ti ha assegnato un'attività" : " ti ha menzionato nelle note"));
+    const snip = el("span", "notif-snippet");
+    snip.append(richText(n.text || ""));
+    body.append(line, snip, el("span", "notif-time", ago(n.at)));
+    item.append(av, body);
+    item.addEventListener("click", () => {
+      p.hidePopover();
+      if (!n.read) markRead([n.id]);
+      goToNotif(n);
+    });
+    list.append(item);
+  });
+  p.replaceChildren(head, list);
+}
+
+$("notif-btn").addEventListener("click", () => {
+  const p = $("notif-panel");
+  renderNotifPanel();
+  p.showPopover();
+  const r = $("notif-btn").getBoundingClientRect();
+  const w = p.offsetWidth;
+  Object.assign(p.style, { left: `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`, top: `${r.bottom + 6}px` });
+});
+
+// Porta alla sezione della notifica (aprendola se chiusa) e la evidenzia
+function goToNotif(n) {
+  const box = document.querySelector(n.kind === "todo" ? ".todo" : ".notes");
+  setOpen(box, n.kind === "todo" ? "todo" : "notes", true);
+  let target = box;
+  if (n.kind === "todo") {
+    if (state.todoFilter === "mine" && !state.todos.find((t) => t.id === n.todoId && (t.assignees || []).includes(auth.currentUser.uid))) {
+      state.todoFilter = "all";
+      renderTodos();
+    }
+    target = $("todo-list").querySelector(`li[data-id="${CSS.escape(n.todoId || "")}"]`) || box;
+    if (target === box) toast("L'attività non c'è più");
+  }
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  target.classList.remove("flash");
+  void target.offsetWidth; // riavvia l'animazione
+  target.classList.add("flash");
+}
+
+/* ------------------------------------------------------------------ *
+ *  Disponibilità abituale del giocatore
+ *  player.orari = {"0": {from, to}, ...}  (0 = lunedì … 5 = sabato; from/to vuoti = tutto il giorno)
+ *  player.giorni = [0, 2, ...]            (gli stessi giorni, per i filtri e le versioni precedenti)
+ *  Una disponibilità segnata per una data precisa ha sempre la precedenza.
+ * ------------------------------------------------------------------ */
+const DAY_LONG = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+const weekdayIdx = (date) => (parse(date).getDay() + 6) % 7;
+const hasHabit = (p) => !!((p.giorni && p.giorni.length) || (p.orari && Object.keys(p.orari).length));
+
+function habitFor(p, date) {
+  const i = weekdayIdx(date);
+  const o = p.orari && p.orari[i];
+  if (o) return { from: o.from || "", to: o.to || "" };
+  return (p.giorni || []).includes(i) ? { from: "", to: "" } : null;
+}
+
+// "yes" | "no" | "unknown": la partita rientra nella disponibilità abituale?
+function habitFit(m, p) {
+  if (getAvail(m.date, p.id)) return "yes"; // vale quella della data (già filtrata in eligibleFor)
+  if (!hasHabit(p)) return "unknown";
+  const h = habitFor(p, m.date);
+  if (!h) return "no";
+  const s = toMin(m.time);
+  if (h.from && s < toMin(h.from)) return "no";
+  if (h.to && s + MATCH_MIN > toMin(h.to)) return "no";
+  return "yes";
+}
+
+// "Lun 18–22 · Mer · Sab 9.30–12"
+const shortTime = (t) => (t.endsWith(":00") ? String(Number(t.slice(0, 2))) : `${Number(t.slice(0, 2))}.${t.slice(3)}`);
+function habitSummary(p) {
+  const days = new Set([...(p.giorni || []), ...Object.keys(p.orari || {}).map(Number)]);
+  return [...days].sort().map((i) => {
+    const o = (p.orari || {})[i];
+    return o && (o.from || o.to) ? `${DAY_NAMES[i]} ${o.from ? shortTime(o.from) : "…"}–${o.to ? shortTime(o.to) : "…"}` : DAY_NAMES[i];
+  }).join(" · ");
+}
+
+/* Campo orario riutilizzabile: si scrive a mano (18, 1830, 18.30…) o si sceglie dall'elenco */
+const AVAIL_SLOTS = [];
+for (let n = 8 * 60; n <= 23 * 60 + 30; n += 30) AVAIL_SLOTS.push(fromMin(n));
+
+function timeField(name, value = "") {
+  const wrap = el("span", "combo");
+  const inp = Object.assign(el("input"), { name, value: value || "", placeholder: "hh:mm", maxLength: 5, autocomplete: "off" });
+  inp.inputMode = "numeric";
+  inp.addEventListener("blur", () => {
+    if (!inp.value.trim()) { inp.classList.remove("invalid"); return; }
+    const t = normTime(inp.value);
+    if (t) { inp.value = t; inp.classList.remove("invalid"); } else inp.classList.add("invalid");
+  });
+  const btn = iconBtn("arrow_drop_down", "Scegli dall'elenco", () => {
+    const cur = normTime(inp.value);
+    let near = AVAIL_SLOTS.indexOf("18:00");
+    if (cur) AVAIL_SLOTS.forEach((t, i) => { if (Math.abs(toMin(t) - toMin(cur)) < Math.abs(toMin(AVAIL_SLOTS[near]) - toMin(cur))) near = i; });
+    const items = AVAIL_SLOTS.map((t) => ({ icon: t === cur ? "check" : "", label: t, onClick: () => {
+      inp.value = t;
+      inp.classList.remove("invalid");
+      inp.dispatchEvent(new Event("change", { bubbles: true }));
+    } }));
+    if (cur || inp.value) items.unshift({ icon: "backspace", label: "Nessun orario", onClick: () => { inp.value = ""; inp.classList.remove("invalid"); } });
+    openMenu(wrap, items, { cls: "scroll", align: "left", selected: near + (items.length > AVAIL_SLOTS.length ? 1 : 0) });
+  }, "sm");
+  inp.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); btn.click(); } });
+  wrap.append(inp, btn);
+  return wrap;
+}
+
+// Legge una fascia "dalle/alle": null (con messaggio) se non valida
+function readRange(fromRaw, toRaw, what = "") {
+  const fromTxt = String(fromRaw || "").trim(), toTxt = String(toRaw || "").trim();
+  const from = fromTxt ? normTime(fromTxt) : "", to = toTxt ? normTime(toTxt) : "";
+  if (from === null || to === null) { toast(`Orario non valido${what}: scrivilo come 18:30`); return null; }
+  if (from && to && toMin(from) >= toMin(to)) { toast(`L'orario di fine deve essere dopo quello di inizio${what}`); return null; }
+  return { from, to };
+}
+
+// Righe Lun…Sab nella scheda giocatore
+function renderAvailRows(p) {
+  const rows = DAY_NAMES.map((d, i) => {
+    const o = p && ((p.orari || {})[i] || ((p.giorni || []).includes(i) ? { from: "", to: "" } : null));
+    const row = el("div", "avail-row" + (o ? "" : " off"));
+    const lab = el("label", "avail-day");
+    const cb = Object.assign(el("input"), { type: "checkbox", name: "giorni", value: String(i), checked: !!o });
+    lab.append(cb, document.createTextNode(` ${d}`));
+    const from = timeField(`from-${i}`, o?.from), to = timeField(`to-${i}`, o?.to);
+    cb.addEventListener("change", () => row.classList.toggle("off", !cb.checked));
+    // scrivere un orario spunta da solo il giorno
+    [from, to].forEach((f) => f.addEventListener("change", () => { if (f.querySelector("input").value) { cb.checked = true; row.classList.remove("off"); } }));
+    [from, to].forEach((f) => f.querySelector("input").addEventListener("input", () => { cb.checked = true; row.classList.remove("off"); }));
+    row.append(lab, from, el("span", "avail-sep", "–"), to);
+    return row;
+  });
+  $("avail-rows").replaceChildren(...rows);
+}
+
+// → {giorni, orari} oppure null se qualche orario non è valido
+function readAvailRows() {
+  const giorni = [], orari = {};
+  for (const row of $("avail-rows").querySelectorAll(".avail-row")) {
+    const cb = row.querySelector('input[type="checkbox"]');
+    if (!cb.checked) continue;
+    const i = Number(cb.value);
+    const [f, t] = row.querySelectorAll(".combo input");
+    const r = readRange(f.value, t.value, ` (${DAY_NAMES[i]})`);
+    if (!r) return null;
+    giorni.push(i);
+    orari[i] = r;
+  }
+  return { giorni, orari };
+}
