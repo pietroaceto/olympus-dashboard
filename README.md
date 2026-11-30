@@ -19,7 +19,7 @@ HTML/CSS/JS puro, nessuna build.
 
 ## Avvio in locale
 
-    cd dashboard
+    cd olympus-dashboard
     python3 -m http.server 8000
 
 poi apri http://localhost:8000
@@ -33,8 +33,10 @@ poi apri http://localhost:8000
 
 ## Struttura dati
 
-- `players`: nome, cognome, sesso (M/F), livello (0–7), note
-- `matches`: date (YYYY-MM-DD), time (HH:MM), type (M/X/F), players (array di id)
+- `players`: nome, cognome, sesso (M/F), livello (0–7), telefono (per WhatsApp), giorni (giorni abituali, 0 = lun … 5 = sab), note
+- `matches`: date (YYYY-MM-DD), time (HH:MM), type (M/X/F), players (array di id), contacted (array di id), rating (voto di equilibrio 1–5), ratedPlayers (giocatori al momento del voto)
+- `notes/todo`: lista "Cose da fare" condivisa (items: id, text, done)
+- `notes/pairs`: affinità tra giocatori calcolata dai voti di equilibrio (somma e numero dei voti per coppia). Resta anche dopo la Pulizia.
 - `availability`: id `data_idGiocatore`, con date, playerId, status (available/unavailable), from, to
 - Pulizia: il pulsante "🧹 Pulizia" elimina partite e disponibilità più vecchie di 30 giorni, dopo conferma e con download di un backup JSON. Giocatori e note non vengono toccati.
 - `notes`: un solo documento `general` con le note generali in fondo alla pagina (salvataggio automatico)

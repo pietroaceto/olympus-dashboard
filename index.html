@@ -4,14 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Planner Padel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=block">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
   <!-- LOGIN -->
   <section id="login" class="login" hidden>
-    <form id="login-form">
-      <h1>🎾 Planner Padel</h1>
+    <form id="login-form" class="surface">
+      <h1><span class="material-symbols-outlined brand">sports_tennis</span> Planner Padel</h1>
       <input id="email" type="email" placeholder="Email" required autocomplete="username">
       <input id="password" type="password" placeholder="Password" required autocomplete="current-password">
       <button type="submit" class="primary">Entra</button>
@@ -23,40 +27,75 @@
   <div id="app" hidden>
     <header class="topbar">
       <div class="left">
-        <h1>🎾 Planner Padel</h1>
+        <h1><span class="material-symbols-outlined brand">sports_tennis</span> Planner Padel</h1>
         <div class="weeknav">
-          <button id="prev-week" class="ghost" title="Settimana precedente">‹</button>
-          <button id="today-week" class="ghost">Oggi</button>
-          <button id="next-week" class="ghost" title="Settimana successiva">›</button>
+          <button id="prev-week" class="icon-btn" title="Settimana precedente" aria-label="Settimana precedente"><span class="material-symbols-outlined">chevron_left</span></button>
+          <button id="today-week" class="outlined">Oggi</button>
+          <button id="next-week" class="icon-btn" title="Settimana successiva" aria-label="Settimana successiva"><span class="material-symbols-outlined">chevron_right</span></button>
           <span id="week-label"></span>
         </div>
       </div>
       <div class="right">
         <span id="user-email"></span>
-        <button id="logout" class="ghost">Esci</button>
-        <button id="cleanup" class="ghost" title="Elimina partite e disponibilità più vecchie di 30 giorni (con backup)">🧹 Pulizia</button>
-        <button id="add-player" class="primary">+ Giocatore</button>
+        <button id="cleanup" class="icon-btn" title="Pulizia: elimina partite e disponibilità più vecchie di 30 giorni (con backup)" aria-label="Pulizia"><span class="material-symbols-outlined">cleaning_services</span></button>
+        <button id="logout" class="icon-btn" title="Esci" aria-label="Esci"><span class="material-symbols-outlined">logout</span></button>
+        <button id="add-player" class="primary"><span class="material-symbols-outlined">person_add</span> Giocatore</button>
       </div>
     </header>
 
     <div class="layout">
       <section id="days" class="days"></section>
 
-      <aside id="players-panel" class="panel">
+      <aside id="players-panel" class="panel surface">
         <h2 class="col-head" data-collapse="panel:players"><span class="chev"></span> Giocatori <span id="players-count" class="muted"></span></h2>
         <div id="filter-banner" class="banner" hidden></div>
-        <input id="player-search" type="search" placeholder="Cerca giocatore…">
+        <div class="search">
+          <span class="material-symbols-outlined">search</span>
+          <input id="player-search" type="search" placeholder="Cerca giocatore…">
+        </div>
+        <div class="filters">
+          <label>Giorno
+            <select id="filter-day"><option value="">Tutti</option></select>
+          </label>
+          <label>Livello da
+            <select id="filter-min"><option value="">–</option></select>
+          </label>
+          <label>a
+            <select id="filter-max"><option value="">–</option></select>
+          </label>
+          <button id="filter-reset" class="icon-btn sm" title="Togli i filtri" aria-label="Togli i filtri" hidden><span class="material-symbols-outlined">filter_alt_off</span></button>
+        </div>
         <div id="players-list"></div>
-        <p class="hint">Trascina un giocatore su un giorno o su una partita. Trascinalo qui per toglierlo.</p>
+        <p class="hint">Trascina un giocatore su un giorno o su una partita. Trascinalo qui per toglierlo. Clicca il nome di un giorno per la vista espansa.</p>
       </aside>
     </div>
 
-    <section class="notes">
-      <h2 class="col-head" data-collapse="notes"><span class="chev"></span> Note generali</h2>
-      <textarea id="general-notes" rows="4" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise)…"></textarea>
-      <div id="notes-status" class="hint"></div>
-    </section>
+    <div class="bottom">
+      <section class="notes surface">
+        <h2 class="col-head" data-collapse="notes"><span class="chev"></span> Note generali</h2>
+        <textarea id="general-notes" rows="4" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise)…"></textarea>
+        <div id="notes-status" class="hint"></div>
+      </section>
+
+      <section class="todo surface">
+        <h2 class="col-head" data-collapse="todo"><span class="chev"></span> Cose da fare <span id="todo-count" class="muted"></span></h2>
+        <form id="todo-form">
+          <input id="todo-input" placeholder="Aggiungi un'attività…" maxlength="200" autocomplete="off">
+          <button type="submit" class="icon-btn filled" title="Aggiungi" aria-label="Aggiungi"><span class="material-symbols-outlined">add</span></button>
+        </form>
+        <ul id="todo-list"></ul>
+        <button id="todo-clear" class="text-btn" hidden>Togli le completate</button>
+      </section>
+    </div>
   </div>
+
+  <!-- VISTA ESPANSA DEL GIORNO -->
+  <dialog id="day-dialog" class="day-dialog">
+    <div class="day-dialog-inner">
+      <div id="day-view"></div>
+      <div id="day-panel-slot"></div>
+    </div>
+  </dialog>
 
   <!-- DIALOG GIOCATORE -->
   <dialog id="player-dialog">
@@ -77,11 +116,23 @@
           <input name="livello" type="number" min="0" max="7" step="0.5" value="3">
         </label>
       </div>
+      <label>Telefono WhatsApp
+        <input name="telefono" type="tel" maxlength="20" placeholder="333 1234567 (senza prefisso = Italia)">
+      </label>
+      <fieldset class="days-pick">
+        <legend>Di solito disponibile</legend>
+        <label><input type="checkbox" name="giorni" value="0"> Lun</label>
+        <label><input type="checkbox" name="giorni" value="1"> Mar</label>
+        <label><input type="checkbox" name="giorni" value="2"> Mer</label>
+        <label><input type="checkbox" name="giorni" value="3"> Gio</label>
+        <label><input type="checkbox" name="giorni" value="4"> Ven</label>
+        <label><input type="checkbox" name="giorni" value="5"> Sab</label>
+      </fieldset>
       <label>Note <textarea name="note" rows="3" maxlength="500"></textarea></label>
       <div class="actions">
-        <button type="button" id="player-delete" class="danger" hidden>Elimina</button>
+        <button type="button" id="player-delete" class="text-btn danger" hidden>Elimina</button>
         <span class="spacer"></span>
-        <button type="button" class="ghost" data-close>Annulla</button>
+        <button type="button" class="text-btn" data-close>Annulla</button>
         <button type="submit" class="primary">Salva</button>
       </div>
     </form>
@@ -103,9 +154,9 @@
         </label>
       </div>
       <div class="actions">
-        <button type="button" id="match-delete" class="danger" hidden>Elimina</button>
+        <button type="button" id="match-delete" class="text-btn danger" hidden>Elimina</button>
         <span class="spacer"></span>
-        <button type="button" class="ghost" data-close>Annulla</button>
+        <button type="button" class="text-btn" data-close>Annulla</button>
         <button type="submit" class="primary">Salva</button>
       </div>
     </form>
@@ -129,13 +180,14 @@
       <p class="hint">Con una fascia oraria il giocatore compare solo per le partite comprese in quella fascia.</p>
       <div class="actions">
         <span class="spacer"></span>
-        <button type="button" class="ghost" data-close>Annulla</button>
+        <button type="button" class="text-btn" data-close>Annulla</button>
         <button type="submit" class="primary">Salva</button>
       </div>
     </form>
   </dialog>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="menu" class="menu" popover></div>
+  <div id="toast" class="toast" popover="manual"></div>
 
   <script type="module" src="app.js"></script>
 </body>
