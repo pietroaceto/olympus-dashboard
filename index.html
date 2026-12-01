@@ -8,7 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Padel Planner">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="apple-touch-icon" href="logo/padel-plan-simbolo-verde.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <title>Padel Planner</title>
   <link rel="icon" href="logo/padel-plan-simbolo-verde.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -108,16 +109,16 @@
         <button id="todo-clear" class="text-btn" hidden>Togli le completate</button>
       </section>
     </div>
-  </div>
 
-  <!-- smartphone: barra di navigazione in basso e pulsante flottante -->
-  <nav id="bottom-nav" class="bottom-nav m-only" aria-label="Sezioni">
-    <button type="button" data-tab="week"><span class="nav-ic"><span class="material-symbols-outlined">calendar_month</span></span><span>Partite</span></button>
-    <button type="button" data-tab="players"><span class="nav-ic"><span class="material-symbols-outlined">groups</span></span><span>Giocatori</span></button>
-    <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">sticky_note_2</span></span><span>Note</span></button>
-    <button type="button" data-tab="todo"><span class="nav-ic"><span class="material-symbols-outlined">checklist</span><span id="nav-todo-badge" class="nav-badge" hidden></span></span><span>Da fare</span></button>
-  </nav>
-  <button id="fab" class="fab m-only" type="button"><span class="material-symbols-outlined">add</span><span id="fab-label">Partita</span></button>
+    <!-- smartphone: barra di navigazione in basso e pulsante flottante -->
+    <nav id="bottom-nav" class="bottom-nav m-only" aria-label="Sezioni">
+      <button type="button" data-tab="week"><span class="nav-ic"><span class="material-symbols-outlined">calendar_month</span></span><span>Partite</span></button>
+      <button type="button" data-tab="players"><span class="nav-ic"><span class="material-symbols-outlined">groups</span></span><span>Giocatori</span></button>
+      <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">sticky_note_2</span></span><span>Note</span></button>
+      <button type="button" data-tab="todo"><span class="nav-ic"><span class="material-symbols-outlined">checklist</span><span id="nav-todo-badge" class="nav-badge" hidden></span></span><span>Da fare</span></button>
+    </nav>
+    <button id="fab" class="fab m-only" type="button"><span class="material-symbols-outlined">add</span><span id="fab-label">Partita</span></button>
+  </div>
 
   <!-- smartphone: scelta del giocatore da aggiungere (partita, disponibili, indisponibili, contattati) -->
   <dialog id="picker" class="picker">
