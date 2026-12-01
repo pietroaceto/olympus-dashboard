@@ -1,0 +1,15 @@
+{
+  "name": "Padel Planner",
+  "short_name": "Padel Planner",
+  "description": "Organizzazione delle partite di padel",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f6f4",
+  "theme_color": "#006a60",
+  "icons": [
+    { "src": "logo/padel-plan-simbolo-verde.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

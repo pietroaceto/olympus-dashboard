@@ -147,6 +147,8 @@ const state = {
   weekStart: weekStartOf(new Date()),
   selectedMatchId: null,
   focusDay: null,              // data del giorno aperto in vista espansa
+  mobileDay: null,             // smartphone: giorno mostrato
+  tab: "week",                 // smartphone: sezione aperta (week | players | notes | todo)
   search: "",
   filterDay: "",               // "" oppure indice 0–5 (lun–sab)
   filterMin: "",
@@ -331,6 +333,7 @@ function subscribeMisc() {
 function changeWeek(delta) {
   state.weekStart = delta === 0 ? weekStartOf(new Date()) : addDays(state.weekStart, delta * 7);
   state.selectedMatchId = null;
+  state.mobileDay = null;
   if (dayDialog.open) dayDialog.close();
   subscribeWeek();
 }
@@ -597,17 +600,18 @@ function openWhatsApp(number, text = "") {
 }
 
 // Menu sull'email in alto: scelta del modo di apertura
-$("user-email").addEventListener("click", (e) => {
+$("user-email").addEventListener("click", (e) => openWaModeMenu(e.currentTarget));
+function openWaModeMenu(anchor) {
   const set = (mode) => {
     waMode = mode;
     try { localStorage.setItem(WA_MODE_STORE, mode); } catch { /* ignora */ }
     toast(mode === "app" ? "WhatsApp si aprirà nell'app installata" : "WhatsApp si aprirà in WhatsApp Web");
   };
-  openMenu(e.currentTarget, [
+  openMenu(anchor, [
     { icon: waMode === "app" ? "radio_button_checked" : "radio_button_unchecked", label: "WhatsApp: app installata", onClick: () => set("app") },
     { icon: waMode === "web" ? "radio_button_checked" : "radio_button_unchecked", label: "WhatsApp: WhatsApp Web", onClick: () => set("web") },
   ]);
-});
+}
 
 // Messaggio da incollare nei gruppi (*grassetto* e _corsivo_ sono la formattazione di WhatsApp)
 function matchText(m) {
@@ -703,13 +707,14 @@ async function dropOnZone(d, date, status) {
   }
   if (from.kind === "contacted") b.update(matchRef(from.matchId), { contacted: arrayRemove(pid) });
   bSetAvail(b, date, pid, status, "keep");
-  await run(() => b.commit());
+  const ok = await run(() => b.commit());
+  return ok;
 }
 
 async function dropOnMatch(d, m) {
   const { pid, from } = d;
   const chk = checkJoin(pid, m, from.kind === "match" ? from.matchId : null);
-  if (!chk.ok) { if (!chk.same) toast(chk.reason); return; }
+  if (!chk.ok) { if (!chk.same) toast(chk.reason); return false; }
   const b = writeBatch(db);
   if (from.kind === "match") {
     const src = matchById(from.matchId);
@@ -726,20 +731,21 @@ async function dropOnMatch(d, m) {
   if (!cur || cur.status !== "available") bSetAvail(b, m.date, pid, "available", "keep");
   // se era tra i contattati di questa partita, ora è un giocatore confermato
   b.update(matchRef(m.id), { players: arrayUnion(pid), contacted: arrayRemove(pid) });
-  await run(() => b.commit());
+  const ok = await run(() => b.commit());
   if (cur && cur.status === "available") {
     const s = toMin(m.time);
     if ((cur.from && s < toMin(cur.from)) || (cur.to && s + MATCH_MIN > toMin(cur.to))) {
       toast("Attenzione: la partita è fuori dalla fascia oraria indicata dal giocatore");
     }
   }
+  return ok;
 }
 
 // Lista dei contattati di una partita: non cambia la disponibilità del giocatore
 async function dropOnContacted(d, m) {
   const { pid, from } = d;
   const chk = checkContact(pid, m);
-  if (!chk.ok) { if (!chk.same) toast(chk.reason); return; }
+  if (!chk.ok) { if (!chk.same) toast(chk.reason); return false; }
   const b = writeBatch(db);
   if (from.kind === "match") {
     const src = matchById(from.matchId);
@@ -748,7 +754,8 @@ async function dropOnContacted(d, m) {
     b.update(matchRef(from.matchId), { contacted: arrayRemove(pid) });
   }
   b.update(matchRef(m.id), { contacted: arrayUnion(pid) });
-  await run(() => b.commit());
+  const ok = await run(() => b.commit());
+  return ok;
 }
 
 // Trascinare sul pannello dei giocatori = togliere dal giorno / dalla partita / dai contattati
@@ -786,6 +793,8 @@ function render() {
   $("week-label").textContent = `${fmtDayMonth.format(s)} – ${fmtDayMonth.format(e)} ${e.getFullYear()}`;
   renderDays(dates);
   renderPlayers();
+  renderDayStrip(dates);
+  if ($("picker").open) renderPicker();
 }
 
 function playerChip(p, from, opts = {}) {
@@ -816,7 +825,12 @@ function dayPlayersByStatus(date, status) {
 }
 
 function renderDays(dates) {
-  $("days").replaceChildren(...dates.map((date) => dayColumn(date)));
+  if (!state.mobileDay || !dates.includes(state.mobileDay)) state.mobileDay = dates.includes(todayStr) ? todayStr : dates[0];
+  $("days").replaceChildren(...dates.map((date) => {
+    const col = dayColumn(date);
+    col.classList.toggle("m-sel", date === state.mobileDay);
+    return col;
+  }));
   if (state.focusDay) $("day-view").replaceChildren(dayColumn(state.focusDay, true));
 }
 
@@ -836,7 +850,7 @@ function dayColumn(date, ex = false) {
   if (!ex) name.append(el("span", "dm", fmtDayMonth.format(d)));
   if (!ex) {
     name.title = "Apri la vista del giorno";
-    name.addEventListener("click", (e) => { e.stopPropagation(); openDay(date); });
+    name.addEventListener("click", (e) => { e.stopPropagation(); if (!isMobile()) openDay(date); });
   }
   title.append(...(ex ? [] : [el("span", "chev")]), name);
   if (matches.length) title.append(el("span", "day-count", `${matches.length} partit${matches.length === 1 ? "a" : "e"}`));
@@ -889,7 +903,7 @@ function ratingBox(m) {
 function matchCard(m, ex = false) {
   const t = TYPES[m.type] || TYPES.X;
   const key = `${ex ? "x" : ""}match:${m.id}`;
-  const def = ex;
+  const def = ex || isMobile();
   const full = m.players.length >= 4;
   const card = el("div", `match ${full ? "full" : "open"}${m.id === state.selectedMatchId ? " selected" : ""}`);
   card.classList.toggle("collapsed", !isOpen(key, def));
@@ -928,7 +942,12 @@ function matchCard(m, ex = false) {
   order.forEach((sx) => {
     const p = pool[sx].shift();
     if (p) slots.append(matchChip(p, m));
-    else slots.append(el("div", "slot-empty", sx === "M" ? "♂ posto libero" : "♀ posto libero"));
+    else {
+      const s = el("div", "slot-empty");
+      s.append(icon("add_circle", "m-only slot-add"), document.createTextNode(sx === "M" ? "♂ posto libero" : "♀ posto libero"));
+      s.addEventListener("click", (e) => { if (!isMobile()) return; e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
+      slots.append(s);
+    }
   });
   [...pool.M, ...pool.F].forEach((p) => slots.append(matchChip(p, m)));
   body.append(slots, contactedBox(m, ex));
@@ -979,11 +998,12 @@ function contactedBox(m, ex = false) {
 
   const items = m.contacted.map((id) => state.players.get(id)).filter(Boolean).sort(byName);
   const head = el("div", "contacted-head col-head");
-  head.append(el("span", "chev"), document.createTextNode(`Contattati (${items.length})`));
+  head.append(el("span", "chev"), document.createTextNode(`Contattati (${items.length})`),
+    iconBtn("person_add", "Aggiungi ai contattati", () => openPicker({ kind: "contacted", matchId: m.id }), "sm m-only head-add"));
   head.addEventListener("click", (e) => { e.stopPropagation(); toggleOpen(box, key, def); });
 
   const body = el("div", "col-body");
-  if (!items.length) body.append(el("div", "empty", "Trascina qui i giocatori contattati"));
+  if (!items.length) body.append(el("div", "empty", isMobile() ? "Tocca + per aggiungere" : "Trascina qui i giocatori contattati"));
   items.forEach((p) => body.append(playerChip(p, { kind: "contacted", matchId: m.id }, {
     onClick: () => openPlayerDialog(p.id),
     onRemove: () => run(() => updateDoc(matchRef(m.id), { contacted: arrayRemove(p.id) })),
@@ -1018,13 +1038,14 @@ function contactedBox(m, ex = false) {
 
 function zone(date, status, label, ex = false) {
   const key = `${ex ? "x" : ""}zone:${date}:${status}`;
-  const def = ex;
+  const def = ex || isMobile();
   const z = el("div", `zone ${status}`);
   z.classList.toggle("collapsed", !isOpen(key, def));
   const items = dayPlayersByStatus(date, status);
 
   const head = el("div", "zone-head col-head");
-  head.append(el("span", "chev"), document.createTextNode(`${label} (${items.length})`));
+  head.append(el("span", "chev"), document.createTextNode(`${label} (${items.length})`),
+    iconBtn("person_add", `Aggiungi a ${label}`, () => openPicker({ kind: "avail", date, status }), "sm m-only head-add"));
   head.addEventListener("click", () => toggleOpen(z, key, def));
 
   const body = el("div", "zone-body col-body");
@@ -1790,6 +1811,8 @@ function renderTodos() {
   const openMine = all.filter((t) => !t.done && mine(t)).length;
   const open = all.filter((t) => !t.done).length;
   $("todo-count").textContent = all.length ? `(${open}${openMine ? ` · ${openMine} per te` : ""})` : "";
+  $("nav-todo-badge").hidden = !openMine;
+  $("nav-todo-badge").textContent = String(openMine);
   document.querySelectorAll("#todo-filter [data-f]").forEach((b) => b.classList.toggle("on", b.dataset.f === state.todoFilter));
 
   const items = all.filter((t) => state.todoFilter === "all" || mine(t)).sort((a, b) => Number(a.done) - Number(b.done));
@@ -2133,4 +2156,194 @@ function readAvailRows() {
     orari[i] = r;
   }
   return { giorni, orari };
+}
+
+/* ================================================================== *
+ *  SMARTPHONE
+ *  - barra in basso con le sezioni, un giorno alla volta, pulsante +
+ *  - "+" su posti liberi e liste: scelta del giocatore da un pannello
+ *  Il drag & drop non esiste sui touch: qui si aggiunge toccando.
+ * ================================================================== */
+const mobileMQ = matchMedia("(max-width: 760px)");
+function isMobile() { return mobileMQ.matches; }
+mobileMQ.addEventListener("change", () => { setTab(state.tab); render(); });
+
+/* Sezioni (barra in basso) */
+const TAB_STORE = "padel-tab";
+try { state.tab = localStorage.getItem(TAB_STORE) || "week"; } catch { /* ignora */ }
+function setTab(t) {
+  state.tab = t;
+  document.body.dataset.tab = t;
+  try { localStorage.setItem(TAB_STORE, t); } catch { /* ignora */ }
+  document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  const fab = { week: ["add", "Partita"], players: ["person_add", "Giocatore"] }[t];
+  $("fab").hidden = !fab;
+  if (fab) { $("fab").querySelector(".material-symbols-outlined").textContent = fab[0]; $("fab-label").textContent = fab[1]; }
+}
+document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.addEventListener("click", () => {
+  if (state.tab === b.dataset.tab) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  setTab(b.dataset.tab);
+  window.scrollTo({ top: 0 });
+}));
+$("fab").addEventListener("click", () => {
+  if (state.tab === "week") openMatchDialog(state.mobileDay || weekDates()[0]);
+  else if (state.tab === "players") openPlayerDialog();
+});
+setTab(state.tab);
+
+/* Menu ⋮ in alto: le azioni che sul computer sono nella barra */
+$("more-btn").addEventListener("click", () => openMenu($("more-btn"), [
+  { icon: "account_circle", label: auth.currentUser?.email || "Account", onClick: () => {} },
+  { icon: "group", label: "Collaboratori", onClick: () => $("collab-btn").click() },
+  { icon: "chat", label: "Come aprire WhatsApp", onClick: () => openWaModeMenu($("more-btn")) },
+  { icon: "cleaning_services", label: "Pulizia dati vecchi", onClick: () => $("cleanup").click() },
+  { icon: "logout", label: "Esci", onClick: () => signOut(auth) },
+]));
+
+/* Striscia dei giorni: un giorno alla volta, frecce per la settimana */
+function renderDayStrip(dates) {
+  const strip = $("day-strip");
+  const days = dates.map((date) => {
+    const d = parse(date);
+    const n = state.matches.filter((m) => m.date === date).length;
+    const b = el("button", "ds-day" + (date === state.mobileDay ? " on" : "") + (date === todayStr ? " today" : ""));
+    b.type = "button";
+    b.append(el("span", "ds-wd", fmtWeekday.format(d).replace(".", "")), el("span", "ds-num", String(d.getDate())),
+      el("span", "ds-dot", n ? String(n) : ""));
+    if (n) b.title = `${n} partit${n === 1 ? "a" : "e"}`;
+    b.addEventListener("click", () => { state.mobileDay = date; render(); });
+    return b;
+  });
+  strip.replaceChildren(
+    iconBtn("chevron_left", "Settimana precedente", () => changeWeek(-1)),
+    el("div", "ds-days"),
+    iconBtn("chevron_right", "Settimana successiva", () => changeWeek(1)),
+  );
+  strip.children[1].append(...days);
+}
+
+// Swipe a destra/sinistra sul giorno = giorno precedente/successivo (anche cambiando settimana)
+let touch0 = null;
+$("days").addEventListener("touchstart", (e) => { if (isMobile() && e.touches.length === 1) touch0 = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
+$("days").addEventListener("touchend", (e) => {
+  if (!touch0 || !isMobile()) return;
+  const dx = e.changedTouches[0].clientX - touch0.x, dy = e.changedTouches[0].clientY - touch0.y;
+  touch0 = null;
+  if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+  const dates = weekDates();
+  const i = dates.indexOf(state.mobileDay) + (dx < 0 ? 1 : -1);
+  if (i >= 0 && i < dates.length) { state.mobileDay = dates[i]; render(); return; }
+  changeWeek(dx < 0 ? 1 : -1);
+  state.mobileDay = fmt(addDays(state.weekStart, dx < 0 ? 0 : WEEK_DAYS - 1));
+  render();
+}, { passive: true });
+
+/* ------------------------------------------------------------------ *
+ *  Scelta del giocatore da aggiungere
+ *  ctx: {kind: "match", matchId} | {kind: "contacted", matchId} | {kind: "avail", date, status}
+ * ------------------------------------------------------------------ */
+let pickerCtx = null;
+const picker = $("picker");
+DAY_NAMES.forEach((n, i) => $("picker-day").append(new Option(n, String(i))));
+for (let l = 0; l <= 7; l += 0.5) {
+  $("picker-min").append(new Option(l.toFixed(1), String(l)));
+  $("picker-max").append(new Option(l.toFixed(1), String(l)));
+}
+["picker-search", "picker-day", "picker-min", "picker-max"].forEach((id) => $(id).addEventListener("input", () => renderPicker()));
+$("picker-done").addEventListener("click", () => picker.close());
+picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); });
+
+function openPicker(ctx) {
+  pickerCtx = ctx;
+  $("picker-search").value = "";
+  renderPicker();
+  picker.showModal();
+  $("picker-list").scrollTop = 0;
+}
+
+function pickerCandidates() {
+  const c = pickerCtx;
+  const m = c.matchId ? matchById(c.matchId) : null;
+  if (c.kind !== "avail" && !m) return { arr: [], m: null };
+  const date = m ? m.date : c.date;
+  let arr = [...state.players.values()];
+  if (c.kind === "match") arr = arr.filter((p) => eligibleFor(m, p));
+  else if (c.kind === "contacted") arr = arr.filter((p) => checkContact(p.id, m).ok);
+  else {
+    // come nella lista del giorno: chi è già in una partita non va tra i disponibili
+    const inMatch = new Set(state.matches.filter((x) => x.date === date).flatMap((x) => x.players));
+    arr = arr.filter((p) => {
+      const a = getAvail(date, p.id);
+      return !(a && a.status === c.status) && !(c.status === "available" && inMatch.has(p.id));
+    });
+  }
+  const q = $("picker-search").value.trim().toLowerCase();
+  const day = $("picker-day").value, lo = $("picker-min").value, hi = $("picker-max").value;
+  if (q) arr = arr.filter((p) => `${p.nome} ${p.cognome}`.toLowerCase().includes(q));
+  if (day !== "") arr = arr.filter((p) => playsOnDay(p, Number(day)));
+  if (lo !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) >= Number(lo));
+  if (hi !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) <= Number(hi));
+  // prima chi di solito è disponibile, poi i più affini e chi ha già risposto
+  const fitRank = (p) => {
+    if (m) return habitFit(m, p) === "no" ? 2 : habitFit(m, p) === "yes" ? 0 : 1;
+    return habitFor(p, date) ? 0 : hasHabit(p) ? 2 : 1;
+  };
+  const aff = (p) => (m && m.players.length ? affinity(p.id, m.players) : 0);
+  arr.sort((a, b) => fitRank(a) - fitRank(b) || aff(b) - aff(a) ||
+    (getAvail(date, a.id) ? 0 : 1) - (getAvail(date, b.id) ? 0 : 1) || byName(a, b));
+  return { arr, m, date };
+}
+
+function renderPicker() {
+  const c = pickerCtx;
+  if (!c) return;
+  const { arr, m, date } = pickerCandidates();
+  if (c.kind !== "avail" && !m) { picker.close(); return; }
+  const dayTxt = capFirst(fmtLong.format(parse(date)));
+  if (c.kind === "match") {
+    $("picker-title").textContent = `Partita ${m.time} · ${TYPES[m.type].label}`;
+    $("picker-sub").textContent = `${dayTxt} · ${m.players.length}/4 giocatori`;
+  } else if (c.kind === "contacted") {
+    $("picker-title").textContent = "Aggiungi ai contattati";
+    $("picker-sub").textContent = `${dayTxt} · partita ${m.time} ${TYPES[m.type].adj}`;
+  } else {
+    $("picker-title").textContent = c.status === "available" ? "Aggiungi ai disponibili" : "Aggiungi agli indisponibili";
+    $("picker-sub").textContent = dayTxt;
+  }
+  const rows = arr.map((p) => {
+    const b = el("button", `pick-row sex-${p.sesso}`);
+    b.type = "button";
+    const a = getAvail(date, p.id);
+    const top = el("span", "pick-top");
+    top.append(el("span", "pick-name", `${p.cognome} ${p.nome}`));
+    const sc = m && m.players.length ? affinity(p.id, m.players) : 0;
+    if (sc >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato" }));
+    top.append(el("span", "chip-level", fmtLevel(p.livello)));
+    const fit = a ? "" : (m ? habitFit(m, p) : (habitFor(p, date) ? "yes" : hasHabit(p) ? "no" : ""));
+    const meta = el("span", "pick-meta");
+    meta.append(el("span", "sex", p.sesso === "M" ? "♂" : "♀"),
+      el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, date)));
+    if (m && m.contacted.includes(p.id) && c.kind === "match") meta.append(el("span", "st-contacted", "contattato"));
+    b.append(top, meta);
+    b.addEventListener("click", () => pickPlayer(p));
+    return b;
+  });
+  const empty = el("div", "empty", state.players.size ? "Nessun giocatore disponibile con questi filtri" : "Nessun giocatore: aggiungine uno dalla sezione Giocatori");
+  $("picker-list").replaceChildren(...(rows.length ? rows : [empty]));
+}
+
+async function pickPlayer(p) {
+  const c = pickerCtx;
+  const d = { pid: p.id, from: { kind: "panel" } };
+  const m = c.matchId ? matchById(c.matchId) : null;
+  let ok;
+  if (c.kind === "match") ok = await dropOnMatch(d, m);
+  else if (c.kind === "contacted") ok = await dropOnContacted(d, m);
+  else ok = await dropOnZone(d, c.date, c.status);
+  if (!ok) return; // il motivo è già stato mostrato
+  const where = c.kind === "match" ? "alla partita" : c.kind === "contacted" ? "ai contattati" : c.status === "available" ? "ai disponibili" : "agli indisponibili";
+  toast(`${p.nome} ${p.cognome} aggiunto ${where}`, 2500);
+  // partita completa: il pannello si chiude da solo
+  const after = c.matchId ? matchById(c.matchId) : null;
+  if (c.kind === "match" && after && after.players.length >= 4) picker.close();
 }
