@@ -1261,7 +1261,13 @@ $("player-form").addEventListener("submit", async (e) => {
 $("player-delete").addEventListener("click", async () => {
   const pid = editingPlayerId;
   const p = state.players.get(pid);
-  if (!p || !confirm(`Eliminare ${p.nome} ${p.cognome}? Verrà tolto anche da partite, contattati e disponibilità.`)) return;
+  if (!p) return;
+  const sure = await confirmDialog({
+    title: `Eliminare ${p.nome} ${p.cognome}?`,
+    text: "Verrà tolto anche da partite, contattati e disponibilità. L'operazione non si può annullare.",
+    okLabel: "Elimina", icon: "person_remove", danger: true,
+  });
+  if (!sure) return;
   const deleted = await run(async () => {
     const [a, mp, mc] = await Promise.all([
       getDocs(query(collection(db, "availability"), where("playerId", "==", pid))),
@@ -1476,7 +1482,13 @@ $("cleanup").addEventListener("click", async () => {
       toast(`Niente da eliminare: non ci sono dati precedenti al ${cutoffTxt}.`);
       return;
     }
-    if (!confirm(`Verranno eliminate ${m.size} partite e ${a.size} disponibilità precedenti al ${cutoffTxt}.\n\nPrima viene scaricato un file di backup. Continuare?`)) return;
+    const sure = await confirmDialog({
+      title: "Pulizia dei dati vecchi",
+      text: `Verranno eliminate ${m.size} partit${m.size === 1 ? "a" : "e"} e ${a.size} disponibilità precedenti al ${cutoffTxt}.\n\n` +
+        "Prima viene scaricato un file di backup. Giocatori, note e cose da fare non vengono toccati.",
+      okLabel: "Scarica backup ed elimina", icon: "cleaning_services", danger: true,
+    });
+    if (!sure) return;
 
     // 1) backup
     const backup = {
@@ -1599,7 +1611,12 @@ function renderCollabDialog() {
     const info = el("div", "collab-info");
     info.append(name, el("span", "collab-email", c.email + (c.uid === me ? " (tu)" : "")));
     const del = iconBtn("person_remove", "Togli dall'elenco", async () => {
-      if (!confirm(`Togliere ${c.name} dai collaboratori? Se accede di nuovo verrà aggiunto di nuovo.`)) return;
+      const sure = await confirmDialog({
+        title: `Togliere ${c.name} dai collaboratori?`,
+        text: "Non comparirà più nei tag e nelle assegnazioni. Se accede di nuovo al planner verrà aggiunto di nuovo.",
+        okLabel: "Togli", icon: "person_remove", danger: true,
+      });
+      if (!sure) return;
       await run(() => runTransaction(db, async (tx) => {
         const s = await tx.get(collabRef);
         const people = { ...(s.data()?.people || {}) };

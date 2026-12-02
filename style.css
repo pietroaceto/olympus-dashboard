@@ -616,3 +616,4 @@ button.danger-filled { background: var(--error); color: #fff; }
   .pick-meta .sex { font-weight: 700; }
 }
 .sheet-title:focus { outline: none; }
+.confirm-dialog p { white-space: pre-line; }
