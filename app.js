@@ -2269,25 +2269,29 @@ for (let l = 0; l <= 7; l += 0.5) {
 ["picker-search", "picker-day", "picker-min", "picker-max"].forEach((id) => $(id).addEventListener("input", () => renderPicker()));
 $("picker-done").addEventListener("click", () => picker.close());
 picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); });
-swipeToClose(picker, $("picker-list"));
 
-/* Bottom sheet: trascinandolo verso il basso si chiude.
- * Dentro la lista il gesto vale solo se la lista è già in cima (altrimenti la si scorre). */
-function swipeToClose(dlg, scroller) {
+/* Bottom sheet (smartphone): trascinandolo verso il basso si chiude, come con Esc.
+ * Se il dito parte su una parte già scorsa (lista, finestra lunga, nota) il gesto la scorre. */
+const scrolledAbove = (t, dlg) => {
+  for (let n = t; n && n !== dlg.parentNode; n = n.parentElement) if (n.scrollTop > 0) return true;
+  return false;
+};
+document.querySelectorAll("dialog:not(.day-dialog)").forEach(swipeToClose);
+function swipeToClose(dlg) {
   const CLOSE_DIST = 110, CLOSE_SPEED = 0.6; // px, px/ms
   let g = null;
   const reset = () => { dlg.style.transition = ""; dlg.style.transform = ""; };
   dlg.addEventListener("touchstart", (e) => {
     g = null;
     if (!isMobile() || e.touches.length !== 1) return;
-    if (scroller.contains(e.target) && scroller.scrollTop > 0) return;
+    if (scrolledAbove(e.target, dlg)) return;
     g = { y0: e.touches[0].clientY, t0: e.timeStamp, dy: 0, drag: false };
   }, { passive: true });
   dlg.addEventListener("touchmove", (e) => {
     if (!g) return;
     const dy = e.touches[0].clientY - g.y0;
     if (!g.drag) {
-      if (dy < -4 || (scroller.contains(e.target) && scroller.scrollTop > 0)) { g = null; return; } // sta scorrendo la lista
+      if (dy < -4 || scrolledAbove(e.target, dlg)) { g = null; return; } // sta scorrendo la lista
       if (dy < 8) return;
       g.drag = true;
       g.y0 += dy; // parte da qui, senza scatto
