@@ -2269,6 +2269,48 @@ for (let l = 0; l <= 7; l += 0.5) {
 ["picker-search", "picker-day", "picker-min", "picker-max"].forEach((id) => $(id).addEventListener("input", () => renderPicker()));
 $("picker-done").addEventListener("click", () => picker.close());
 picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); });
+swipeToClose(picker, $("picker-list"));
+
+/* Bottom sheet: trascinandolo verso il basso si chiude.
+ * Dentro la lista il gesto vale solo se la lista è già in cima (altrimenti la si scorre). */
+function swipeToClose(dlg, scroller) {
+  const CLOSE_DIST = 110, CLOSE_SPEED = 0.6; // px, px/ms
+  let g = null;
+  const reset = () => { dlg.style.transition = ""; dlg.style.transform = ""; };
+  dlg.addEventListener("touchstart", (e) => {
+    g = null;
+    if (!isMobile() || e.touches.length !== 1) return;
+    if (scroller.contains(e.target) && scroller.scrollTop > 0) return;
+    g = { y0: e.touches[0].clientY, t0: e.timeStamp, dy: 0, drag: false };
+  }, { passive: true });
+  dlg.addEventListener("touchmove", (e) => {
+    if (!g) return;
+    const dy = e.touches[0].clientY - g.y0;
+    if (!g.drag) {
+      if (dy < -4 || (scroller.contains(e.target) && scroller.scrollTop > 0)) { g = null; return; } // sta scorrendo la lista
+      if (dy < 8) return;
+      g.drag = true;
+      g.y0 += dy; // parte da qui, senza scatto
+      dlg.style.transition = "none";
+      document.activeElement?.blur?.(); // chiude la tastiera se aperta
+    }
+    e.preventDefault(); // niente rimbalzo della lista mentre si trascina
+    g.dy = Math.max(0, e.touches[0].clientY - g.y0);
+    dlg.style.transform = `translateY(${g.dy}px)`;
+  }, { passive: false });
+  const end = (e) => {
+    if (!g || !g.drag) { g = null; return; }
+    const speed = g.dy / Math.max(1, e.timeStamp - g.t0);
+    const close = g.dy > CLOSE_DIST || (speed > CLOSE_SPEED && g.dy > 30);
+    g = null;
+    dlg.style.transition = "transform .2s ease-out";
+    if (!close) { dlg.style.transform = ""; setTimeout(reset, 220); return; }
+    dlg.style.transform = "translateY(100%)";
+    setTimeout(() => { dlg.close(); reset(); }, 200);
+  };
+  dlg.addEventListener("touchend", end);
+  dlg.addEventListener("touchcancel", end);
+}
 
 function openPicker(ctx) {
   pickerCtx = ctx;
