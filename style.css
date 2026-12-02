@@ -614,6 +614,10 @@ button.danger-filled { background: var(--error); color: #fff; }
   .pick-name { flex: 1; font-weight: 500; font-size: .9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pick-meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: .75rem; color: var(--on-surface-var); }
   .pick-meta .sex { font-weight: 700; }
+  .pick-item { position: relative; display: flex; flex-direction: column; }
+  .pick-item.has-wa .pick-row { padding-right: 60px; }
+  .pick-item .wa { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; }
+  .pick-item .wa svg { width: 26px; height: 26px; }
 }
 .sheet-title:focus { outline: none; }
 .confirm-dialog p { white-space: pre-line; }

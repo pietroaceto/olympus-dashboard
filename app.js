@@ -2343,7 +2343,11 @@ function renderPicker() {
     if (m && m.contacted.includes(p.id) && c.kind === "match") meta.append(el("span", "st-contacted", "contattato"));
     b.append(top, meta);
     b.addEventListener("click", () => pickPlayer(p));
-    return b;
+    if (!waNumber(p.telefono)) return b;
+    // il link WhatsApp sta accanto al pulsante (un link dentro un <button> non è valido)
+    const row = el("div", "pick-item has-wa");
+    row.append(b, waButton(p, m));
+    return row;
   });
   const empty = el("div", "empty", state.players.size ? "Nessun giocatore disponibile con questi filtri" : "Nessun giocatore: aggiungine uno dalla sezione Giocatori");
   $("picker-list").replaceChildren(...(rows.length ? rows : [empty]));
