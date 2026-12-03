@@ -989,6 +989,39 @@ function recommendFor(m, p, weekLoad = 0) {
   return { score, why: why.sort((x, y) => y.w - x.w).slice(0, 3).map((x) => x.t) };
 }
 const REC_MAX = 3, REC_MIN_SCORE = 3;
+
+/* Consigliati per un giorno (vista espansa, nessuna partita selezionata): chi ha dato
+ * disponibilità, chi gioca spesso quel giorno, chi di solito gioca ogni settimana ma
+ * questa settimana non ancora. Chi è già in partita quel giorno o è indisponibile è già fuori. */
+const DAY_REC_MAX = 5, DAY_REC_MIN = 2;
+function recommendForDay(date, p, weekLoad = 0) {
+  let score = 0;
+  const why = [];
+  const day = dayIdx(date);
+  const a = getAvail(date, p.id);
+  if (a && a.status === "available") { score += 2.5; why.push({ w: 3, t: "ha dato disponibilità" }); }
+  else if ((p.giorni || []).includes(day)) { score += 1; why.push({ w: 1, t: `di solito libero il ${WEEKDAYS[day]}` }); }
+  const h = playerHistory(p.id);
+  if (h && h.n >= 3) {
+    const k = h.d[day] || 0;
+    if (k >= 2 && k / h.n >= 0.3) { const b = 1 + Math.min(1.5, k / h.n * 2); score += b; why.push({ w: b, t: `gioca spesso il ${WEEKDAYS[day]} (${k} volte)` }); }
+    const perWeek = h.n / Math.max(1, daysFrom(h.first, h.last) / 7);
+    if (!weekLoad && perWeek >= 0.6 && daysFrom(h.last, todayStr) <= 90) {
+      score += 2;
+      why.push({ w: 2.5, t: perWeek >= 1.5 ? `di solito ${Math.round(perWeek)} a settimana, questa ancora no` : "di solito gioca ogni settimana, questa ancora no" });
+    }
+  }
+  if (weekLoad) score -= 0.5 * weekLoad; // già in partita in un altro giorno: un po' più in basso (chi ha dato disponibilità resta consigliato)
+  return { score, why: why.sort((x, y) => y.w - x.w).slice(0, 2).map((x) => x.t) };
+}
+function topDayRecs(date, arr) {
+  const load = new Map();
+  state.matches.forEach((x) => x.players.forEach((id) => load.set(id, (load.get(id) || 0) + 1)));
+  // chi è già stato contattato per una partita di quel giorno resta in elenco ma non tra i consigliati
+  const contacted = new Set(state.matches.filter((x) => x.date === date).flatMap((x) => x.contacted || []));
+  return new Map(arr.filter((p) => !contacted.has(p.id)).map((p) => [p, recommendForDay(date, p, load.get(p.id) || 0)]).filter(([, r]) => r.score >= DAY_REC_MIN)
+    .sort((a, b) => b[1].score - a[1].score || byName(a[0], b[0])).slice(0, DAY_REC_MAX).map(([p, r]) => [p.id, r.why]));
+}
 // I migliori (al massimo 3) tra i candidati, come Map id -> motivi
 function topRecs(m, arr) {
   if (!m || m.players.length >= 4) return new Map();
@@ -2474,6 +2507,12 @@ function renderPlayers() {
   const lv = sel ? matchLevel(sel) : null;
   const need = sel ? neededSide(sel) : null; // lato che manca alla partita
   if (sel) arr = arr.filter((p) => eligibleFor(sel, p));
+  // vista espansa di un giorno al PC: fuori chi gioca già quel giorno e chi ha detto di non esserci
+  const day = !sel && state.focusDay && !isMobile() ? state.focusDay : null;
+  if (day) {
+    const playing = new Set(state.matches.filter((m) => m.date === day).flatMap((m) => m.players));
+    arr = arr.filter((p) => !playing.has(p.id) && getAvail(day, p.id)?.status !== "unavailable");
+  }
   // filtri manuali
   if (state.filterDay !== "") arr = arr.filter((p) => playsOnDay(p, Number(state.filterDay)));
   if (state.filterMin !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) >= Number(state.filterMin));
@@ -2533,7 +2572,7 @@ function renderPlayers() {
   } else {
     banner.hidden = true;
   }
-  $("players-count").textContent = sel ? `(${arr.length}/${total})` : `(${total})`;
+  $("players-count").textContent = sel || day ? `(${arr.length}/${total})` : `(${total})`;
   // al PC, con un giorno aperto nel pannello, "Da fare" lascia il posto alla disponibilità del giorno
   const busy = sel || (state.panelDay && !isMobile() && !state.focusDay);
   renderLevelReview(busy);
@@ -2543,13 +2582,14 @@ function renderPlayers() {
   state.matches.forEach((m) => m.players.forEach((id) => load.set(id, (load.get(id) || 0) + 1)));
 
   // consigliati in cima, con il motivo; poi gli altri nell'ordine di sempre
-  const recs = topRecs(sel, arr);
+  const recs = day ? topDayRecs(day, arr) : topRecs(sel, arr);
   const ordered = recs.size ? [...arr.filter((p) => recs.has(p.id)).sort((a, b) => [...recs.keys()].indexOf(a.id) - [...recs.keys()].indexOf(b.id)),
     ...arr.filter((p) => !recs.has(p.id))] : arr;
   const cards = ordered.map((p) => playerCard(p, sel, load.get(p.id) || 0, aff.get(p.id) || 0, recs.get(p.id)));
   if (recs.size) {
-    cards.splice(0, 0, el("div", "rec-head", "Consigliati per questa partita"));
-    if (ordered.length > recs.size) cards.splice(recs.size + 1, 0, el("div", "rec-head other", "Altri compatibili"));
+    const dd = day && parse(day);
+    cards.splice(0, 0, el("div", "rec-head", day ? `Consigliati per ${fmtWeekday.format(dd)} ${dd.getDate()}` : "Consigliati per questa partita"));
+    if (ordered.length > recs.size) cards.splice(recs.size + 1, 0, el("div", "rec-head other", day ? "Altri liberi quel giorno" : "Altri compatibili"));
   }
   if (!cards.length) {
     cards.push(el("div", "empty", total ? "Nessun giocatore corrisponde" : "Nessun giocatore: aggiungine uno con “+ Giocatore”"));
