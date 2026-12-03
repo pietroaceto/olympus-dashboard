@@ -854,8 +854,9 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   .bottom-nav button::after { display: none; }
   .nav-ic { position: relative; display: grid; place-items: center; width: 64px; height: 32px; border-radius: 16px; transition: background-color .2s; }
   .nav-ic .material-symbols-outlined { font-size: 24px; margin: 0; }
-  .bottom-nav button.on { color: var(--on-surface); }
-  .bottom-nav button.on .nav-ic { background: var(--secondary-container); }
+  /* scheda aperta ben riconoscibile: pillola piena col colore principale, icona chiara, etichetta colorata e in grassetto */
+  .bottom-nav button.on { color: var(--primary); font-weight: 700; }
+  .bottom-nav button.on .nav-ic { background: var(--primary); color: var(--on-primary); }
   .bottom-nav button.on .nav-ic .material-symbols-outlined { font-variation-settings: "FILL" 1; }
   .nav-badge { position: absolute; top: -4px; left: calc(50% + 4px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
     background: var(--outline); color: var(--surface); font-size: .6875rem; line-height: 18px; font-weight: 700; text-align: center;
