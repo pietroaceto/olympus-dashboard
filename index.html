@@ -61,63 +61,67 @@
     <nav id="day-strip" class="day-strip m-only" aria-label="Giorni della settimana"></nav>
 
     <div class="layout">
-      <section id="days" class="days"></section>
+      <!-- colonna principale: settimana e, subito sotto, note generali e cose da fare affiancate -->
+      <div class="main-col">
+        <section id="days" class="days"></section>
+        <div class="notes-row">
+          <section class="notes surface">
+            <h2 class="col-head" data-collapse="notes"><span class="chev"></span> Note generali</h2>
+            <div class="hl-wrap">
+              <div id="notes-hl" class="hl-backdrop" aria-hidden="true"></div>
+              <textarea id="general-notes" rows="7" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise). Scrivi @ per menzionare un collaboratore…"></textarea>
+            </div>
+            <div id="notes-mentions" class="mentions" hidden></div>
+            <div id="notes-status" class="hint"></div>
+          </section>
+          <section class="todo surface">
+            <h2 class="col-head" data-collapse="todo"><span class="chev"></span> Cose da fare <span id="todo-count" class="muted"></span></h2>
+            <div id="todo-filter" class="seg">
+              <button type="button" data-f="all">Tutte</button>
+              <button type="button" data-f="mine">Assegnate a me</button>
+            </div>
+            <form id="todo-form">
+              <input id="todo-input" placeholder="Aggiungi… (@Nome per assegnare)" maxlength="200" autocomplete="off">
+              <button type="submit" class="icon-btn filled" title="Aggiungi" aria-label="Aggiungi"><span class="material-symbols-outlined">add</span></button>
+            </form>
+            <ul id="todo-list"></ul>
+            <button id="todo-clear" class="text-btn" hidden>Togli le completate</button>
+          </section>
+        </div>
+      </div>
 
-      <aside id="players-panel" class="panel surface">
-        <!-- contesto (PC): da fare della settimana, disponibilità di un giorno o dettaglio della partita selezionata -->
-        <div id="ctx" class="ctx">
-          <div id="ctx-head" class="ctx-head"></div>
-          <div id="ctx-body" class="ctx-body"></div>
-          <section id="level-review" class="level-review" hidden aria-label="Livelli da rivedere"></section>
-          <section id="callback" class="level-review callback" hidden aria-label="Da richiamare"></section>
-        </div>
-        <h2 class="col-head" data-collapse="panel:players"><span class="chev"></span> Giocatori <span id="players-count" class="muted"></span></h2>
-        <div id="filter-banner" class="banner" hidden></div>
-        <div class="search">
-          <span class="material-symbols-outlined">search</span>
-          <input id="player-search" type="search" placeholder="Cerca giocatore…">
-        </div>
-        <div class="filters">
-          <label>Giorno
-            <select id="filter-day"><option value="">Tutti</option></select>
-          </label>
-          <label>Livello da
-            <select id="filter-min"><option value="">–</option></select>
-          </label>
-          <label>a
-            <select id="filter-max"><option value="">–</option></select>
-          </label>
-          <button id="filter-reset" class="icon-btn sm" title="Togli i filtri" aria-label="Togli i filtri" hidden><span class="material-symbols-outlined">filter_alt_off</span></button>
-        </div>
-        <div id="players-list"></div>
-        <p class="hint">Trascina un giocatore su una partita o su “liberi” di un giorno. Trascinalo qui per toglierlo. Clicca il nome di un giorno per la vista espansa.</p>
-      </aside>
-    </div>
-
-    <div class="bottom">
-      <section class="notes surface">
-        <h2 class="col-head" data-collapse="notes"><span class="chev"></span> Note generali</h2>
-        <div class="hl-wrap">
-          <div id="notes-hl" class="hl-backdrop" aria-hidden="true"></div>
-          <textarea id="general-notes" rows="4" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise). Scrivi @ per menzionare un collaboratore…"></textarea>
-        </div>
-        <div id="notes-mentions" class="mentions" hidden></div>
-        <div id="notes-status" class="hint"></div>
-      </section>
-
-      <section class="todo surface">
-        <h2 class="col-head" data-collapse="todo"><span class="chev"></span> Cose da fare <span id="todo-count" class="muted"></span></h2>
-        <div id="todo-filter" class="seg">
-          <button type="button" data-f="all">Tutte</button>
-          <button type="button" data-f="mine">Assegnate a me</button>
-        </div>
-        <form id="todo-form">
-          <input id="todo-input" placeholder="Aggiungi… (@Nome per assegnare)" maxlength="200" autocomplete="off">
-          <button type="submit" class="icon-btn filled" title="Aggiungi" aria-label="Aggiungi"><span class="material-symbols-outlined">add</span></button>
-        </form>
-        <ul id="todo-list"></ul>
-        <button id="todo-clear" class="text-btn" hidden>Togli le completate</button>
-      </section>
+      <!-- colonna di destra: pannello (contesto + giocatori) -->
+      <div id="side-col" class="side-col">
+        <aside id="players-panel" class="panel surface">
+          <!-- contesto (PC): da fare della settimana, disponibilità di un giorno o dettaglio della partita selezionata -->
+          <div id="ctx" class="ctx">
+            <div id="ctx-head" class="ctx-head"></div>
+            <div id="ctx-body" class="ctx-body"></div>
+            <section id="level-review" class="level-review" hidden aria-label="Livelli da rivedere"></section>
+            <section id="callback" class="level-review callback" hidden aria-label="Da richiamare"></section>
+          </div>
+          <h2 class="col-head" data-collapse="panel:players"><span class="chev"></span> Giocatori <span id="players-count" class="muted"></span></h2>
+          <div id="filter-banner" class="banner" hidden></div>
+          <div class="search">
+            <span class="material-symbols-outlined">search</span>
+            <input id="player-search" type="search" placeholder="Cerca giocatore…">
+          </div>
+          <div class="filters">
+            <label>Giorno
+              <select id="filter-day"><option value="">Tutti</option></select>
+            </label>
+            <label>Livello da
+              <select id="filter-min"><option value="">–</option></select>
+            </label>
+            <label>a
+              <select id="filter-max"><option value="">–</option></select>
+            </label>
+            <button id="filter-reset" class="icon-btn sm" title="Togli i filtri" aria-label="Togli i filtri" hidden><span class="material-symbols-outlined">filter_alt_off</span></button>
+          </div>
+          <div id="players-list"></div>
+          <p class="hint">Trascina un giocatore su una partita o su “liberi” di un giorno. Trascinalo qui per toglierlo. Clicca il nome di un giorno per la vista espansa.</p>
+        </aside>
+      </div>
     </div>
 
     <!-- smartphone: barra di navigazione in basso e pulsante flottante -->

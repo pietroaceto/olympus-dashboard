@@ -192,6 +192,7 @@ const state = {
   levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
   history: {},                 // notes/history: {players: {id: storico riassunto}, snooze: {id: data}} (partite già tolte dalla Pulizia)
   past: [],                    // partite giocate ancora presenti (prima di oggi), per lo storico recente
+  upcoming: [],                // partite da oggi in poi, anche delle settimane dopo (per "Partite da completare")
   liveHist: {},                // storico calcolato da state.past
   matchups: {},                // "coppia1~coppia2" -> {g, rn, rsum, w1, w2}: coppie che si sono affrontate
   todos: [],                   // [{id, text, done, assignees:[uid]}]
@@ -392,6 +393,11 @@ function subscribeMisc() {
       render();
       if ($("player-dialog").open) renderStats();
     }, onErr),
+    // partite da oggi in poi (qualsiasi settimana): la barra di destra mostra quelle ancora da completare
+    onSnapshot(query(collection(db, "matches"), where("date", ">=", todayStr)), (snap) => {
+      state.upcoming = snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, players: x.players || [] }; });
+      render();
+    }, onErr),
     onSnapshot(pairsRef, (snap) => {
       const x = snap.exists() ? snap.data() : {};
       state.pairs = x.pairs || {};
@@ -454,7 +460,7 @@ function openDay(date) {
 }
 dayDialog.addEventListener("close", () => {
   state.focusDay = null;
-  $("days").after($("players-panel"));
+  $("side-col").prepend($("players-panel"));
   render();
 });
 // clic sullo sfondo scuro = chiudi
@@ -1708,35 +1714,32 @@ function dayColumn(date, ex = false) {
  *  stesso giorno e della stessa ora una sotto l'altra. Le colonne restano
  *  tutte larghe uguali anche con orari vicini o più campi.
  * ------------------------------------------------------------------ */
+// PC: una colonna per giorno, le partite attaccate una sotto l'altra in ordine di orario (senza righe orarie)
 function renderTimeline(dates) {
-  const times = [...new Set(state.matches.map((m) => m.time))].sort();
   const g = el("div", "tl-grid");
-  g.append(el("div", "tl-head tl-corner"));
   dates.forEach((date) => g.append(tlDayHead(date, state.matches.filter((m) => m.date === date))));
-  if (!times.length) {
-    const e = el("div", "tl-empty", "Nessuna partita in questa settimana: crea la prima con + sul giorno.");
-    g.append(e);
+  if (!state.matches.length) {
+    g.append(el("div", "tl-empty", "Nessuna partita in questa settimana: crea la prima con + sul giorno."));
     $("days").replaceChildren(g);
     return;
   }
   const now = new Date();
   const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  // riga prima della quale passa "adesso" (solo oggi, solo se cade tra le partite)
-  const nowRow = times.findIndex((t) => t > nowHM);
-  times.forEach((time, r) => {
-    const hourStart = r === 0 || time.slice(0, 2) !== times[r - 1].slice(0, 2);
-    const lab = el("div", "tl-time-label" + (hourStart ? " hour" : ""), time);
-    g.append(lab);
-    dates.forEach((date) => {
-      const cell = el("div", "tl-cell" + (hourStart ? " hour" : "") + (date === todayStr ? " today" : ""));
-      if (date === todayStr && r === nowRow && r > 0) {
+  dates.forEach((date) => {
+    const col = el("div", "tl-col" + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : ""));
+    const list = state.matches.filter((m) => m.date === date).sort((a, b) => a.time.localeCompare(b.time));
+    // oggi: una linea "adesso" tra le partite già iniziate e le prossime
+    const nowAt = date === todayStr ? list.findIndex((m) => m.time > nowHM) : -1;
+    list.forEach((m, k) => {
+      if (k === nowAt && k > 0) {
         const n = el("div", "tl-now");
         n.title = `Adesso, ${nowHM}`;
-        cell.append(n);
+        col.append(n);
       }
-      state.matches.filter((m) => m.date === date && m.time === time).forEach((m) => cell.append(tlCard(m)));
-      g.append(cell);
+      col.append(tlCard(m));
     });
+    if (!list.length) col.append(el("div", "tl-none", "Nessuna partita"));
+    g.append(col);
   });
   $("days").replaceChildren(g);
 }
@@ -1903,7 +1906,7 @@ function renderCtx() {
   }
   state.panelDay = null;
   head.replaceChildren(el("div", "ctx-title"));
-  head.firstChild.append(el("h2", "", "Da fare questa settimana"));
+  head.firstChild.append(el("h2", "", "Da fare"));
   const parts = [];
   // partite giocate con le coppie ma senza vincitore: si sceglie qui con un clic
   const due = state.matches.filter((m) => m.date < todayStr && teamsComplete(m) && !matchWinner(m))
@@ -1935,7 +1938,8 @@ function renderCtx() {
     });
     parts.push(sec);
   }
-  const open = state.matches.filter((m) => m.date >= todayStr && m.players.length < 4)
+  // da oggi in poi, anche delle settimane successive; quelle dei giorni passati no
+  const open = state.upcoming.filter((m) => m.players.length < 4)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
   if (open.length) {
     const sec = el("section", "ctx-sec");
@@ -1943,17 +1947,19 @@ function renderCtx() {
     h3.append(icon("group_add"), document.createTextNode("Partite da completare "), el("span", "muted", String(open.length)));
     sec.append(h3);
     open.forEach((m) => {
+      const here = weekDates().includes(m.date); // nella settimana mostrata: si seleziona e accetta il trascinamento
       const r = el("button", "ctx-row link");
       r.type = "button";
-      r.title = "Seleziona: il pannello mostra i giocatori compatibili";
+      r.title = here ? "Seleziona: il pannello mostra i giocatori compatibili" : "Apri la settimana di questa partita";
       const when = el("span", "ctx-when");
-      when.append(el("b", "", m.time), document.createTextNode(fmtWeekday.format(parse(m.date))));
+      when.append(el("b", "", m.time), document.createTextNode(`${fmtWeekday.format(parse(m.date))} ${parse(m.date).getDate()}`));
       const main = el("span", "ctx-main");
       main.append(el("span", "ctx-l1", (TYPES[m.type] || TYPES.X).label),
         el("span", "ctx-l2", m.players.length ? m.players.map((x) => state.players.get(x)?.cognome || "?").join(", ") : "ancora nessuno"));
       r.append(when, main, el("span", "ctx-tag", `manca ${4 - m.players.length}`));
-      r.addEventListener("click", () => selectMatch(m.id));
-      matchDropTarget(r, m);
+      const wm = here && matchById(m.id);
+      r.addEventListener("click", () => (wm ? selectMatch(m.id) : openMatchWeek(m)));
+      if (wm) matchDropTarget(r, wm);
       sec.append(r);
     });
     parts.push(sec);
@@ -2115,6 +2121,17 @@ function selectMatch(id) {
   state.panelDay = null;
   render();
 }
+// clic su un punto non cliccabile (sfondo, celle vuote, intestazioni): la partita selezionata si deseleziona.
+// Il dettaglio della partita nel pannello e le finestre aperte non contano: lì si sta lavorando sulla selezione.
+const CLICKABLE = "button, a, input, select, textarea, label, summary, [role=button], [draggable=true], [contenteditable], .tl-match, .match, #ctx, dialog, #menu, #toast";
+document.addEventListener("click", (e) => {
+  if (!state.selectedMatchId || isMobile() || state.focusDay) return;
+  if (!(e.target instanceof Element) || e.target.closest(CLICKABLE)) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (String(window.getSelection?.() || "")) return; // stava selezionando del testo
+  state.selectedMatchId = null;
+  render();
+});
 // drop sulla partita (giocatori confermati): stessa regola per la scheda grande e per quella del tabellone
 function matchDropTarget(card, m) {
   const checkFor = (d) => checkJoin(d.pid, m, d.from.kind === "match" ? d.from.matchId : null);
@@ -3027,6 +3044,17 @@ $("match-form").addEventListener("submit", async (e) => {
 
 // Seleziona la partita appena creata e la porta in vista. Se Firestore non l'ha ancora
 // consegnata, la selezione avviene all'arrivo dei dati (vedi subscribeWeek).
+// porta il tabellone alla settimana della partita e la seleziona
+function openMatchWeek(m) {
+  if (!weekDates().includes(m.date)) {
+    state.weekStart = weekStartOf(parse(m.date));
+    state.selectedMatchId = null;
+    state.panelDay = null;
+    subscribeWeek();
+  }
+  state.mobileDay = m.date;
+  selectNewMatch(m.id);
+}
 function selectNewMatch(id) {
   if (!matchById(id)) { state.pendingSelectId = id; return; }
   state.pendingSelectId = null;
@@ -3563,7 +3591,16 @@ $("todo-clear").addEventListener("click", () => editTodos((xs) => xs.filter((t) 
  *  Il campo di testo non può colorare parti del testo, quindi dietro di
  *  lui c'è un livello con lo stesso testo (invisibile) e le etichette.
  * ------------------------------------------------------------------ */
+// il campo delle note cresce con il testo: tutto sempre visibile, senza barra di scorrimento
+function fitNotes() {
+  const prev = notesBox.style.height;
+  notesBox.style.height = "auto";
+  const h = `${notesBox.scrollHeight + 2}px`; // + bordo sopra e sotto
+  notesBox.style.height = prev;
+  if (prev !== h) notesBox.style.height = h;
+}
 function syncNotesHl() {
+  fitNotes();
   const hl = $("notes-hl");
   hl.replaceChildren(richText(notesBox.value), document.createTextNode("\n"));
   // stessa larghezza utile del campo anche quando compare la barra di scorrimento

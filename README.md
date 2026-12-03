@@ -8,7 +8,7 @@ HTML/CSS/JS puro, nessuna build.
 - Vista settimanale (lun–dom) con navigazione tra le settimane.
 - Per ogni giorno: partite (con orario e tipo), elenco **Disponibili** e **Indisponibili**.
 - Al PC la settimana è un **tabellone orario**: ogni partita sta all'altezza del suo orario (90 minuti), le ore senza partite si stringono, due partite alla stessa ora stanno affiancate. La scheda mostra solo orario, tipo, i quattro posti e piccole icone (nota, contattati, "chi ha vinto?").
-- Il **pannello a destra** cambia con il contesto: "Da fare questa settimana" (chi ha vinto, partite da completare, livelli da rivedere, da richiamare), la disponibilità di un giorno (pulsante "N liberi" nell'intestazione, ci si trascina sopra un giocatore per segnarlo disponibile) oppure il dettaglio completo della partita selezionata. Sotto resta l'elenco dei giocatori.
+- Il **pannello a destra** cambia con il contesto: "Da fare" (chi ha vinto, partite da completare da oggi in poi anche delle settimane successive, livelli da rivedere, da richiamare), la disponibilità di un giorno (pulsante "N liberi" nell'intestazione, ci si trascina sopra un giocatore per segnarlo disponibile) oppure il dettaglio completo della partita selezionata. Sotto resta l'elenco dei giocatori.
 - Tipi di partita: Maschile (4 uomini), Misto (2 uomini + 2 donne), Femminile (4 donne).
 - Pannello giocatori a destra, con pulsante **+ Giocatore** in alto a destra (nome, cognome, sesso, livello, note, modificabili).
 - Cliccando una partita, il pannello mostra solo i giocatori compatibili per sesso, orario e disponibilità.
