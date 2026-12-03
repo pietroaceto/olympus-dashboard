@@ -1728,15 +1728,15 @@ function dayColumn(date, ex = false) {
   const box = el("div", "matches");
   if (!matches.length) box.append(el("div", "empty", "Nessuna partita"));
   matches.forEach((m) => box.append(matchCard(m, ex)));
-  body.append(box);
-  // nella vista espansa al PC disponibili e indisponibili stanno nel pannello a destra
+  // nella vista espansa al PC disponibili e indisponibili stanno nel pannello a destra;
+  // al telefono stanno in alto, prima delle partite
   if (!(ex && !isMobile())) {
     const zones = el("div", "zones");
     zones.append(
       zone(date, "available", "Disponibili", ex),
       zone(date, "unavailable", "Indisponibili", ex));
-    body.append(zones);
-  }
+    if (isMobile()) body.append(zones, box); else body.append(box, zones);
+  } else body.append(box);
 
   col.append(head, body);
   return col;
@@ -2510,10 +2510,11 @@ function contactedBox(m, ex = false) {
 
 function zone(date, status, label, ex = false) {
   const key = `${ex ? "x" : ""}zone:${date}:${status}`;
-  const def = ex || isMobile();
+  const items = dayPlayersByStatus(date, status);
+  // al telefono: aperta se c'è qualcuno, chiusa se è vuota (a meno che non sia stata aperta/chiusa a mano)
+  const def = isMobile() ? items.length > 0 : ex;
   const z = el("div", `zone ${status}`);
   z.classList.toggle("collapsed", !isOpen(key, def));
-  const items = dayPlayersByStatus(date, status);
 
   const head = el("div", "zone-head col-head");
   head.append(chevBtn(z, key, def, `Apri/chiudi ${label.toLowerCase()}`), document.createTextNode(`${label} (${items.length})`),
