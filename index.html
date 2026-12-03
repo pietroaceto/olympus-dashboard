@@ -41,6 +41,7 @@
           <button id="today-week" class="outlined">Oggi</button>
           <button id="next-week" class="icon-btn" title="Settimana successiva" aria-label="Settimana successiva"><span class="material-symbols-outlined">chevron_right</span></button>
           <span id="week-label"></span>
+          <span id="week-status" class="week-status" aria-live="polite"></span>
         </div>
       </div>
       <div class="right">
@@ -272,6 +273,7 @@
   <div id="notif-panel" class="notif-panel" popover></div>
   <div id="mention-menu" class="menu mention-menu" popover="manual"></div>
   <div id="toast" class="toast" popover="manual"></div>
+  <div id="sr-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="app.js"></script>
 </body>

@@ -18,9 +18,9 @@ const db = getFirestore(app);
 const MATCH_MIN = 90; // durata di una partita in minuti (serve a evitare sovrapposizioni)
 const WEEK_DAYS = 6;  // lunedì–sabato (la domenica non c'è)
 const TYPES = {
-  M: { label: "Maschile",  adj: "maschile",  need: { M: 4, F: 0 } },
-  X: { label: "Misto",     adj: "mista",     need: { M: 2, F: 2 } },
-  F: { label: "Femminile", adj: "femminile", need: { M: 0, F: 4 } },
+  M: { label: "Maschile",  short: "Masch.", adj: "maschile",  need: { M: 4, F: 0 } },
+  X: { label: "Misto",     short: "Misto",  adj: "mista",     need: { M: 2, F: 2 } },
+  F: { label: "Femminile", short: "Femm.",  adj: "femminile", need: { M: 0, F: 4 } },
 };
 const DAY_NAMES = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
 const LEVEL_RANGE = 1; // intervallo proposto dal pulsante "Filtra livello" (media partita ±1)
@@ -73,7 +73,10 @@ function iconBtn(name, title, onClick, cls = "") {
 // Snackbar: è un popover, così resta visibile anche sopra le finestre aperte
 // action (facoltativa): {label, onClick(button)} → pulsante sulla destra della snackbar
 let toastTimer;
+const UNDO_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+Z" : "Ctrl+Z";
+let undoAction = null; // annullamento offerto dalla snackbar visibile (vedi undoToast)
 function toast(msg, ms = 4000, action = null) {
+  undoAction = null;
   const t = $("toast");
   t.replaceChildren(el("span", "toast-msg", msg));
   if (action) {
@@ -84,8 +87,35 @@ function toast(msg, ms = 4000, action = null) {
   }
   try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch { t.hidden = false; }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { try { t.hidePopover(); } catch { t.hidden = true; } }, ms);
+  toastTimer = setTimeout(hideToast, ms);
+  // lettori di schermo: il messaggio passa anche da una regione "live" sempre presente
+  const live = $("sr-live");
+  live.textContent = "";
+  setTimeout(() => { live.textContent = action ? `${msg}. ${action.label}: ${UNDO_KEY}` : msg; }, 60);
 }
+function hideToast() {
+  clearTimeout(toastTimer);
+  undoAction = null;
+  const t = $("toast");
+  try { t.hidePopover(); } catch { t.hidden = true; }
+}
+
+// Annulla: dopo una rimozione la snackbar offre di rimettere com'era (anche con Ctrl/Cmd+Z)
+function undoToast(msg, restore) {
+  const doUndo = async () => {
+    if (undoAction !== doUndo) return;
+    hideToast();
+    if (await run(restore)) toast("Ripristinato", 2500);
+  };
+  toast(msg, 8000, { label: "Annulla", onClick: (b) => { b.disabled = true; doUndo(); } });
+  undoAction = doUndo;
+}
+document.addEventListener("keydown", (e) => {
+  if (!undoAction || e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]")) return; // lì Ctrl+Z annulla la scrittura
+  e.preventDefault();
+  undoAction();
+});
 
 /* ------------------------------------------------------------------ *
  *  Menu a comparsa (stile Material): un solo menu aperto alla volta
@@ -180,6 +210,19 @@ function setOpen(node, key, open) {
   openState.set(key, open);
   saveOpen();
   node.classList.toggle("collapsed", !open);
+  const b = node.querySelector(":scope > .col-head .chev-btn");
+  if (b) b.setAttribute("aria-expanded", String(open));
+}
+// Freccia apri/chiudi come vero pulsante: raggiungibile con Tab, annunciata come "espanso/compresso"
+function chevBtn(node, key, def, label) {
+  const b = el("button", "chev-btn");
+  b.type = "button";
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  b.setAttribute("aria-expanded", String(isOpen(key, def)));
+  b.append(el("span", "chev"));
+  b.addEventListener("click", (e) => { e.stopPropagation(); toggleOpen(node, key, def); });
+  return b;
 }
 const toggleOpen = (node, key, def) => setOpen(node, key, !isOpen(key, def));
 
@@ -201,6 +244,8 @@ document.querySelectorAll("[data-collapse]").forEach((h) => {
   const key = h.dataset.collapse;
   const box = h.parentElement;
   box.classList.toggle("collapsed", !isOpen(key, true));
+  const chev = h.querySelector(".chev");
+  if (chev) chev.replaceWith(chevBtn(box, key, true, `Apri/chiudi ${h.textContent.trim().replace(/\s*\(.*$/, "")}`));
   h.addEventListener("click", () => toggleOpen(box, key, true));
 });
 
@@ -365,6 +410,8 @@ $("filter-reset").addEventListener("click", () => {
 const dayDialog = $("day-dialog");
 function openDay(date) {
   state.focusDay = date;
+  const sel = state.selectedMatchId ? matchById(state.selectedMatchId) : null;
+  if (sel && sel.date !== date) state.selectedMatchId = null; // la selezione resta solo se è di questo giorno
   $("day-panel-slot").append($("players-panel"));
   render();
   if (!dayDialog.open) dayDialog.showModal();
@@ -758,15 +805,55 @@ async function dropOnContacted(d, m) {
   return ok;
 }
 
+/* Rimozioni con "Annulla": si ricorda com'era prima e lo rimette su richiesta */
+const fullName = (p) => (p ? `${p.nome} ${p.cognome}` : "Il giocatore");
+const tolto = (p) => (p && p.sesso === "F" ? "tolta" : "tolto");
+
+async function removeFromMatch(m, pid) {
+  const p = state.players.get(pid);
+  if (!(await run(() => updateDoc(matchRef(m.id), { players: arrayRemove(pid) })))) return;
+  undoToast(`${fullName(p)} ${tolto(p)} dalla partita delle ${m.time}`, async () => {
+    const cur = matchById(m.id);
+    if (!cur) throw new Error("la partita non c'è più");
+    if (cur.players.length >= 4) throw new Error("nel frattempo la partita è stata completata");
+    await updateDoc(matchRef(m.id), { players: arrayUnion(pid) });
+  });
+}
+
+async function removeFromContacted(m, pid) {
+  const p = state.players.get(pid);
+  if (!(await run(() => updateDoc(matchRef(m.id), { contacted: arrayRemove(pid) })))) return;
+  undoToast(`${fullName(p)} ${tolto(p)} dai contattati delle ${m.time}`, async () => {
+    if (!matchById(m.id)) throw new Error("la partita non c'è più");
+    await updateDoc(matchRef(m.id), { contacted: arrayUnion(pid) });
+  });
+}
+
+// Togliere dal giorno cancella la disponibilità e toglie il giocatore dalle partite di quel giorno
+async function clearFromDay(date, pid) {
+  const p = state.players.get(pid);
+  const prevAvail = getAvail(date, pid) ? { ...getAvail(date, pid) } : null;
+  const inMatches = state.matches.filter((m) => m.date === date && m.players.includes(pid)).map((m) => m.id);
+  const ok = await run(async () => { const b = writeBatch(db); bClearAvail(b, date, pid); await b.commit(); });
+  if (!ok) return;
+  const day = fmtLong.format(parse(date));
+  undoToast(`${fullName(p)} ${tolto(p)} da ${day}${inMatches.length ? " e dalla sua partita" : ""}`, async () => {
+    const b = writeBatch(db);
+    if (prevAvail) b.set(availRef(date, pid), prevAvail);
+    inMatches.forEach((id) => {
+      const cur = matchById(id);
+      if (cur && cur.players.length < 4) b.update(matchRef(id), { players: arrayUnion(pid) });
+    });
+    await b.commit();
+  });
+}
+
 // Trascinare sul pannello dei giocatori = togliere dal giorno / dalla partita / dai contattati
 async function dropOnPanel(d) {
   const { pid, from } = d;
-  const b = writeBatch(db);
-  if (from.kind === "avail") bClearAvail(b, from.date, pid);
-  else if (from.kind === "match") b.update(matchRef(from.matchId), { players: arrayRemove(pid) });
-  else if (from.kind === "contacted") b.update(matchRef(from.matchId), { contacted: arrayRemove(pid) });
-  else return;
-  await run(() => b.commit());
+  if (from.kind === "avail") await clearFromDay(from.date, pid);
+  else if (from.kind === "match") { const m = matchById(from.matchId); if (m) await removeFromMatch(m, pid); }
+  else if (from.kind === "contacted") { const m = matchById(from.matchId); if (m) await removeFromContacted(m, pid); }
 }
 
 const panel = $("players-panel");
@@ -791,6 +878,8 @@ function render() {
   const dates = weekDates();
   const s = parse(dates[0]), e = parse(dates[WEEK_DAYS - 1]);
   $("week-label").textContent = `${fmtDayMonth.format(s)} – ${fmtDayMonth.format(e)} ${e.getFullYear()}`;
+  const ws = matchesStatus(state.matches);
+  $("week-status").replaceChildren(...(ws ? [ws] : []));
   renderDays(dates);
   renderPlayers();
   renderDayStrip(dates);
@@ -801,7 +890,10 @@ function playerChip(p, from, opts = {}) {
   const c = el("div", `chip sex-${p.sesso}`);
   c.draggable = true;
   c.title = `${p.nome} ${p.cognome}${p.note ? " — " + p.note : ""}`;
-  c.append(el("span", "chip-name", `${p.cognome} ${p.nome}`));
+  // nome intero e iniziale: nelle colonne strette della settimana si mostra "Cognome N."
+  const nm = el("span", "chip-name", `${p.cognome} `);
+  nm.append(el("span", "cn-full", p.nome || ""), el("span", "cn-init", p.nome ? `${p.nome[0]}.` : ""));
+  c.append(nm);
   if (opts.sub) c.append(el("span", "chip-sub", opts.sub));
   c.append(el("span", "chip-level", fmtLevel(p.livello)));
   if (opts.onRemove) c.append(iconBtn("close", opts.removeTitle || "Rimuovi", opts.onRemove, "sm"));
@@ -852,26 +944,34 @@ function dayColumn(date, ex = false) {
     name.title = "Apri la vista del giorno";
     name.addEventListener("click", (e) => { e.stopPropagation(); if (!isMobile()) openDay(date); });
   }
-  title.append(...(ex ? [] : [el("span", "chev")]), name);
-  if (matches.length) title.append(el("span", "day-count", `${matches.length} partit${matches.length === 1 ? "a" : "e"}`));
+  const label = el("div", "day-label");
+  label.append(name);
+  const status = matchesStatus(matches);
+  if (status) label.append(status);
+  title.append(...(ex ? [] : [chevBtn(col, key, true, `Apri/chiudi ${fmtLong.format(d)}`)]), label);
 
   const btns = el("div", "btns");
-  if (!ex && matches.length > 1) {
-    btns.append(iconBtn("unfold_more", "Apri/chiudi tutte le partite del giorno", () => {
-      const anyOpen = matches.some((m) => isOpen(`match:${m.id}`, false));
-      matches.forEach((m) => openState.set(`match:${m.id}`, !anyOpen));
-      if (!anyOpen) openState.set(key, true);
-      saveOpen();
-      render();
-    }));
+  if (ex) {
+    const add = el("button", "tonal");
+    add.type = "button";
+    add.append(icon("add"), el("span", "", "Partita"));
+    add.addEventListener("click", (e) => { e.stopPropagation(); openMatchDialog(date); });
+    btns.append(add, iconBtn("close", "Chiudi (Esc)", () => dayDialog.close()));
+  } else {
+    // nella colonna stretta: azioni secondarie nel menu ⋮, "nuova partita" come icona
+    const menuItems = [{ icon: "open_in_full", label: "Apri la vista del giorno", onClick: () => openDay(date) }];
+    if (matches.length > 1) {
+      menuItems.push({ icon: "unfold_more", label: "Apri/chiudi tutte le partite", onClick: () => {
+        const anyOpen = matches.some((m) => isOpen(`match:${m.id}`, true));
+        matches.forEach((m) => openState.set(`match:${m.id}`, !anyOpen));
+        if (!anyOpen) openState.set(key, true);
+        saveOpen();
+        render();
+      } });
+    }
+    const more = iconBtn("more_vert", "Altre azioni del giorno", () => openMenu(more, menuItems));
+    btns.append(more, iconBtn("add", "Nuova partita", () => openMatchDialog(date), "add-match"));
   }
-  if (!ex) btns.append(iconBtn("open_in_full", "Apri la vista del giorno", () => openDay(date)));
-  const add = el("button", "tonal");
-  add.type = "button";
-  add.append(icon("add"), el("span", "", "Partita"));
-  add.addEventListener("click", (e) => { e.stopPropagation(); openMatchDialog(date); });
-  btns.append(add);
-  if (ex) btns.append(iconBtn("close", "Chiudi (Esc)", () => dayDialog.close()));
   head.append(title, btns);
   if (!ex) head.addEventListener("click", () => toggleOpen(col, key, true));
 
@@ -889,6 +989,26 @@ function dayColumn(date, ex = false) {
   return col;
 }
 
+// Partite complete e da completare (servono per giorno, settimana e striscia dei giorni)
+function matchCounts(matches) {
+  const todo = matches.filter((m) => m.players.length < 4).length;
+  return { total: matches.length, todo };
+}
+// "2 partite · 1 da completare" oppure "2 partite · complete"
+function matchesStatus(matches) {
+  const { total, todo } = matchCounts(matches);
+  if (!total) return null;
+  const s = el("span", "match-status-line");
+  s.append(document.createTextNode(`${total} partit${total === 1 ? "a" : "e"} · `));
+  if (todo) s.append(el("span", "st-todo", `${todo} da completare`));
+  else {
+    const ok = el("span", "st-done");
+    ok.append(icon("check"), document.createTextNode(total === 1 ? "completa" : "complete"));
+    s.append(ok);
+  }
+  return s;
+}
+
 function ratingBox(m) {
   const box = el("div", "rating");
   box.append(el("span", "rating-label", "Equilibrio"));
@@ -903,7 +1023,7 @@ function ratingBox(m) {
 function matchCard(m, ex = false) {
   const t = TYPES[m.type] || TYPES.X;
   const key = `${ex ? "x" : ""}match:${m.id}`;
-  const def = ex || isMobile();
+  const def = true; // aperta di default: nella settimana si vede subito chi gioca
   const full = m.players.length >= 4;
   const card = el("div", `match ${full ? "full" : "open"}${m.id === state.selectedMatchId ? " selected" : ""}`);
   card.classList.toggle("collapsed", !isOpen(key, def));
@@ -922,12 +1042,19 @@ function matchCard(m, ex = false) {
     { icon: "content_copy", label: "Copia per WhatsApp", onClick: () => copyMatch(m) },
     { icon: "delete", label: "Elimina partita", danger: true, onClick: () => deleteMatch(m) },
   ]), "more");
-  head.append(el("span", "chev"), el("span", "match-time", m.time), badge(`type-${m.type}`, "", t.label, "Tipo di partita"),
+  // la freccia apre/chiude; orario e badge selezionano la partita (filtro del pannello giocatori)
+  const selected = m.id === state.selectedMatchId;
+  const pick = el("button", "match-select");
+  pick.type = "button";
+  pick.setAttribute("aria-pressed", String(selected));
+  pick.title = selected ? "Togli la selezione" : "Seleziona: il pannello mostra i giocatori compatibili";
+  const typeB = badge(`type-${m.type}`, "", "", `Partita ${t.adj}`);
+  typeB.replaceChildren(el("span", "tl-full", t.label), el("span", "tl-short", t.short));
+  pick.append(el("span", "match-time", m.time), typeB,
     badge("cnt", "group", `${m.players.length}/4`, "Giocatori in partita"));
-  if (m.contacted.length) head.append(badge("ct", "call", String(m.contacted.length), "Contattati"));
-  if (m.rating) head.append(badge("rt", "star", String(m.rating), "Voto di equilibrio"));
-  head.append(more);
-  head.addEventListener("click", () => toggleOpen(card, key, def));
+  if (m.contacted.length) pick.append(badge("ct", "call", String(m.contacted.length), "Contattati"));
+  if (m.rating) pick.append(badge("rt", "star", String(m.rating), "Voto di equilibrio"));
+  head.append(chevBtn(card, key, def, `Apri/chiudi la partita delle ${m.time}`), pick, more);
 
   // corpo: slot dei giocatori e lista dei contattati
   const body = el("div", "match-body col-body");
@@ -943,9 +1070,12 @@ function matchCard(m, ex = false) {
     const p = pool[sx].shift();
     if (p) slots.append(matchChip(p, m));
     else {
-      const s = el("div", "slot-empty");
-      s.append(icon("add_circle", "m-only slot-add"), document.createTextNode(sx === "M" ? "♂ posto libero" : "♀ posto libero"));
-      s.addEventListener("click", (e) => { if (!isMobile()) return; e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
+      const s = el("button", "slot-empty");
+      s.type = "button";
+      s.title = "Scegli un giocatore compatibile";
+      s.setAttribute("aria-label", `Posto libero per ${sx === "M" ? "un uomo" : "una donna"}: scegli un giocatore`);
+      s.append(icon("add_circle", "slot-add"), document.createTextNode(sx === "M" ? "♂ posto libero" : "♀ posto libero"));
+      s.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
       slots.append(s);
     }
   });
@@ -985,7 +1115,7 @@ function matchCard(m, ex = false) {
 function matchChip(p, m) {
   return playerChip(p, { kind: "match", matchId: m.id }, {
     onClick: () => openPlayerDialog(p.id),
-    onRemove: () => run(() => updateDoc(matchRef(m.id), { players: arrayRemove(p.id) })),
+    onRemove: () => removeFromMatch(m, p.id),
     removeTitle: "Togli dalla partita",
   });
 }
@@ -998,7 +1128,7 @@ function contactedBox(m, ex = false) {
 
   const items = m.contacted.map((id) => state.players.get(id)).filter(Boolean).sort(byName);
   const head = el("div", "contacted-head col-head");
-  head.append(el("span", "chev"), document.createTextNode(`Contattati (${items.length})`),
+  head.append(chevBtn(box, key, def, "Apri/chiudi i contattati"), document.createTextNode(`Contattati (${items.length})`),
     iconBtn("person_add", "Aggiungi ai contattati", () => openPicker({ kind: "contacted", matchId: m.id }), "sm m-only head-add"));
   head.addEventListener("click", (e) => { e.stopPropagation(); toggleOpen(box, key, def); });
 
@@ -1006,7 +1136,7 @@ function contactedBox(m, ex = false) {
   if (!items.length) body.append(el("div", "empty", isMobile() ? "Tocca + per aggiungere" : "Trascina qui i giocatori contattati"));
   items.forEach((p) => body.append(playerChip(p, { kind: "contacted", matchId: m.id }, {
     onClick: () => openPlayerDialog(p.id),
-    onRemove: () => run(() => updateDoc(matchRef(m.id), { contacted: arrayRemove(p.id) })),
+    onRemove: () => removeFromContacted(m, p.id),
     removeTitle: "Togli dai contattati",
   })));
   box.append(head, body);
@@ -1044,7 +1174,7 @@ function zone(date, status, label, ex = false) {
   const items = dayPlayersByStatus(date, status);
 
   const head = el("div", "zone-head col-head");
-  head.append(el("span", "chev"), document.createTextNode(`${label} (${items.length})`),
+  head.append(chevBtn(z, key, def, `Apri/chiudi ${label.toLowerCase()}`), document.createTextNode(`${label} (${items.length})`),
     iconBtn("person_add", `Aggiungi a ${label}`, () => openPicker({ kind: "avail", date, status }), "sm m-only head-add"));
   head.addEventListener("click", () => toggleOpen(z, key, def));
 
@@ -1055,7 +1185,7 @@ function zone(date, status, label, ex = false) {
     body.append(playerChip(p, { kind: "avail", date }, {
       sub,
       onClick: () => openStatusDialog(date, p.id),
-      onRemove: () => run(async () => { const b = writeBatch(db); bClearAvail(b, date, p.id); await b.commit(); }),
+      onRemove: () => clearFromDay(date, p.id),
       removeTitle: "Togli da questo giorno",
     }));
   });
@@ -2222,12 +2352,17 @@ function renderDayStrip(dates) {
   const strip = $("day-strip");
   const days = dates.map((date) => {
     const d = parse(date);
-    const n = state.matches.filter((m) => m.date === date).length;
+    const { total: n, todo } = matchCounts(state.matches.filter((m) => m.date === date));
     const b = el("button", "ds-day" + (date === state.mobileDay ? " on" : "") + (date === todayStr ? " today" : ""));
     b.type = "button";
-    b.append(el("span", "ds-wd", fmtWeekday.format(d).replace(".", "")), el("span", "ds-num", String(d.getDate())),
-      el("span", "ds-dot", n ? String(n) : ""));
-    if (n) b.title = `${n} partit${n === 1 ? "a" : "e"}`;
+    // pallino: quante partite mancano di giocatori, oppure ✓ se sono tutte complete
+    const dot = el("span", "ds-dot" + (n ? (todo ? " ds-todo" : " ds-done") : ""));
+    if (todo) dot.textContent = String(todo);
+    else if (n) dot.append(icon("check"));
+    b.append(el("span", "ds-wd", fmtWeekday.format(d).replace(".", "")), el("span", "ds-num", String(d.getDate())), dot);
+    const desc = n ? `${n} partit${n === 1 ? "a" : "e"}, ${todo ? `${todo} da completare` : n === 1 ? "completa" : "tutte complete"}` : "nessuna partita";
+    b.title = desc;
+    b.setAttribute("aria-label", `${fmtLong.format(d)}: ${desc}`);
     b.addEventListener("click", () => { state.mobileDay = date; render(); });
     return b;
   });
