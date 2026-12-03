@@ -955,3 +955,125 @@ select.fav-add { margin: 0; }
 .hc-labels { display: grid; gap: 2px; font-size: .625rem; color: var(--on-surface-var); text-align: left; margin-top: 2px; }
 .hc-labels span { white-space: nowrap; overflow: visible; }
 @media (max-width: 560px) { .hour-chart { margin-left: 0; } }
+
+/* ==================================================================
+ *  PC: settimana come tabellone orario + pannello di contesto
+ * ================================================================== */
+@media (min-width: 761px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 380px; }
+  #days.tl { display: block; background: var(--surface); border-radius: var(--r-md); box-shadow: var(--e1); overflow-x: auto; padding: 0 12px 16px 0; }
+  .tl-grid { display: grid; grid-template-columns: 52px repeat(6, minmax(132px, 1fr)); }
+  .tl-head { padding: 12px 8px 10px 10px; border-bottom: 1px solid var(--outline-var); min-width: 0; }
+  .tl-corner { padding: 0; }
+  .tl-head-top { display: flex; align-items: center; gap: 4px; }
+  .tl-dayname { height: auto; padding: 2px 6px 2px 2px; margin-left: -2px; border-radius: var(--r-sm); background: transparent; color: var(--on-surface);
+    display: inline-flex; align-items: baseline; gap: 6px; font-weight: 500; letter-spacing: 0; }
+  .tl-dayname .wd { font-size: .875rem; text-transform: capitalize; }
+  .tl-dayname .dd { font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .tl-head.today .tl-dayname .dd { background: var(--primary); color: var(--on-primary); border-radius: var(--r-sm); padding: 0 7px; }
+  .tl-head .tl-add { margin-left: auto; background: var(--secondary-container); color: var(--on-secondary-container); }
+  .tl-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tl-status { margin-top: 4px; font-size: .75rem; color: var(--on-surface-var); }
+  .tl-status .match-status-line { padding: 0; font-size: .75rem; white-space: normal; }
+  button.tl-free { height: 24px; padding: 0 8px 0 6px; gap: 3px; border-radius: 12px; font-size: .75rem; font-weight: 600; letter-spacing: 0;
+    background: var(--ok-container); color: var(--on-ok-container); }
+  button.tl-free.unavailable { background: var(--error-container); color: var(--on-error-container); }
+  button.tl-free.zero { background: transparent; color: var(--on-surface-var); font-weight: 500; box-shadow: inset 0 0 0 1px var(--outline-var); }
+  button.tl-free .material-symbols-outlined { font-size: 15px; margin: 0; }
+  button.tl-free[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--primary); }
+  button.tl-free.over { box-shadow: 0 0 0 2px var(--primary); background: var(--primary); color: var(--on-primary); }
+  .tl-empty { grid-column: 1 / -1; padding: 40px 16px; text-align: center; color: var(--on-surface-var); }
+
+  /* righe orarie: etichetta a sinistra, una cella per giorno */
+  .tl-time-label { padding: 12px 8px 0 0; text-align: right; font-size: .75rem; font-weight: 600; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+  .tl-cell { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px 4px; border-left: 1px solid var(--surface-3); min-width: 0; }
+  .tl-time-label.hour, .tl-cell.hour { border-top: 1px solid var(--outline-var); }
+  .tl-time-label:not(.hour), .tl-cell:not(.hour) { border-top: 1px dashed var(--surface-3); }
+  .tl-cell.today { background: color-mix(in srgb, var(--primary) 4%, transparent); }
+  .tl-now { position: absolute; left: -1px; right: 0; top: -1px; border-top: 2px solid var(--error); z-index: 3; pointer-events: none; }
+  .tl-now::before { content: ""; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--error); }
+
+  .tl-match { position: relative; display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0;
+    padding: 5px 7px 6px; border-radius: 10px; background: var(--surface); border: 1px solid var(--outline-var);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 3px 10px rgba(0, 0, 0, .05); transition: box-shadow .15s, border-color .15s; }
+  .tl-match:hover { border-color: var(--outline); box-shadow: var(--e2); }
+  .tl-match.open { background: color-mix(in srgb, var(--warn-container) 45%, var(--surface)); border-color: color-mix(in srgb, var(--warn) 35%, var(--outline-var)); }
+  .tl-match.sel { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary), var(--e2); }
+  .tl-match.drop-ok { box-shadow: 0 0 0 2px var(--ok); }
+  .tl-match.drop-no { box-shadow: 0 0 0 2px var(--error); }
+  .tl-match:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .tl-mh { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tl-time { font-weight: 700; font-size: .875rem; font-variant-numeric: tabular-nums; }
+  .tl-type { font-size: .75rem; color: var(--on-surface-var); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-flags { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--on-surface-var); flex: none; }
+  .tl-flags .material-symbols-outlined { font-size: 15px; }
+  .tl-flags .new { color: var(--star); font-variation-settings: "FILL" 1; }
+  .tl-flags .tl-ok { color: var(--ok); }
+  .tl-flags .tl-due { color: var(--warn); }
+  .tl-miss { font-size: .75rem; font-weight: 700; color: var(--warn-text); font-variant-numeric: tabular-nums; }
+  .tl-slots { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .tl-pair { position: relative; display: flex; flex-direction: column; gap: 1px; }
+  .tl-pair + .tl-pair { margin-top: 2px; padding-top: 3px; border-top: 1px dashed var(--outline-var); }
+  .tl-slot { display: flex; align-items: center; gap: 5px; height: 20px; min-width: 0; font-size: .8125rem; border-radius: 4px; }
+  .tl-slot[draggable="true"] { cursor: grab; }
+  .tl-slot[draggable="true"]:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+  .tl-slot.dragging { opacity: .4; }
+  .tl-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--male); }
+  .tl-slot.sex-F .tl-dot { background: var(--female); }
+  .tl-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl-lv { font-size: .75rem; color: var(--on-surface-var); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .tl-pair.won .tl-lv { margin-right: 16px; }
+  .tl-win { position: absolute; right: -1px; top: 50%; transform: translateY(-50%); font-size: 15px; color: var(--star); font-variation-settings: "FILL" 1; }
+  /* contattato in attesa: occupa un posto libero, in corsivo con il telefono */
+  .tl-slot.pending { color: var(--on-info-container); background: color-mix(in srgb, var(--info-container) 70%, transparent); padding-right: 4px; }
+  .tl-slot.pending .tl-nm { font-style: italic; }
+  .tl-slot.pending .tl-lv { color: inherit; }
+  .tl-pend { font-size: 13px; width: 13px; margin-left: 1px; }
+  .tl-more { font-size: .6875rem; color: var(--on-surface-var); padding-left: 2px; }
+  button.tl-slot.empty { height: 20px; padding: 0; background: transparent; color: var(--on-surface-var); font-weight: 400; font-style: italic;
+    font-size: .75rem; letter-spacing: 0; justify-content: flex-start; }
+  button.tl-slot.empty .tl-dot { background: transparent; border: 1px dashed currentColor; }
+  button.tl-slot.empty:hover { color: var(--primary); }
+
+  /* pannello: un'unica colonna che scorre (contesto in alto, giocatori sotto) */
+  #players-panel { overflow-y: auto; scrollbar-width: thin; }
+  #players-panel #players-list { overflow: visible; flex: none; }
+  .ctx { margin: -2px -2px 12px; }
+  .ctx-head { display: flex; align-items: flex-start; gap: 8px; }
+  .ctx-head:empty { display: none; }
+  .ctx-title { flex: 1; min-width: 0; }
+  .ctx-title h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+  .ctx-title p { margin: 2px 0 0; font-size: .75rem; color: var(--on-surface-var); }
+  .ctx-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+  .ctx-body:empty { display: none; }
+  .ctx-sec h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: .8125rem; font-weight: 600; }
+  .ctx-sec h3 .material-symbols-outlined { font-size: 18px; color: var(--on-surface-var); }
+  .ctx-sec h3 .muted { font-weight: 500; }
+  .ctx-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px; border-radius: var(--r-sm); text-align: left; }
+  button.ctx-row { height: auto; justify-content: flex-start; background: transparent; color: var(--on-surface); font-weight: 400; letter-spacing: 0; }
+  button.ctx-row.drop-ok { box-shadow: 0 0 0 2px var(--ok); }
+  button.ctx-row.drop-no { box-shadow: 0 0 0 2px var(--error); }
+  .ctx-when { width: 52px; flex: none; display: flex; flex-direction: column; align-items: flex-start; font-size: .6875rem; color: var(--on-surface-var);
+    text-transform: capitalize; line-height: 1.25; }
+  .ctx-main.link { cursor: pointer; }
+  .ctx-when b { font-size: .875rem; color: var(--on-surface); font-variant-numeric: tabular-nums; }
+  .ctx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ctx-l1 { font-size: .8125rem; font-weight: 600; }
+  .ctx-l2 { font-size: .75rem; color: var(--on-surface-var); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctx-tag { flex: none; font-size: .6875rem; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: var(--warn-container); color: var(--on-warn-container); }
+  .ctx-empty { margin: 0; font-size: .8125rem; color: var(--on-surface-var); }
+  .ctx .level-review { margin-top: 10px; }
+  .ctx-body .zone { max-height: none; }
+  .ctx-body .zone-body { max-height: 260px; }
+  /* dettaglio della partita nel pannello: sempre aperta, senza freccia */
+  .match.detail { box-shadow: none; border: 1px solid var(--outline-var); }
+  .match.detail .match-head > .chev-btn { display: none; }
+  .match.detail button.match-select { cursor: default; }
+  .match.detail button.match-select::after { display: none; }
+  .match.detail .match-select > .match-time, .match.detail .match-select > .badge[class*="type-"] { display: none; } /* già nel titolo */
+  /* vista espansa del giorno: le due liste nel pannello, con più spazio */
+  #day-panel-slot .ctx-body .zone-body { max-height: 30vh; }
+}
+@media (min-width: 761px) and (max-width: 1180px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 320px; }
+}

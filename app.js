@@ -180,6 +180,7 @@ const state = {
   pendingSelectId: null,       // partita appena creata, da selezionare quando arriva da Firestore
   pendingNoteId: null,         // partita di cui aprire la nota appena arriva (da una notifica)
   focusDay: null,              // data del giorno aperto in vista espansa
+  panelDay: null,              // PC: giorno di cui il pannello mostra disponibili e indisponibili
   mobileDay: null,             // smartphone: giorno mostrato
   tab: "week",                 // smartphone: sezione aperta (week | players | notes | todo)
   search: "",
@@ -412,6 +413,7 @@ function changeWeek(delta) {
   state.weekStart = delta === 0 ? weekStartOf(new Date()) : addDays(state.weekStart, delta * 7);
   state.selectedMatchId = null;
   state.pendingSelectId = null;
+  state.panelDay = null;
   state.mobileDay = null;
   if (dayDialog.open) dayDialog.close();
   subscribeWeek();
@@ -1577,6 +1579,7 @@ function render() {
   const ws = matchesStatus(state.matches);
   $("week-status").replaceChildren(...(ws ? [ws] : []));
   renderDays(dates);
+  renderCtx();
   renderPlayers();
   renderDayStrip(dates);
   if ($("picker").open) renderPicker();
@@ -1617,6 +1620,12 @@ function dayPlayersByStatus(date, status) {
 
 function renderDays(dates) {
   if (!state.mobileDay || !dates.includes(state.mobileDay)) state.mobileDay = dates.includes(todayStr) ? todayStr : dates[0];
+  $("days").classList.toggle("tl", !isMobile());
+  if (!isMobile()) {
+    renderTimeline(dates);
+    if (state.focusDay) $("day-view").replaceChildren(dayColumn(state.focusDay, true));
+    return;
+  }
   $("days").replaceChildren(...dates.map((date) => {
     const col = dayColumn(date);
     col.classList.toggle("m-sel", date === state.mobileDay);
@@ -1678,14 +1687,281 @@ function dayColumn(date, ex = false) {
   const box = el("div", "matches");
   if (!matches.length) box.append(el("div", "empty", "Nessuna partita"));
   matches.forEach((m) => box.append(matchCard(m, ex)));
-  const zones = el("div", "zones");
-  zones.append(
-    zone(date, "available", "Disponibili", ex),
-    zone(date, "unavailable", "Indisponibili", ex));
-  body.append(box, zones);
+  body.append(box);
+  // nella vista espansa al PC disponibili e indisponibili stanno nel pannello a destra
+  if (!(ex && !isMobile())) {
+    const zones = el("div", "zones");
+    zones.append(
+      zone(date, "available", "Disponibili", ex),
+      zone(date, "unavailable", "Indisponibili", ex));
+    body.append(zones);
+  }
 
   col.append(head, body);
   return col;
+}
+
+/* ------------------------------------------------------------------ *
+ *  PC: la settimana come tabellone a righe orarie
+ *  Ogni riga è un orario di inizio usato nella settimana, uguale per tutti
+ *  i giorni: le partite alla stessa ora stanno allineate e quelle dello
+ *  stesso giorno e della stessa ora una sotto l'altra. Le colonne restano
+ *  tutte larghe uguali anche con orari vicini o più campi.
+ * ------------------------------------------------------------------ */
+function renderTimeline(dates) {
+  const times = [...new Set(state.matches.map((m) => m.time))].sort();
+  const g = el("div", "tl-grid");
+  g.append(el("div", "tl-head tl-corner"));
+  dates.forEach((date) => g.append(tlDayHead(date, state.matches.filter((m) => m.date === date))));
+  if (!times.length) {
+    const e = el("div", "tl-empty", "Nessuna partita in questa settimana: crea la prima con + sul giorno.");
+    g.append(e);
+    $("days").replaceChildren(g);
+    return;
+  }
+  const now = new Date();
+  const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  // riga prima della quale passa "adesso" (solo oggi, solo se cade tra le partite)
+  const nowRow = times.findIndex((t) => t > nowHM);
+  times.forEach((time, r) => {
+    const hourStart = r === 0 || time.slice(0, 2) !== times[r - 1].slice(0, 2);
+    const lab = el("div", "tl-time-label" + (hourStart ? " hour" : ""), time);
+    g.append(lab);
+    dates.forEach((date) => {
+      const cell = el("div", "tl-cell" + (hourStart ? " hour" : "") + (date === todayStr ? " today" : ""));
+      if (date === todayStr && r === nowRow && r > 0) {
+        const n = el("div", "tl-now");
+        n.title = `Adesso, ${nowHM}`;
+        cell.append(n);
+      }
+      state.matches.filter((m) => m.date === date && m.time === time).forEach((m) => cell.append(tlCard(m)));
+      g.append(cell);
+    });
+  });
+  $("days").replaceChildren(g);
+}
+
+// Intestazione del giorno: nome (vista espansa), stato, liberi e indisponibili (pannello + ci si trascina sopra), nuova partita
+function tlDayHead(date, list) {
+  const d = parse(date);
+  const hd = el("div", "tl-head" + (date === todayStr ? " today" : ""));
+  const top = el("div", "tl-head-top");
+  const name = el("button", "tl-dayname");
+  name.type = "button";
+  name.title = "Apri la vista del giorno";
+  name.append(el("span", "wd", fmtWeekday.format(d)), el("span", "dd", String(d.getDate())));
+  name.addEventListener("click", () => openDay(date));
+  top.append(name, iconBtn("add", "Nuova partita", () => openMatchDialog(date), "sm tl-add"));
+  const meta = el("div", "tl-meta");
+  const chip = (status, ic, text, title) => {
+    const b = el("button", `tl-free ${status}`);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(state.panelDay === date));
+    b.append(icon(ic), el("span", "", text));
+    b.title = title;
+    b.addEventListener("click", () => {
+      state.panelDay = state.panelDay === date ? null : date;
+      state.selectedMatchId = null;
+      render();
+    });
+    b.addEventListener("dragover", (e) => { if (!state.dragging) return; e.preventDefault(); b.classList.add("over"); });
+    b.addEventListener("dragleave", () => b.classList.remove("over"));
+    b.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const dr = state.dragging;
+      clearDropClasses();
+      if (dr) dropOnZone(dr, date, status);
+    });
+    return b;
+  };
+  const free = dayPlayersByStatus(date, "available").length;
+  const no = dayPlayersByStatus(date, "unavailable").length;
+  meta.append(chip("available", "person", `${free} liber${free === 1 ? "o" : "i"}`,
+    "Disponibili e indisponibili di questo giorno (trascina qui un giocatore per segnarlo disponibile)"));
+  meta.append(chip("unavailable", "person_off", `${no} indisp.`,
+    `${no} indisponibil${no === 1 ? "e" : "i"} (trascina qui un giocatore per segnarlo indisponibile)`));
+  if (!no) meta.lastChild.classList.add("zero");
+  const st = matchesStatus(list);
+  const line = el("div", "tl-status");
+  line.append(st || el("span", "muted", "nessuna partita"));
+  hd.append(top, meta, line);
+  return hd;
+}
+
+// Partita nel tabellone: orario, tipo, i quattro posti (i contattati occupano i posti liberi "in attesa")
+function tlCard(m) {
+  const t = TYPES[m.type] || TYPES.X;
+  const full = m.players.length >= 4;
+  const sel = m.id === state.selectedMatchId;
+  const c = el("div", `tl-match ${full ? "full" : "open"}${sel ? " sel" : ""}`);
+  c.dataset.id = m.id;
+  c.tabIndex = 0;
+  c.setAttribute("role", "button");
+  c.setAttribute("aria-pressed", String(sel));
+  c.setAttribute("aria-label", `${m.time}, partita ${t.adj}, ${full ? "completa" : `mancano ${4 - m.players.length}`}` +
+    (m.contacted.length ? `, ${m.contacted.length} contattati in attesa` : ""));
+  const head = el("div", "tl-mh");
+  head.append(el("span", "tl-time", m.time), el("span", "tl-type", t.short));
+  const flags = el("span", "tl-flags");
+  if (m.nota) {
+    const n = icon("sticky_note_2", noteUnread(m) ? "new" : "");
+    n.title = `${noteUnread(m) ? "Nota nuova" : "Nota"} · ${noteAuthor(m)}\n${m.nota}`;
+    flags.append(n);
+  }
+  const win = matchWinner(m);
+  const due = m.date < todayStr && teamsComplete(m) && !win;
+  if (due) { const w = icon("emoji_events", "tl-due"); w.title = "Giocata: chi ha vinto? Scegli nel pannello"; flags.append(w); }
+  else if (full) { const ok = icon("check", "tl-ok"); ok.title = "Completa"; flags.append(ok); }
+  else flags.append(el("span", "tl-miss", `–${4 - m.players.length}`));
+  flags.lastChild.title ||= `Mancano ${4 - m.players.length} giocatori`;
+  head.append(flags);
+  c.append(head);
+
+  const row = (pid, from, pending = false) => {
+    const p = state.players.get(pid);
+    const r = el("div", `tl-slot sex-${p ? p.sesso : "M"}${pending ? " pending" : ""}`);
+    if (!p) { r.append(el("span", "tl-dot"), el("span", "tl-nm", "?")); return r; }
+    r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}` + (pending ? " · contattato, in attesa di risposta" : "") + " (trascinalo per spostarlo)";
+    r.append(pending ? icon("call", "tl-pend") : el("span", "tl-dot"),
+      el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`), el("span", "tl-lv", fmtLevel(p.livello)));
+    r.draggable = true;
+    r.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, r, pid, from); });
+    r.addEventListener("dragend", endDrag);
+    return r;
+  };
+  const inMatch = { kind: "match", matchId: m.id };
+  const asContact = { kind: "contacted", matchId: m.id };
+  const emptyRow = () => {
+    const r = el("button", "tl-slot empty");
+    r.type = "button";
+    r.title = "Scegli un giocatore compatibile";
+    r.append(el("span", "tl-dot"), el("span", "tl-nm", "posto libero"));
+    r.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
+    return r;
+  };
+  const slots = el("div", "tl-slots");
+  if (hasTeams(m)) {
+    TEAMS.forEach((tm) => {
+      const ids = teamIds(m, tm);
+      const pr = el("div", "tl-pair" + (win === tm ? " won" : ""));
+      ids.forEach((id) => pr.append(row(id, inMatch)));
+      for (let k = ids.length; k < 2; k++) pr.append(emptyRow());
+      if (win === tm) { const w = icon("emoji_events", "tl-win"); w.title = `Ha vinto la coppia ${tm}`; pr.append(w); }
+      slots.append(pr);
+    });
+    m.players.filter((id) => !m.teams[id]).forEach((id) => slots.append(row(id, inMatch)));
+    if (!full) m.contacted.forEach((id) => slots.append(row(id, asContact, true)));
+  } else {
+    m.players.forEach((id) => slots.append(row(id, inMatch)));
+    // i posti liberi si riempiono prima con chi è stato contattato (in attesa), poi restano "posto libero"
+    const freeN = Math.max(0, 4 - m.players.length);
+    m.contacted.slice(0, freeN).forEach((id) => slots.append(row(id, asContact, true)));
+    for (let k = Math.min(freeN, m.contacted.length); k < freeN; k++) slots.append(emptyRow());
+    const extra = m.contacted.length - freeN;
+    if (extra > 0) slots.append(el("div", "tl-more", `+${extra} contattat${extra === 1 ? "o" : "i"}`));
+  }
+  c.append(slots);
+  c.addEventListener("click", () => selectMatch(m.id));
+  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); selectMatch(m.id); } });
+  matchDropTarget(c, m);
+  return c;
+}
+
+/* ------------------------------------------------------------------ *
+ *  PC: pannello di contesto sopra l'elenco giocatori
+ *  - partita selezionata: il suo dettaglio completo
+ *  - "N liberi" di un giorno: disponibili e indisponibili (ci si trascina dentro)
+ *  - altrimenti: cosa c'è da fare questa settimana
+ * ------------------------------------------------------------------ */
+function renderCtx() {
+  const head = $("ctx-head"), body = $("ctx-body");
+  if (isMobile()) { head.replaceChildren(); body.replaceChildren(); return; }
+  // vista espansa del giorno: il pannello mostra disponibili e indisponibili di quel giorno, sopra "Livelli da rivedere"
+  if (state.focusDay) {
+    head.replaceChildren();
+    body.replaceChildren(zone(state.focusDay, "available", "Disponibili", true), zone(state.focusDay, "unavailable", "Indisponibili", true));
+    return;
+  }
+  const sel = state.selectedMatchId ? matchById(state.selectedMatchId) : null;
+  const close = (fn) => iconBtn("close", "Chiudi", fn, "sm ctx-close");
+  if (sel) {
+    const d = parse(sel.date);
+    const t = TYPES[sel.type] || TYPES.X;
+    const h2 = el("h2", "", `${sel.time} · ${t.label}`);
+    head.replaceChildren(el("div", "ctx-title"), close(() => selectMatch(sel.id)));
+    head.firstChild.append(h2, el("p", "", `${capFirst(fmtLong.format(d))} · 90 minuti`));
+    body.replaceChildren(matchCard(sel, true, true));
+    return;
+  }
+  if (state.panelDay && weekDates().includes(state.panelDay)) {
+    const date = state.panelDay;
+    head.replaceChildren(el("div", "ctx-title"), close(() => { state.panelDay = null; render(); }));
+    head.firstChild.append(el("h2", "", `Disponibilità di ${fmtLong.format(parse(date))}`),
+      el("p", "", "Trascina qui un giocatore per segnarlo, o sulle partite per metterlo in campo."));
+    body.replaceChildren(zone(date, "available", "Disponibili", true), zone(date, "unavailable", "Indisponibili", true));
+    return;
+  }
+  state.panelDay = null;
+  head.replaceChildren(el("div", "ctx-title"));
+  head.firstChild.append(el("h2", "", "Da fare questa settimana"));
+  const parts = [];
+  // partite giocate con le coppie ma senza vincitore: si sceglie qui con un clic
+  const due = state.matches.filter((m) => m.date < todayStr && teamsComplete(m) && !matchWinner(m))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  if (due.length) {
+    const sec = el("section", "ctx-sec");
+    sec.append(el("h3", "", `Chi ha vinto? `), );
+    sec.firstChild.prepend(icon("emoji_events"));
+    sec.firstChild.append(el("span", "muted", String(due.length)));
+    due.forEach((m) => {
+      const r = el("div", "ctx-row");
+      const names = (tm) => teamIds(m, tm).map((x) => state.players.get(x)?.cognome || "?").join(" – ");
+      const when = el("span", "ctx-when");
+      when.append(el("b", "", m.time), document.createTextNode(fmtWeekday.format(parse(m.date))));
+      const main = el("div", "ctx-main link");
+      main.title = "Apri la partita";
+      main.addEventListener("click", () => selectMatch(m.id));
+      main.append(el("span", "ctx-l2", `A: ${names("A")}`), el("span", "ctx-l2", `B: ${names("B")}`));
+      const seg = el("span", "win-quick");
+      TEAMS.forEach((tm) => {
+        const b = el("button", "win-btn", tm);
+        b.type = "button";
+        b.title = `Ha vinto la coppia ${tm}: ${names(tm)}`;
+        b.addEventListener("click", () => setWinner(m, tm));
+        seg.append(b);
+      });
+      r.append(when, main, seg);
+      sec.append(r);
+    });
+    parts.push(sec);
+  }
+  const open = state.matches.filter((m) => m.date >= todayStr && m.players.length < 4)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  if (open.length) {
+    const sec = el("section", "ctx-sec");
+    const h3 = el("h3");
+    h3.append(icon("group_add"), document.createTextNode("Partite da completare "), el("span", "muted", String(open.length)));
+    sec.append(h3);
+    open.forEach((m) => {
+      const r = el("button", "ctx-row link");
+      r.type = "button";
+      r.title = "Seleziona: il pannello mostra i giocatori compatibili";
+      const when = el("span", "ctx-when");
+      when.append(el("b", "", m.time), document.createTextNode(fmtWeekday.format(parse(m.date))));
+      const main = el("span", "ctx-main");
+      main.append(el("span", "ctx-l1", (TYPES[m.type] || TYPES.X).label),
+        el("span", "ctx-l2", m.players.length ? m.players.map((x) => state.players.get(x)?.cognome || "?").join(", ") : "ancora nessuno"));
+      r.append(when, main, el("span", "ctx-tag", `manca ${4 - m.players.length}`));
+      r.addEventListener("click", () => selectMatch(m.id));
+      matchDropTarget(r, m);
+      sec.append(r);
+    });
+    parts.push(sec);
+  }
+  if (!parts.length && !callbackList().length && ![...state.players.values()].some((p) => levelSuggestion(p))) {
+    parts.push(el("p", "ctx-empty", "Tutto a posto: le partite della settimana sono complete."));
+  }
+  body.replaceChildren(...parts);
 }
 
 // Partite complete e da completare (servono per giorno, settimana e striscia dei giorni)
@@ -1719,9 +1995,10 @@ function ratingBox(m) {
   return box;
 }
 
-function matchCard(m, ex = false) {
+// detail = dettaglio nel pannello al PC: sempre aperta, il clic non toglie la selezione
+function matchCard(m, ex = false, detail = false) {
   const t = TYPES[m.type] || TYPES.X;
-  const key = `${ex ? "x" : ""}match:${m.id}`;
+  const key = `${detail ? "d" : ex ? "x" : ""}match:${m.id}`;
   const def = true; // aperta di default: nella settimana si vede subito chi gioca
   const full = m.players.length >= 4;
   const card = el("div", `match ${full ? "full" : "open"}${m.id === state.selectedMatchId ? " selected" : ""}`);
@@ -1826,14 +2103,20 @@ function matchCard(m, ex = false) {
   body.append(contactedBox(m, ex));
   card.append(head, body);
 
+  if (detail) card.classList.add("detail");
   // selezione = filtro giocatori compatibili
-  card.addEventListener("click", () => {
-    state.selectedMatchId = state.selectedMatchId === m.id ? null : m.id;
-    render();
-  });
-
-  // drop sulla partita (giocatori confermati)
+  if (!detail) card.addEventListener("click", () => selectMatch(m.id));
   hoverExpand(card, key);
+  matchDropTarget(card, m);
+  return card;
+}
+function selectMatch(id) {
+  state.selectedMatchId = state.selectedMatchId === id ? null : id;
+  state.panelDay = null;
+  render();
+}
+// drop sulla partita (giocatori confermati): stessa regola per la scheda grande e per quella del tabellone
+function matchDropTarget(card, m) {
   const checkFor = (d) => checkJoin(d.pid, m, d.from.kind === "match" ? d.from.matchId : null);
   card.addEventListener("dragover", (e) => {
     const d = state.dragging;
@@ -1852,7 +2135,6 @@ function matchCard(m, ex = false) {
     clearDropClasses();
     if (d) dropOnMatch(d, m);
   });
-  return card;
 }
 
 // Due coppie, una sopra l'altra; chi non ha coppia sta in "Coppie da definire"
@@ -2235,8 +2517,10 @@ function renderPlayers() {
     banner.hidden = true;
   }
   $("players-count").textContent = sel ? `(${arr.length}/${total})` : `(${total})`;
-  renderLevelReview(sel);
-  renderCallback(sel);
+  // al PC, con un giorno aperto nel pannello, "Da fare" lascia il posto alla disponibilità del giorno
+  const busy = sel || (state.panelDay && !isMobile() && !state.focusDay);
+  renderLevelReview(busy);
+  renderCallback(busy);
 
   const load = new Map();
   state.matches.forEach((m) => m.players.forEach((id) => load.set(id, (load.get(id) || 0) + 1)));
@@ -2750,7 +3034,7 @@ function selectNewMatch(id) {
   render();
   requestAnimationFrame(() => {
     const host = dayDialog.open ? $("day-view") : $("days");
-    const card = host.querySelector(`.match[data-id="${id}"]`);
+    const card = host.querySelector(`[data-id="${id}"]`);
     if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
     if (state.pendingNoteId === id) {
       state.pendingNoteId = null;
