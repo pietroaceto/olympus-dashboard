@@ -105,7 +105,8 @@ function undoToast(msg, restore) {
   const doUndo = async () => {
     if (undoAction !== doUndo) return;
     hideToast();
-    if (await run(restore)) toast("Ripristinato", 2500);
+    let note = null; // restore può restituire un messaggio (es. ripristino parziale)
+    if (await run(async () => { note = await restore(); })) toast(note || "Ripristinato", note ? 7000 : 2500);
   };
   toast(msg, 8000, { label: "Annulla", onClick: (b) => { b.disabled = true; doUndo(); } });
   undoAction = doUndo;
@@ -1531,23 +1532,28 @@ function confirmDialog({ title, text, okLabel = "Conferma", icon: ic = "help", d
 $("confirm-dialog").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 // Elimina una partita dopo conferma (dal menu ⋮ o dalla finestra di modifica); true se eliminata
+// Eliminazione immediata, con "Annulla" per 8 secondi (la partita torna con lo stesso id)
 async function deleteMatch(m) {
   const t = TYPES[m.type] || TYPES.X;
-  const n = m.players.length;
-  const ok = await confirmDialog({
-    title: "Eliminare la partita?",
-    text: `${capFirst(fmtLong.format(parse(m.date)))} alle ${m.time} · partita ${t.adj}` +
-      (n ? ` con ${n} giocator${n === 1 ? "e" : "i"}` : "") +
-      ". I giocatori resteranno disponibili nel giorno. L'operazione non si può annullare.",
-    okLabel: "Elimina",
-    icon: "delete",
-    danger: true,
+  const { id, ...data } = m;
+  const wasSelected = state.selectedMatchId === id;
+  if (wasSelected) state.selectedMatchId = null;
+  const removed = await run(() => deleteDoc(matchRef(id)));
+  if (!removed) return false;
+  const day = fmtLong.format(parse(m.date));
+  undoToast(`Partita ${t.adj} delle ${m.time} di ${day} eliminata`, async () => {
+    // chi nel frattempo è finito in un'altra partita sovrapposta non può tornare in questa
+    const start = toMin(m.time);
+    const busy = (pid) => state.matches.some((o) => o.date === m.date && o.players.includes(pid) &&
+      Math.abs(toMin(o.time) - start) < MATCH_MIN);
+    const left = data.players.filter(busy);
+    await setDoc(matchRef(id), { ...data, players: data.players.filter((pid) => !busy(pid)) });
+    if (wasSelected) { state.selectedMatchId = id; render(); }
+    if (!left.length) return null;
+    const names = left.map((pid) => fullName(state.players.get(pid))).join(", ");
+    return `Partita ripristinata senza ${names}: ${left.length === 1 ? "è già" : "sono già"} in un'altra partita a quell'ora`;
   });
-  if (!ok) return false;
-  if (state.selectedMatchId === m.id) state.selectedMatchId = null;
-  const removed = await run(() => deleteDoc(matchRef(m.id)));
-  if (removed) toast("Partita eliminata");
-  return removed;
+  return true;
 }
 $("match-delete").addEventListener("click", async () => {
   if (editingMatch && await deleteMatch(editingMatch)) $("match-dialog").close();
