@@ -4219,11 +4219,16 @@ function renderDayStrip(dates) {
   strip.children[1].append(...days);
 }
 
-// Swipe a destra/sinistra sul giorno = giorno precedente/successivo (anche cambiando settimana)
+// Swipe a destra/sinistra sul giorno = giorno precedente/successivo (anche cambiando settimana).
+// Vale su tutta l'area che scorre (anche le zone vuote sotto le partite), solo nella scheda Oggi
 let touch0 = null;
-$("days").addEventListener("touchstart", (e) => { if (isMobile() && e.touches.length === 1) touch0 = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
-$("days").addEventListener("touchend", (e) => {
-  if (!touch0 || !isMobile()) return;
+const swipeArea = document.querySelector("#app > .layout");
+swipeArea.addEventListener("touchstart", (e) => {
+  touch0 = isMobile() && state.tab === "week" && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+}, { passive: true });
+swipeArea.addEventListener("touchcancel", () => { touch0 = null; }, { passive: true });
+swipeArea.addEventListener("touchend", (e) => {
+  if (!touch0 || !isMobile() || state.tab !== "week") return;
   const dx = e.changedTouches[0].clientX - touch0.x, dy = e.changedTouches[0].clientY - touch0.y;
   touch0 = null;
   if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
