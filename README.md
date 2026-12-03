@@ -11,6 +11,7 @@ HTML/CSS/JS puro, nessuna build.
 - Pannello giocatori a destra, con pulsante **+ Giocatore** in alto a destra (nome, cognome, sesso, livello, note, modificabili).
 - Cliccando una partita, il pannello mostra solo i giocatori compatibili per sesso, orario e disponibilità.
 - Drag & drop: dal pannello ai giorni e alle partite, tra giorni e tra partite. Trascinando sul pannello si toglie il giocatore.
+- Tema chiaro di giorno e scuro di notte, in automatico secondo alba e tramonto (Italia centrale, `theme.js`). Il pulsante sole/luna in alto sceglie a mano l'altro tema fino al prossimo cambio di luce; la scelta resta sul dispositivo.
 
 ## Configurazione
 
