@@ -1704,8 +1704,11 @@ function renderOpenList() {
       const d = parse(day), lab = dayLabel(day);
       h.append(el("strong", "", lab));
       if (lab === "Oggi" || lab === "Domani") h.append(el("span", "dm", `${fmtWeekday.format(d)} ${fmtDayMonth.format(d)}`));
+      // sotto al giorno, come nella vista del giorno: disponibili e indisponibili (aperti solo se c'è qualcuno)
+      const zones = el("div", "zones");
+      zones.append(zone(day, "available", "Disponibili"), zone(day, "unavailable", "Indisponibili"));
       box = el("div", "matches");
-      parts.push(h, box);
+      parts.push(h, zones, box);
     }
     box.append(matchCard(m));
   });
@@ -1733,9 +1736,11 @@ function playerChip(p, from, opts = {}) {
 }
 
 function dayPlayersByStatus(date, status) {
-  const inMatch = new Set(state.matches.filter((m) => m.date === date).flatMap((m) => m.players));
+  const inMatch = new Set(allMatches().filter((m) => m.date === date).flatMap((m) => m.players));
   const out = [];
-  for (const a of state.avail.values()) {
+  // la settimana mostrata, più i giorni da oggi in poi delle altre settimane (per la scheda Aperte)
+  const all = new Map([...state.upcomingAvail, ...state.avail]);
+  for (const a of all.values()) {
     if (a.date !== date || a.status !== status) continue;
     const p = state.players.get(a.playerId);
     if (!p) continue;
