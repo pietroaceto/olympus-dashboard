@@ -1365,8 +1365,6 @@ function matchText(m) {
     `🕙 Ore ${m.time}`,
     `👥 Partita ${t.adj}`,
   ];
-  const lv = matchLevel(m);
-  if (lv !== null) lines.push(`📊 Livello ~${lv.toFixed(1)}`);
   lines.push("", ...rows);
   if (free) lines.push("", `👉 Cerchiamo ancora ${free} giocator${free === 1 ? "e" : "i"}!`);
   return lines.join("\n");
