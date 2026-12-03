@@ -242,6 +242,12 @@ function chevBtn(node, key, def, label) {
   return b;
 }
 const toggleOpen = (node, key, def) => setOpen(node, key, !isOpen(key, def));
+// Un elenco che passa da vuoto ad avere qualcuno torna al suo stato di default (aperto)
+const openSeen = new Map();
+function resetOpenOnFirst(key, n) {
+  if (n > 0 && openSeen.get(key) === 0 && openState.has(key)) { openState.delete(key); saveOpen(); }
+  openSeen.set(key, n);
+}
 
 // Durante il trascinamento, un elemento chiuso si apre dopo 0,7 s per poterci rilasciare dentro
 function hoverExpand(node, key) {
@@ -2550,11 +2556,13 @@ async function setWinner(m, t) {
 
 function contactedBox(m, ex = false) {
   const key = `${ex ? "x" : ""}contacted:${m.id}`;
-  const def = ex;
+  const items = m.contacted.map((id) => state.players.get(id)).filter(Boolean).sort(byName);
+  // aperto se c'è qualcuno (o nella vista espansa); alla prima persona si riapre anche se era stato chiuso a mano
+  const def = ex || items.length > 0;
+  resetOpenOnFirst(key, items.length);
   const box = el("div", "contacted");
   box.classList.toggle("collapsed", !isOpen(key, def));
 
-  const items = m.contacted.map((id) => state.players.get(id)).filter(Boolean).sort(byName);
   const head = el("div", "contacted-head col-head");
   head.append(chevBtn(box, key, def, "Apri/chiudi i contattati"), document.createTextNode(`Contattati (${items.length})`),
     iconBtn("person_add", "Aggiungi ai contattati", () => openPicker({ kind: "contacted", matchId: m.id }), "sm m-only head-add"));
@@ -2597,8 +2605,10 @@ function contactedBox(m, ex = false) {
 function zone(date, status, label, ex = false) {
   const key = `${ex ? "x" : ""}zone:${date}:${status}`;
   const items = dayPlayersByStatus(date, status);
-  // al telefono: aperta se c'è qualcuno, chiusa se è vuota (a meno che non sia stata aperta/chiusa a mano)
+  // al telefono: aperta se c'è qualcuno, chiusa se è vuota (a meno che non sia stata aperta/chiusa a mano);
+  // alla prima persona si riapre anche se era stata chiusa a mano
   const def = isMobile() ? items.length > 0 : ex;
+  if (isMobile()) resetOpenOnFirst(key, items.length);
   const z = el("div", `zone ${status}`);
   z.classList.toggle("collapsed", !isOpen(key, def));
 
