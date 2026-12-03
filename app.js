@@ -187,6 +187,7 @@ const state = {
   filterMax: "",
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
   partners: {},                // "idA_idB" -> {g, rn, rsum, w1}: la coppia ha giocato insieme (w1 = vittorie)
+  levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
   matchups: {},                // "coppia1~coppia2" -> {g, rn, rsum, w1, w2}: coppie che si sono affrontate
   todos: [],                   // [{id, text, done, assignees:[uid]}]
   collab: {},                  // uid -> {email, name, phone}: collaboratori che usano il planner
@@ -372,6 +373,7 @@ function subscribeMisc() {
       state.pairs = x.pairs || {};
       state.partners = x.partners || {};
       state.matchups = x.matchups || {};
+      state.levels = x.levels || {};
       render();
     }, onErr),
     onSnapshot(todoRef, (snap) => {
@@ -732,9 +734,63 @@ function statSnapshot(cur) {
   const ok = A.length === 2 && B.length === 2;
   const v = cur.votes || {};
   const votes = ok ? { A: v.A === 1 || v.A === -1 ? v.A : 0, B: v.B === 1 || v.B === -1 ? v.B : 0 } : { A: 0, B: 0 };
-  return { players, A: ok ? A : [], B: ok ? B : [], rating: cur.rating || null, winner: ok ? setsWinner(cur.sets) : null, votes };
+  return { players, A: ok ? A : [], B: ok ? B : [], rating: cur.rating || null, winner: ok ? setsWinner(cur.sets) : null, votes,
+    lvl: ok ? levelEvidence(A, B, cur.sets, cur.rating) : null };
+}
+/* ------------------------------------------------------------------ *
+ *  Livelli suggeriti dai risultati. Dal livello medio delle due coppie si
+ *  ricava la quota di game attesa; il punteggio reale dice di quanti punti
+ *  la coppia ha giocato sopra o sotto il previsto. La differenza si divide a
+ *  metà tra i due compagni (e in negativo agli avversari). Niente cambia da
+ *  solo: dopo abbastanza partite l'app propone, lo staff decide.
+ * ------------------------------------------------------------------ */
+const LV_SLOPE = 0.6;   // 1 punto di livello di differenza ≈ 65% dei game attesi
+const LV_MIN_GAMES = 5; // partite con risultato prima di proporre un cambio
+const LV_PRIOR = 3;     // prudenza: come se ci fossero 3 partite "come previsto"
+function levelEvidence(A, B, sets, rating) {
+  const la = teamLevel(A), lb = teamLevel(B);
+  if (la === null || lb === null || !sets || !sets.length) return null;
+  const ga = sets.reduce((t, x) => t + x.a, 0), gb = sets.reduce((t, x) => t + x.b, 0);
+  if (ga + gb === 0) return null;
+  const share = Math.min(0.9, Math.max(0.1, ga / (ga + gb)));
+  const implied = Math.log(share / (1 - share)) / LV_SLOPE; // differenza di livello che spiega il punteggio
+  const d = Math.max(-2, Math.min(2, implied - (la - lb)));
+  // il voto di equilibrio pesa: partita sbilanciata (1–2 stelle) = livelli più probabilmente sbagliati
+  const w = rating ? [1.5, 1.25, 1, 0.75, 0.5][rating - 1] : 1;
+  const out = {};
+  const r = (x) => Math.round(x * 1000) / 1000;
+  A.forEach((pid) => { out[pid] = { lv: levelOf(pid), d: r(d / 2), w }; });
+  B.forEach((pid) => { out[pid] = { lv: levelOf(pid), d: r(-d / 2), w }; });
+  return out;
+}
+// Somma (o toglie) gli indizi; contano solo quelli raccolti con il livello attuale del giocatore
+function applyLevels(levels, lvl, sign) {
+  if (!levels || !lvl) return;
+  Object.entries(lvl).forEach(([pid, e]) => {
+    let a = levels[pid];
+    if (!a || a.lv !== e.lv) {
+      if (sign < 0) return; // il livello è già stato cambiato: quegli indizi non contano più
+      a = { lv: e.lv, n: 0, w: 0, s: 0, up: 0 };
+    }
+    a.n += sign;
+    a.w = Math.round((a.w + sign * e.w) * 1000) / 1000;
+    a.s = Math.round((a.s + sign * e.w * e.d) * 1000) / 1000;
+    if (e.d > 0) a.up += sign;
+    if (a.n <= 0) delete levels[pid]; else levels[pid] = a;
+  });
+}
+// {from, to, n, up} se i risultati suggeriscono un livello diverso (mezzo punto alla volta), altrimenti null
+function levelSuggestion(p) {
+  const a = state.levels[p.id];
+  if (!a || !hasLevel(p) || Number(p.livello) !== a.lv || a.n < LV_MIN_GAMES) return null;
+  if (a.skip && a.n < a.skip + 3) return null; // ignorato: si ripropone dopo altre 3 partite
+  const adj = a.s / (a.w + LV_PRIOR);
+  const step = Math.max(-0.5, Math.min(0.5, Math.round(adj * 2) / 2));
+  const to = Math.max(0, Math.min(7, a.lv + step));
+  return to === a.lv ? null : { from: a.lv, to, n: a.n, up: a.up };
 }
 function applyStats(st, snap, sign) {
+  applyLevels(st.levels, snap.lvl, sign);
   applyPairs(st.pairs, snap.players || [], snap.rating, sign);
   const vt = snap.votes || {};
   if (!snap.A || snap.A.length !== 2 || snap.B.length !== 2 || (!snap.rating && !snap.winner && !vt.A && !vt.B)) return;
@@ -757,7 +813,7 @@ function applyStats(st, snap, sign) {
 // Statistiche delle coppie di questa partita senza il contributo della partita stessa ("già" = le altre volte)
 function otherStats(m) {
   const A = teamIds(m, "A"), B = teamIds(m, "B");
-  const st = { pairs: {}, partners: {}, matchups: {} };
+  const st = { pairs: {}, partners: {}, matchups: {}, levels: null };
   [A, B].filter((x) => x.length === 2).map(coupleKey).forEach((k) => { if (state.partners[k]) st.partners[k] = { ...state.partners[k] }; });
   if (A.length === 2 && B.length === 2) { const { k } = matchupKey(A, B); if (state.matchups[k]) st.matchups[k] = { ...state.matchups[k] }; }
   if (m.applied) applyStats(st, m.applied, -1);
@@ -809,7 +865,7 @@ function saveResult(m, change) {
     const old = cur.applied || { players: cur.ratedPlayers || [], A: [], B: [], rating: cur.rating || null, winner: null };
     const next = statSnapshot({ ...cur, ...upd });
     const x = ps.exists() ? ps.data() : {};
-    const st = { pairs: x.pairs || {}, partners: x.partners || {}, matchups: x.matchups || {} };
+    const st = { pairs: x.pairs || {}, partners: x.partners || {}, matchups: x.matchups || {}, levels: x.levels || {} };
     applyStats(st, old, -1); // toglie il contributo precedente
     applyStats(st, next, +1);
     tx.set(pairsRef, { ...st, updatedAt: serverTimestamp() });
@@ -1829,6 +1885,7 @@ function renderPlayers() {
     banner.hidden = true;
   }
   $("players-count").textContent = sel ? `(${arr.length}/${total})` : `(${total})`;
+  renderLevelReview(sel);
 
   const load = new Map();
   state.matches.forEach((m) => m.players.forEach((id) => load.set(id, (load.get(id) || 0) + 1)));
@@ -1840,6 +1897,57 @@ function renderPlayers() {
   const top = list.scrollTop;
   list.replaceChildren(...cards);
   list.scrollTop = top;
+}
+
+// "Livelli da rivedere": proposte dai risultati, si applicano o si ignorano con un clic
+function renderLevelReview(sel) {
+  const box = $("level-review");
+  const items = sel ? [] : [...state.players.values()].map((p) => ({ p, sg: levelSuggestion(p) })).filter((x) => x.sg).sort((a, b) => byName(a.p, b.p));
+  box.hidden = !items.length;
+  if (!items.length) { box.replaceChildren(); return; }
+  const key = "level-review";
+  box.classList.toggle("collapsed", !isOpen(key, true));
+  const head = el("div", "level-review-head col-head");
+  head.append(chevBtn(box, key, true, "Apri/chiudi i livelli da rivedere"), icon("trending_up"),
+    el("span", "", `Livelli da rivedere (${items.length})`));
+  head.title = "Proposte dai risultati delle partite: tengono conto del livello della coppia e di quella avversaria";
+  head.addEventListener("click", () => toggleOpen(box, key, true));
+  const body = el("div", "col-body");
+  items.forEach(({ p, sg }) => {
+    const row = el("div", `lv-row sex-${p.sesso}`);
+    const main = el("div", "lv-main");
+    const up = sg.to > sg.from;
+    const ch = el("span", `lv-change ${up ? "up" : "down"}`);
+    ch.append(document.createTextNode(fmtLevel(sg.from)), icon("arrow_forward"), document.createTextNode(fmtLevel(sg.to)));
+    ch.setAttribute("aria-label", `da ${fmtLevel(sg.from)} a ${fmtLevel(sg.to)}`);
+    const nm = el("button", "lv-name", `${p.cognome} ${p.nome}`);
+    nm.type = "button";
+    nm.title = "Apri il profilo";
+    nm.addEventListener("click", () => openPlayerDialog(p.id));
+    main.append(nm, ch);
+    const why = el("div", "lv-why", `${sg.n} partite con risultato · ${up ? "sopra" : "sotto"} il previsto in ${up ? sg.up : sg.n - sg.up}`);
+    const acts = el("div", "lv-acts");
+    const ok = el("button", "tonal small", "Applica");
+    ok.type = "button";
+    ok.title = `Porta il livello di ${fullName(p)} a ${fmtLevel(sg.to)}`;
+    ok.addEventListener("click", () => applyLevelSuggestion(p, sg));
+    const no = iconBtn("close", `Ignora per ora (si ripropone dopo altre 3 partite)`, () => skipLevelSuggestion(p), "sm");
+    acts.append(ok, no);
+    row.append(main, acts, why);
+    body.append(row);
+  });
+  box.replaceChildren(head, body);
+}
+async function applyLevelSuggestion(p, sg) {
+  if (!(await run(() => updateDoc(doc(db, "players", p.id), { livello: sg.to })))) return;
+  undoToast(`Livello di ${fullName(p)}: ${fmtLevel(sg.to)}`, async () => {
+    await updateDoc(doc(db, "players", p.id), { livello: sg.from });
+  });
+}
+async function skipLevelSuggestion(p) {
+  const a = state.levels[p.id];
+  if (!a) return;
+  if (await run(() => updateDoc(pairsRef, { [`levels.${p.id}.skip`]: a.n }))) toast(`${fullName(p)}: proposta ignorata, torna dopo altre 3 partite`);
 }
 
 const AFFINITY_SHOW = 0.3; // soglia per mostrare "consigliato" / "poco affine"

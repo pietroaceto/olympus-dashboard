@@ -783,3 +783,32 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
 }
 .sheet-title:focus { outline: none; }
 .confirm-dialog p { white-space: pre-line; }
+
+/* ------------------------------------------------------------------
+ *  Livelli da rivedere (proposte dai risultati)
+ * ------------------------------------------------------------------ */
+.level-review { margin: 0 0 10px; border-radius: var(--r-md); background: var(--secondary-container); padding: 4px 8px 8px; }
+.level-review-head { display: flex; align-items: center; gap: 4px; min-height: 32px; font-size: .8125rem; font-weight: 500; color: var(--on-secondary-container); }
+.level-review-head .material-symbols-outlined:not(.chev) { font-size: 18px; }
+.level-review .col-body { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; max-height: 240px; overflow-y: auto; }
+.level-review.collapsed > .col-body { display: none; }
+.lv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; background: var(--surface);
+  border-radius: var(--r-sm); border-left: 4px solid var(--outline); padding: 6px 6px 6px 10px; }
+.lv-row.sex-M { border-left-color: var(--male); }
+.lv-row.sex-F { border-left-color: var(--female); }
+.lv-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+button.lv-name { height: auto; padding: 0; background: transparent; color: var(--on-surface); font-weight: 500; font-size: .875rem; letter-spacing: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; display: block; }
+button.lv-name:hover { text-decoration: underline; }
+.lv-change { display: inline-flex; align-items: center; gap: 2px; flex: none; font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  border-radius: var(--r-xs); padding: 2px 6px; }
+.lv-change .material-symbols-outlined { font-size: 14px; }
+.lv-change.up { background: var(--ok-container); color: #13461a; }
+.lv-change.down { background: var(--warn-container); color: #5c3a00; }
+.lv-acts { display: flex; align-items: center; gap: 2px; }
+.lv-acts button.small { height: 30px; padding: 0 12px; }
+.lv-why { grid-column: 1 / -1; font-size: .75rem; color: var(--on-surface-var); }
+@media (max-width: 760px) {
+  .lv-acts button.small { height: 40px; }
+  .lv-acts .icon-btn.sm { width: 40px; height: 40px; }
+}
