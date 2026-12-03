@@ -192,7 +192,8 @@ const state = {
   levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
   history: {},                 // notes/history: {players: {id: storico riassunto}, snooze: {id: data}} (partite già tolte dalla Pulizia)
   past: [],                    // partite giocate ancora presenti (prima di oggi), per lo storico recente
-  openContacted: new Set(),    // tabellone PC: partite con la lista dei contattati aperta
+  openContacted: new Set(),
+  openAvail: new Set(),        // tabellone PC: "data|available" / "data|unavailable" con l'elenco aperto    // tabellone PC: partite con la lista dei contattati aperta
   upcoming: [],                // partite da oggi in poi, anche delle settimane dopo (per "Partite da completare")
   liveHist: {},                // storico calcolato da state.past
   matchups: {},                // "coppia1~coppia2" -> {g, rn, rsum, w1, w2}: coppie che si sono affrontate
@@ -1764,6 +1765,7 @@ function renderTimeline(dates) {
     const list = state.matches.filter((m) => m.date === date).sort((a, b) => a.time.localeCompare(b.time));
     // oggi: una linea "adesso" tra le partite già iniziate e le prossime
     const nowAt = date === todayStr ? list.findIndex((m) => m.time > nowHM) : -1;
+    ["available", "unavailable"].forEach((st) => { if (state.openAvail.has(`${date}|${st}`)) col.append(tlAvailList(date, st)); });
     list.forEach((m, k) => {
       if (k === nowAt && k > 0) {
         const n = el("div", "tl-now");
@@ -1778,6 +1780,35 @@ function renderTimeline(dates) {
   $("days").replaceChildren(g);
 }
 
+// Elenco aperto dei disponibili o indisponibili di un giorno, in cima alla sua colonna
+function tlAvailList(date, status) {
+  const box = el("div", `tl-av ${status}`);
+  box.append(el("div", "tl-av-head", status === "available" ? "Disponibili" : "Indisponibili"));
+  const items = dayPlayersByStatus(date, status);
+  if (!items.length) box.append(el("div", "tl-av-empty", "Nessuno"));
+  items.forEach(({ p, a }) => {
+    const r = el("div", `tl-slot sex-${p.sesso}`);
+    const sub = status === "available" && (a.from || a.to) ? ` ${a.from || "…"}–${a.to || "…"}` : "";
+    r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}${sub ? ` · ${sub.trim()}` : ""} (clic per cambiare, trascinalo su una partita)`;
+    r.append(el("span", "tl-dot"), el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`),
+      sub ? el("span", "tl-av-time", sub.trim()) : el("span", "tl-lv", fmtLevel(p.livello)));
+    r.draggable = true;
+    r.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, r, p.id, { kind: "avail", date }); });
+    r.addEventListener("dragend", endDrag);
+    r.addEventListener("click", (e) => { e.stopPropagation(); openStatusDialog(date, p.id); });
+    box.append(r);
+  });
+  box.addEventListener("dragover", (e) => { if (!state.dragging) return; e.preventDefault(); box.classList.add("over"); });
+  box.addEventListener("dragleave", (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("over"); });
+  box.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const d = state.dragging;
+    clearDropClasses();
+    if (d) dropOnZone(d, date, status);
+  });
+  return box;
+}
+
 // Intestazione del giorno: nome (vista espansa), stato, liberi e indisponibili (pannello + ci si trascina sopra), nuova partita
 function tlDayHead(date, list) {
   const d = parse(date);
@@ -1790,15 +1821,17 @@ function tlDayHead(date, list) {
   name.addEventListener("click", () => openDay(date));
   top.append(name, iconBtn("add", "Nuova partita", () => openMatchDialog(date), "sm tl-add"));
   const meta = el("div", "tl-meta");
+  // "N liberi" / "N indisp.": la freccia apre l'elenco in cima alla colonna del giorno; ci si trascina sopra un giocatore
   const chip = (status, ic, text, title) => {
-    const b = el("button", `tl-free ${status}`);
+    const key = `${date}|${status}`;
+    const open = state.openAvail.has(key);
+    const b = el("button", `tl-free ${status}` + (open ? " open" : ""));
     b.type = "button";
-    b.setAttribute("aria-pressed", String(state.panelDay === date));
-    b.append(icon(ic), el("span", "", text));
+    b.setAttribute("aria-expanded", String(open));
+    b.append(icon("chevron_right", "tl-ct-chev"), icon(ic), el("span", "", text));
     b.title = title;
     b.addEventListener("click", () => {
-      state.panelDay = state.panelDay === date ? null : date;
-      state.selectedMatchId = null;
+      if (open) state.openAvail.delete(key); else state.openAvail.add(key);
       render();
     });
     b.addEventListener("dragover", (e) => { if (!state.dragging) return; e.preventDefault(); b.classList.add("over"); });
@@ -1814,9 +1847,9 @@ function tlDayHead(date, list) {
   const free = dayPlayersByStatus(date, "available").length;
   const no = dayPlayersByStatus(date, "unavailable").length;
   meta.append(chip("available", "person", `${free} liber${free === 1 ? "o" : "i"}`,
-    "Disponibili e indisponibili di questo giorno (trascina qui un giocatore per segnarlo disponibile)"));
+    "Mostra/nascondi i disponibili di questo giorno (trascina qui un giocatore per segnarlo disponibile)"));
   meta.append(chip("unavailable", "person_off", `${no} indisp.`,
-    `${no} indisponibil${no === 1 ? "e" : "i"} (trascina qui un giocatore per segnarlo indisponibile)`));
+    `Mostra/nascondi gli indisponibili di questo giorno (trascina qui un giocatore per segnarlo indisponibile)`));
   if (!no) meta.lastChild.classList.add("zero");
   const st = matchesStatus(list);
   const line = el("div", "tl-status");
