@@ -1291,8 +1291,14 @@ const capFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Nei messaggi WhatsApp ci si rivolge al giocatore con il nickname, se c'è
 const waName = (p) => (p.nickname || "").trim() || p.nome;
+// es. "Ciao Marchino! Misto Lunedì 30 ore 20:00?" (maschile e femminile: "Partita"; oggi e domani per nome)
+const fmtWeekdayFull = new Intl.DateTimeFormat("it-IT", { weekday: "long" });
 function inviteText(p, m) {
-  return `Ciao ${waName(p)}! Ci sei ${fmtLong.format(parse(m.date))} alle ${m.time} per una partita ${TYPES[m.type].adj}?`;
+  const d = parse(m.date);
+  const now = new Date(); // calcolato ogni volta: l'app può restare aperta oltre la mezzanotte
+  const when = m.date === fmt(now) ? "Oggi" : m.date === fmt(addDays(now, 1)) ? "Domani"
+    : `${capFirst(fmtWeekdayFull.format(d))} ${d.getDate()}`;
+  return `Ciao ${waName(p)}! ${m.type === "X" ? "Misto" : "Partita"} ${when} ore ${m.time}?`;
 }
 
 function waLink(p, m) {
