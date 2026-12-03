@@ -177,6 +177,7 @@ const state = {
   avail: new Map(),            // "date_playerId" -> {date, playerId, status, from, to}
   weekStart: weekStartOf(new Date()),
   selectedMatchId: null,
+  pendingSelectId: null,       // partita appena creata, da selezionare quando arriva da Firestore
   focusDay: null,              // data del giorno aperto in vista espansa
   mobileDay: null,             // smartphone: giorno mostrato
   tab: "week",                 // smartphone: sezione aperta (week | players | notes | todo)
@@ -330,6 +331,7 @@ function subscribeWeek() {
       const x = d.data();
       return { id: d.id, ...x, players: x.players || [], contacted: x.contacted || [] };
     });
+    if (state.pendingSelectId && matchById(state.pendingSelectId)) { selectNewMatch(state.pendingSelectId); return; }
     render();
   }, onErr));
   unsubWeek.push(onSnapshot(qA, (snap) => {
@@ -379,6 +381,7 @@ function subscribeMisc() {
 function changeWeek(delta) {
   state.weekStart = delta === 0 ? weekStartOf(new Date()) : addDays(state.weekStart, delta * 7);
   state.selectedMatchId = null;
+  state.pendingSelectId = null;
   state.mobileDay = null;
   if (dayDialog.open) dayDialog.close();
   subscribeWeek();
@@ -1027,6 +1030,7 @@ function matchCard(m, ex = false) {
   const def = true; // aperta di default: nella settimana si vede subito chi gioca
   const full = m.players.length >= 4;
   const card = el("div", `match ${full ? "full" : "open"}${m.id === state.selectedMatchId ? " selected" : ""}`);
+  card.dataset.id = m.id;
   card.classList.toggle("collapsed", !isOpen(key, def));
 
   // intestazione sempre visibile: orario, tipo, posti occupati, contattati
@@ -1483,11 +1487,15 @@ $("match-form").addEventListener("submit", async (e) => {
   setMatchTime(time);
 
   if (!editingMatch) {
-    const created = await run(() => addDoc(collection(db, "matches"), {
-      date: matchDate, time, type, players: [], contacted: [],
-      createdAt: serverTimestamp(), createdBy: auth.currentUser.email,
-    }));
+    let ref = null;
+    const created = await run(async () => {
+      ref = await addDoc(collection(db, "matches"), {
+        date: matchDate, time, type, players: [], contacted: [],
+        createdAt: serverTimestamp(), createdBy: auth.currentUser.email,
+      });
+    });
     if (!created) return;
+    selectNewMatch(ref.id); // pronta da riempire: il pannello mostra subito i compatibili
   } else {
     const m = editingMatch;
     const need = TYPES[type].need;
@@ -1511,6 +1519,20 @@ $("match-form").addEventListener("submit", async (e) => {
   }
   $("match-dialog").close();
 });
+
+// Seleziona la partita appena creata e la porta in vista. Se Firestore non l'ha ancora
+// consegnata, la selezione avviene all'arrivo dei dati (vedi subscribeWeek).
+function selectNewMatch(id) {
+  if (!matchById(id)) { state.pendingSelectId = id; return; }
+  state.pendingSelectId = null;
+  state.selectedMatchId = id;
+  render();
+  requestAnimationFrame(() => {
+    const host = dayDialog.open ? $("day-view") : $("days");
+    const card = host.querySelector(`.match[data-id="${id}"]`);
+    if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+}
 
 /* Finestra di conferma (stile Material) al posto di confirm() del browser.
  * Restituisce una Promise: true = confermato, false = annullato (anche con Esc o clic fuori). */
