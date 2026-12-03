@@ -856,6 +856,11 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   .bottom-nav button { height: auto; flex-direction: column; gap: 4px; padding: 0; background: transparent; color: var(--on-surface-var); overflow: visible; /* il numero sporge sopra l'icona */
     font-size: .75rem; font-weight: 500; letter-spacing: .02em; }
   .bottom-nav button::after { display: none; }
+  /* Lineetta come quella dell'iPhone per tornare alla Home, sempre visibile nell'app aperta dalla Home
+     (iOS a volte nasconde la sua). Solo segno visivo: il gesto lo gestisce iOS. Senza spazio sicuro in
+     basso (iPhone col tasto Home) l'altezza è 0 e non si vede. */
+  .standalone .bottom-nav::after { content: ""; position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
+    width: 134px; height: min(5px, env(safe-area-inset-bottom, 0px)); border-radius: 3px; background: var(--on-surface); pointer-events: none; }
   .nav-ic { position: relative; display: grid; place-items: center; width: 64px; height: 32px; border-radius: 16px; transition: background-color .2s; }
   .nav-ic .material-symbols-outlined { font-size: 24px; margin: 0; }
   /* scheda aperta ben riconoscibile: pillola piena col colore principale, icona chiara, etichetta colorata e in grassetto */

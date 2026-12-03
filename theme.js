@@ -91,6 +91,9 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) apply(); });
   window.padelTheme = { toggle, apply, sunTimes };
 
+  // App aperta dall'icona sulla schermata Home (non dal browser): serve per la lineetta in basso dell'iPhone
+  if (navigator.standalone || matchMedia("(display-mode: standalone)").matches) document.documentElement.classList.add("standalone");
+
   // Zoom disattivato: Safari su iPhone ignora "user-scalable=no", quindi si bloccano i gesti di pizzico
   ["gesturestart", "gesturechange"].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
 })();
