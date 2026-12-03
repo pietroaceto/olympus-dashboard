@@ -192,6 +192,7 @@ const state = {
   levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
   history: {},                 // notes/history: {players: {id: storico riassunto}, snooze: {id: data}} (partite già tolte dalla Pulizia)
   past: [],                    // partite giocate ancora presenti (prima di oggi), per lo storico recente
+  openContacted: new Set(),    // tabellone PC: partite con la lista dei contattati aperta
   upcoming: [],                // partite da oggi in poi, anche delle settimane dopo (per "Partite da completare")
   liveHist: {},                // storico calcolato da state.past
   matchups: {},                // "coppia1~coppia2" -> {g, rn, rsum, w1, w2}: coppie che si sono affrontate
@@ -1886,17 +1887,32 @@ function tlCard(m) {
       slots.append(pr);
     });
     m.players.filter((id) => !m.teams[id]).forEach((id) => slots.append(row(id, inMatch)));
-    if (!full) m.contacted.forEach((id) => slots.append(row(id, asContact, true)));
   } else {
     m.players.forEach((id) => slots.append(row(id, inMatch)));
-    // i posti liberi si riempiono prima con chi è stato contattato (in attesa), poi restano "posto libero"
-    const freeN = Math.max(0, 4 - m.players.length);
-    m.contacted.slice(0, freeN).forEach((id) => slots.append(row(id, asContact, true)));
-    for (let k = Math.min(freeN, m.contacted.length); k < freeN; k++) slots.append(emptyRow());
-    const extra = m.contacted.length - freeN;
-    if (extra > 0) slots.append(el("div", "tl-more", `+${extra} contattat${extra === 1 ? "o" : "i"}`));
+    for (let k = m.players.length; k < 4; k++) slots.append(emptyRow()); // i posti restano liberi finché nessuno conferma
   }
   c.append(slots);
+  // contattati (in attesa di risposta): sotto i posti, chiusi in una riga che si apre con la freccia
+  if (!full && m.contacted.length) {
+    const open = state.openContacted.has(m.id);
+    const n = m.contacted.length;
+    const tg = el("button", "tl-ct-toggle" + (open ? " open" : ""));
+    tg.type = "button";
+    tg.setAttribute("aria-expanded", String(open));
+    tg.title = open ? "Nascondi i contattati" : "Mostra i contattati";
+    tg.append(icon("chevron_right", "tl-ct-chev"), icon("call", "tl-pend"), el("span", "", `${n} contattat${n === 1 ? "o" : "i"}`));
+    tg.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (open) state.openContacted.delete(m.id); else state.openContacted.add(m.id);
+      render();
+    });
+    c.append(tg);
+    if (open) {
+      const ct = el("div", "tl-ct-list");
+      m.contacted.forEach((id) => ct.append(row(id, asContact, true)));
+      c.append(ct);
+    }
+  }
   c.addEventListener("click", () => selectMatch(m.id));
   c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); selectMatch(m.id); } });
   matchDropTarget(c, m);

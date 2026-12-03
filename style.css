@@ -1035,7 +1035,13 @@ select.fav-add { margin: 0; }
   .tl-slot.pending .tl-nm { font-style: italic; }
   .tl-slot.pending .tl-lv { color: inherit; }
   .tl-pend { font-size: 13px; width: 13px; margin-left: 1px; }
-  .tl-more { font-size: .6875rem; color: var(--on-surface-var); padding-left: 2px; }
+  /* contattati sotto i posti: riga con freccia che apre l'elenco */
+  button.tl-ct-toggle { width: 100%; height: 22px; margin-top: 6px; padding: 0 6px 0 2px; gap: 5px; justify-content: flex-start; border-radius: 4px;
+    background: color-mix(in srgb, var(--info-container) 55%, transparent); color: var(--on-info-container); font-size: .75rem; font-weight: 600; letter-spacing: 0; }
+  button.tl-ct-toggle .material-symbols-outlined { margin: 0; }
+  .tl-ct-chev { font-size: 16px; transition: transform .15s; }
+  .tl-ct-toggle.open .tl-ct-chev { transform: rotate(90deg); }
+  .tl-ct-list { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; padding-left: 8px; }
   button.tl-slot.empty { height: 20px; padding: 0; background: transparent; color: var(--on-surface-var); font-weight: 400; font-style: italic;
     font-size: .75rem; letter-spacing: 0; justify-content: flex-start; }
   button.tl-slot.empty .tl-dot { background: transparent; border: 1px dashed currentColor; }
