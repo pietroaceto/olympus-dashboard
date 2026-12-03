@@ -192,7 +192,7 @@ const state = {
   levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
   history: {},                 // notes/history: {players: {id: storico riassunto}, snooze: {id: data}} (partite già tolte dalla Pulizia)
   past: [],                    // partite giocate ancora presenti (prima di oggi), per lo storico recente
-  openContacted: new Set(),    // tabellone PC: partite con la lista dei contattati aperta
+  contactedOpen: new Map(),    // tabellone PC: id partita -> lista dei contattati aperta/chiusa a mano
   availOpen: new Map(),        // tabellone PC: "data|available" / "data|unavailable" -> aperto/chiuso a mano
   upcoming: [],                // partite da oggi in poi, anche delle settimane dopo (per "Partite da completare")
   liveHist: {},                // storico calcolato da state.past
@@ -1615,6 +1615,22 @@ panel.addEventListener("drop", (e) => {
   if (d) dropOnPanel(d);
 });
 
+// Trascinare un giocatore di una partita, un contattato o un disponibile/indisponibile e lasciarlo in un
+// punto qualsiasi che non accetta il rilascio = toglierlo da lì (con "Annulla"). Esc o fuori dalla finestra: niente.
+const outOfMatch = () => state.dragging && ["match", "contacted", "avail"].includes(state.dragging.from.kind);
+document.addEventListener("dragover", (e) => {
+  if (!outOfMatch() || e.defaultPrevented) return; // un bersaglio vero ha già accettato
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+});
+document.addEventListener("drop", (e) => {
+  if (!outOfMatch() || e.defaultPrevented) return; // già gestito da una partita, una zona o il pannello
+  e.preventDefault();
+  const d = state.dragging;
+  clearDropClasses();
+  dropOnPanel(d);
+});
+
 /* ------------------------------------------------------------------ *
  *  Rendering
  * ------------------------------------------------------------------ */
@@ -1786,6 +1802,7 @@ function renderTimeline(dates) {
   $("days").replaceChildren(g);
 }
 
+const contactedSeen = new Map(); // id partita -> quanti contattati all'ultimo disegno
 // Elenco dei disponibili/indisponibili: aperto di default se c'è qualcuno, poi vale la scelta fatta a mano
 // (quando arriva la prima persona in un elenco vuoto, l'elenco si apre anche se prima era stato chiuso a mano)
 const availSeen = new Map(); // "data|stato" -> quanti c'erano all'ultimo disegno
@@ -1945,7 +1962,9 @@ function tlCard(m) {
   c.append(slots);
   // contattati (in attesa di risposta): sotto i posti, chiusi in una riga che si apre con la freccia
   if (!full && m.contacted.length) {
-    const open = state.openContacted.has(m.id);
+    // aperta di default; se si svuota e poi torna qualcuno, si riapre anche se era stata chiusa a mano
+    if (contactedSeen.get(m.id) === 0) state.contactedOpen.delete(m.id);
+    const open = state.contactedOpen.has(m.id) ? state.contactedOpen.get(m.id) : true;
     const n = m.contacted.length;
     const tg = el("button", "tl-ct-toggle" + (open ? " open" : ""));
     tg.type = "button";
@@ -1954,7 +1973,7 @@ function tlCard(m) {
     tg.append(icon("chevron_right", "tl-ct-chev"), icon("call", "tl-pend"), el("span", "", `${n} contattat${n === 1 ? "o" : "i"}`));
     tg.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (open) state.openContacted.delete(m.id); else state.openContacted.add(m.id);
+      state.contactedOpen.set(m.id, !open);
       render();
     });
     c.append(tg);
@@ -1964,6 +1983,7 @@ function tlCard(m) {
       c.append(ct);
     }
   }
+  contactedSeen.set(m.id, m.contacted.length);
   c.addEventListener("click", () => selectMatch(m.id));
   c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); selectMatch(m.id); } });
   matchDropTarget(c, m);
