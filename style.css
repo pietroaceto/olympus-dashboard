@@ -335,6 +335,9 @@ label.check-label.off { opacity: .5; cursor: default; }
 .st-contacted { color: var(--info); }
 .aff { font-size: 18px !important; cursor: help; font-variation-settings: "FILL" 1 !important; }
 .aff.good { color: var(--ok); }
+/* compagno preferito */
+.fav { font-size: 18px !important; color: #c2378a; cursor: help; font-variation-settings: "FILL" 1 !important; }
+.pcard .fav { font-size: 16px !important; }
 .aff.bad { color: var(--error); }
 
 /* WhatsApp */
@@ -811,4 +814,31 @@ button.lv-name:hover { text-decoration: underline; }
 @media (max-width: 760px) {
   .lv-acts button.small { height: 40px; }
   .lv-acts .icon-btn.sm { width: 40px; height: 40px; }
+}
+
+/* ------------------------------------------------------------------
+ *  Compagni nel profilo
+ * ------------------------------------------------------------------ */
+.compagni-pick { display: block; }
+#compagni { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.fav-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.fav-chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 2px 0 8px; border-radius: 16px; font-size: .8125rem;
+  background: var(--surface); border: 1px solid var(--outline-var); }
+.fav-chip > .material-symbols-outlined { font-size: 16px; color: #c2378a; font-variation-settings: "FILL" 1; }
+.fav-chip .icon-btn.sm { width: 26px; height: 26px; }
+.fav-none { font-size: .8125rem; }
+select.fav-add { margin: 0; }
+.fav-sub { margin-top: 6px; font-size: .75rem; font-weight: 500; color: var(--on-surface-var); text-transform: uppercase; letter-spacing: .05em; }
+.fav-sub.bad { color: #8a5300; }
+.fav-row { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: .8125rem; }
+.fav-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fav-stat { color: var(--on-surface-var); font-size: .75rem; flex: 1; }
+.fav-row button.small { height: 28px; padding: 0 8px; gap: 4px; }
+.fav-row button.small .material-symbols-outlined { font-size: 16px; }
+.fav-row.bad .fav-stat { color: #8a5300; }
+.team-tag .team-fav { font-size: 13px; color: #c2378a; font-variation-settings: "FILL" 1; }
+@media (max-width: 760px) {
+  .fav-chip { height: 40px; padding-left: 12px; border-radius: 20px; }
+  .fav-chip .icon-btn.sm { width: 36px; height: 36px; }
+  .fav-row button.small { height: 40px; }
 }

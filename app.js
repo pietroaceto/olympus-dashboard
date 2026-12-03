@@ -317,6 +317,7 @@ function subscribePlayers() {
   unsubPlayers = onSnapshot(collection(db, "players"), (snap) => {
     state.players = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     render();
+    if ($("player-dialog").open) renderCompagni();
   }, onErr);
 }
 
@@ -658,7 +659,14 @@ function splits(m) {
 // La divisione più equilibrata che rispetta le coppie già decise (anche solo in parte), orientata su A / B
 function formSplit(m) {
   const fits = (x) => m.players.every((pid) => !teamOf(m, pid) || x[teamOf(m, pid)].includes(pid));
-  for (const x of splits(m)) {
+  // tra le divisioni con differenza di livello piccola (fino a mezzo punto, o la migliore possibile)
+  // si preferisce tenere insieme i compagni preferiti ed evitare le coppie che non hanno funzionato
+  const all = splits(m);
+  const lim = Math.max(all[0]?.diff ?? 0, 0.5);
+  const bonus = (c) => (isFav(c[0], c[1]) ? 1 : 0) - (badPair(c[0], c[1]) ? 1 : 0);
+  const near = (x) => x.diff === null || x.diff <= lim;
+  all.sort((x, y) => Number(near(y)) - Number(near(x)) || (bonus(y.A) + bonus(y.B)) - (bonus(x.A) + bonus(x.B)) || (x.diff ?? 99) - (y.diff ?? 99));
+  for (const x of all) {
     if (fits(x)) return x;
     const f = { A: x.B, B: x.A, diff: x.diff };
     if (fits(f)) return f;
@@ -672,6 +680,7 @@ function swapSuggestion(m) {
   const a = teamLevel(A), b = teamLevel(B);
   if (a === null || b === null) return null;
   const cur = Math.abs(a - b);
+  if (isFav(A[0], A[1]) || isFav(B[0], B[1])) return null; // non si separano i compagni preferiti
   const best = splits(m)[0];
   if (!best || best.diff === null || cur - best.diff < 0.25) return null;
   // la divisione migliore differisce da quella attuale per un giocatore per coppia
@@ -833,6 +842,47 @@ function partnerScore(pid, mate) {
   const x = state.partners[pairKey(pid, mate)];
   if (!x || !x.g) return 0;
   return (x.rn ? (x.rsum - 3 * x.rn) / (x.rn + 1) : 0) + (2 * x.w1 - x.g) * 0.5 / (x.g + 1) + ((x.up || 0) - (x.dn || 0)) / (x.g + 1);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Compagni: p.compagni = [id] scelti dallo staff (sempre reciproci).
+ *  In più l'app ricava dalle partite in coppia con chi si trova bene o male;
+ *  quella parte si aggiorna da sola, i preferiti cambiano solo a mano.
+ * ------------------------------------------------------------------ */
+const favOf = (p) => (Array.isArray(p?.compagni) ? p.compagni.filter((id) => id !== p.id && state.players.has(id)) : []);
+const isFav = (a, b) => a !== b && (favOf(state.players.get(a)).includes(b) || favOf(state.players.get(b)).includes(a));
+// Quanto è andata bene la coppia: pollici, vittorie, voto di equilibrio
+function partnerFit(x) {
+  return (x.up || 0) - (x.dn || 0) + (2 * (x.w1 || 0) - x.g) * 0.5 + (x.rn ? (x.rsum / x.rn - 3) / 2 : 0);
+}
+// Coppia che non ha funzionato: almeno 2 pollici giù, più dei pollici su
+function badPair(a, b) {
+  const x = state.partners[pairKey(a, b)];
+  return x && (x.dn || 0) >= 2 && x.dn > (x.up || 0) ? x : null;
+}
+function learnedPartners(pid) {
+  const good = [], bad = [];
+  state.players.forEach((o) => {
+    if (o.id === pid) return;
+    const x = state.partners[pairKey(pid, o.id)];
+    if (!x || !x.g) return;
+    const fit = partnerFit(x);
+    if (badPair(pid, o.id) || (x.g >= 2 && fit <= -1)) bad.push({ p: o, x, fit });
+    else if (x.g >= 2 && fit > 0.5) good.push({ p: o, x, fit });
+  });
+  good.sort((a, b) => b.fit - a.fit || byName(a.p, b.p));
+  bad.sort((a, b) => a.fit - b.fit || byName(a.p, b.p));
+  return { good: good.slice(0, 6), bad: bad.slice(0, 6) };
+}
+const partnerSummary = (x) => [`${x.g} insieme`, x.up ? `👍 ${x.up}` : "", x.dn ? `👎 ${x.dn}` : "",
+  x.w1 ? `${x.w1} vint${x.w1 === 1 ? "a" : "e"}` : ""].filter(Boolean).join(" · ");
+// Preferiti reciproci: si scrive su tutti e due i giocatori
+function setFav(pid, other, on) {
+  const b = writeBatch(db);
+  const op = on ? arrayUnion : arrayRemove;
+  b.update(doc(db, "players", pid), { compagni: op(other) });
+  b.update(doc(db, "players", other), { compagni: op(pid) });
+  return run(() => b.commit());
 }
 
 function applyPairs(pairs, ids, rating, sign) {
@@ -1475,6 +1525,15 @@ function matchCard(m, ex = false) {
     w.append(icon("warning"), document.createTextNode(clash));
     body.append(w);
   }
+  TEAMS.forEach((tm) => {
+    const ids = teamIds(m, tm);
+    const x = ids.length === 2 ? badPair(ids[0], ids[1]) : null;
+    if (!x) return;
+    const w = el("div", "match-warn");
+    w.title = "Avviso: insieme in coppia non si sono trovati bene (la partita resta valida)";
+    w.append(icon("thumb_down"), document.createTextNode(`Coppia ${tm}: già ${x.dn} volte pollice giù insieme`));
+    body.append(w);
+  });
   // il voto si dà a partita giocata (oggi o prima) e con almeno 2 giocatori
   const played = m.date <= todayStr;
   if (played && m.players.length >= 2) body.append(ratingBox(m));
@@ -1626,6 +1685,10 @@ function teamBlock(m, t, freeSlots) {
       info.push(`già insieme ${x.g} volt${x.g === 1 ? "a" : "e"}` + (x.w1 ? `, ${x.w1} vint${x.w1 === 1 ? "a" : "e"}` : "") +
         (x.up || x.dn ? `, trovati bene ${x.up || 0} · male ${x.dn || 0}` : ""));
     }
+  }
+  if (ids.length === 2 && isFav(ids[0], ids[1])) {
+    tag.append(icon("favorite", "team-fav"));
+    info.push("compagni preferiti");
   }
   tag.title = info.join(" · ");
   tag.append(el("span", "sr-only", info.join(", ")));
@@ -1841,6 +1904,8 @@ function renderPlayers() {
     if (sel) {
       const na = habitFit(sel, a) === "no" ? 1 : 0, nb = habitFit(sel, b) === "no" ? 1 : 0;
       if (na !== nb) return na - nb; // in fondo chi di solito non è disponibile a quell'ora
+      const fa0 = sel.players.some((x) => isFav(a.id, x)) ? 0 : 1, fb0 = sel.players.some((x) => isFav(b.id, x)) ? 0 : 1;
+      if (fa0 !== fb0) return fa0 - fb0; // poi i compagni preferiti di chi è già in partita
       const sa = sideRank(a, need), sb = sideRank(b, need);
       if (sa !== sb) return sa - sb; // prima chi gioca dal lato che manca
       const fa = aff.get(a.id) || 0, fb = aff.get(b.id) || 0;
@@ -1975,7 +2040,9 @@ function playerCard(p, sel, nMatches, aff = 0) {
   c.draggable = true;
   const top = el("div", "pcard-top");
   top.append(el("span", "pcard-name", `${p.cognome} ${p.nome}`));
-  if (aff >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato: ha giocato partite equilibrate con chi è già in partita" }));
+  const favWith = sel ? sel.players.filter((x) => isFav(p.id, x)) : [];
+  if (favWith.length) top.append(Object.assign(icon("favorite", "fav"), { title: `Compagno preferito di ${favWith.map((x) => fullName(state.players.get(x))).join(", ")}` }));
+  else if (aff >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato: ha giocato partite equilibrate con chi è già in partita" }));
   else if (aff <= -AFFINITY_SHOW) top.append(Object.assign(icon("thumb_down", "aff bad"), { title: "Poco affine: partite sbilanciate con chi è già in partita" }));
   if (waNumber(p.telefono)) top.append(waButton(p, sel));
   const side = sideBadge(p);
@@ -2029,7 +2096,57 @@ function openPlayerDialog(pid = null) {
   }
   syncAdatta();
   renderAvailRows(p);
+  renderCompagni();
   $("player-dialog").showModal();
+}
+
+// Sezione "Compagni" del profilo: preferiti (si cambiano subito, per tutti e due) e quelli ricavati dalle partite
+function renderCompagni() {
+  const box = $("compagni");
+  const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
+  if (!p) { box.replaceChildren(el("p", "hint", "Salva il giocatore per indicare i suoi compagni preferiti.")); return; }
+  const favs = [...new Set([...favOf(p), ...[...state.players.values()].filter((o) => favOf(o).includes(p.id)).map((o) => o.id)])]
+    .map((id) => state.players.get(id)).filter(Boolean).sort(byName);
+  const list = el("div", "fav-list");
+  favs.forEach((o) => {
+    const c = el("span", `fav-chip sex-${o.sesso}`);
+    c.append(icon("favorite"), el("span", "", `${o.cognome} ${o.nome}`),
+      iconBtn("close", `Togli ${fullName(o)} dai preferiti`, () => setFav(p.id, o.id, false), "sm"));
+    list.append(c);
+  });
+  if (!favs.length) list.append(el("span", "muted fav-none", "Nessun compagno preferito"));
+  const add = el("select", "fav-add");
+  add.setAttribute("aria-label", "Aggiungi un compagno preferito");
+  add.append(new Option("+ Aggiungi un compagno…", ""));
+  [...state.players.values()].filter((o) => o.id !== p.id && !favs.includes(o)).sort(byName)
+    .forEach((o) => add.append(new Option(`${o.cognome} ${o.nome} (${o.sesso === "M" ? "♂" : "♀"} ${fmtLevel(o.livello)})`, o.id)));
+  add.addEventListener("change", () => { if (add.value) setFav(p.id, add.value, true); });
+  const out = [list, add];
+  const { good, bad } = learnedPartners(p.id);
+  const learned = good.filter((g) => !favs.includes(g.p));
+  if (learned.length) {
+    out.push(el("div", "fav-sub", "Dalle partite si trova bene con"));
+    learned.forEach(({ p: o, x }) => {
+      const r = el("div", "fav-row");
+      const b = el("button", "text-btn small", "Preferito");
+      b.type = "button";
+      b.prepend(icon("favorite"));
+      b.title = `Aggiungi ${fullName(o)} ai compagni preferiti`;
+      b.addEventListener("click", () => setFav(p.id, o.id, true));
+      r.append(el("span", "fav-name", `${o.cognome} ${o.nome}`), el("span", "fav-stat", partnerSummary(x)), b);
+      out.push(r);
+    });
+  }
+  if (bad.length) {
+    out.push(el("div", "fav-sub bad", "Non si è trovato bene con"));
+    bad.forEach(({ p: o, x }) => {
+      const r = el("div", "fav-row bad");
+      r.append(el("span", "fav-name", `${o.cognome} ${o.nome}`), el("span", "fav-stat", partnerSummary(x)));
+      out.push(r);
+    });
+  }
+  if (!learned.length && !bad.length) out.push(el("p", "hint", "Con le partite in coppia (pollici, risultati, voti) qui compariranno anche i compagni con cui si trova bene o male."));
+  box.replaceChildren(...out);
 }
 
 // "Si adatta anche all'altro lato" si può spuntare solo con destra o sinistra
@@ -3198,7 +3315,10 @@ function pickerCandidates() {
   const mate = m && c.team ? teamIds(m, c.team)[0] : null;
   const aff = (p) => (m && m.players.length ? affinity(p.id, m.players) : 0) + (mate ? partnerScore(p.id, mate) : 0);
   const need = m && c.kind === "match" ? neededSide(m, c.team || null) : null;
-  arr.sort((a, b) => fitRank(a) - fitRank(b) || sideRank(a, need) - sideRank(b, need) || aff(b) - aff(a) ||
+  // compagni preferiti in cima: del compagno di coppia, o di chi è già in partita; in fondo le coppie andate male
+  const favRank = (p) => (c.kind !== "match" || !m ? 1 : mate ? (isFav(p.id, mate) ? 0 : badPair(p.id, mate) ? 2 : 1)
+    : (m.players.some((x) => isFav(p.id, x)) ? 0 : 1));
+  arr.sort((a, b) => fitRank(a) - fitRank(b) || favRank(a) - favRank(b) || sideRank(a, need) - sideRank(b, need) || aff(b) - aff(a) ||
     (getAvail(date, a.id) ? 0 : 1) - (getAvail(date, b.id) ? 0 : 1) || byName(a, b));
   return { arr, m, date };
 }
@@ -3228,7 +3348,11 @@ function renderPicker() {
     const top = el("span", "pick-top");
     top.append(el("span", "pick-name", `${p.cognome} ${p.nome}`));
     const sc = (m && m.players.length ? affinity(p.id, m.players) : 0) + (m && c.team && teamIds(m, c.team)[0] ? partnerScore(p.id, teamIds(m, c.team)[0]) : 0);
-    if (sc >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato" }));
+    const favWith = c.kind === "match" && m ? (c.team ? teamIds(m, c.team) : m.players).filter((x) => isFav(p.id, x)) : [];
+    const badWith = c.kind === "match" && m && c.team ? teamIds(m, c.team).filter((x) => badPair(p.id, x)) : [];
+    if (favWith.length) top.append(Object.assign(icon("favorite", "fav"), { title: `Compagno preferito di ${favWith.map((x) => fullName(state.players.get(x))).join(", ")}` }));
+    else if (badWith.length) top.append(Object.assign(icon("thumb_down", "aff bad"), { title: `Con ${fullName(state.players.get(badWith[0]))} non si è trovato bene (${badPair(p.id, badWith[0]).dn} volte pollice giù)` }));
+    else if (sc >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato" }));
     const side = sideBadge(p);
     if (side) top.append(side);
     top.append(el("span", "chip-level", fmtLevel(p.livello)));
