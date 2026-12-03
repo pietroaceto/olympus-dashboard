@@ -64,6 +64,8 @@
       <!-- colonna principale: settimana e, subito sotto, note generali e cose da fare affiancate -->
       <div class="main-col">
         <section id="days" class="days"></section>
+        <!-- smartphone: partite da oggi in poi che non hanno ancora 4 giocatori -->
+        <section id="open-list" class="open-list m-only" aria-label="Partite aperte"></section>
         <div class="notes-row">
           <section class="notes surface">
             <h2 class="col-head" data-collapse="notes"><span class="chev"></span> Note generali</h2>
@@ -126,7 +128,8 @@
 
     <!-- smartphone: barra di navigazione in basso e pulsante flottante -->
     <nav id="bottom-nav" class="bottom-nav m-only" aria-label="Sezioni">
-      <button type="button" data-tab="week"><span class="nav-ic"><span class="material-symbols-outlined">calendar_month</span></span><span>Partite</span></button>
+      <button type="button" data-tab="week"><span class="nav-ic"><span class="material-symbols-outlined">today</span><span id="nav-today-badge" class="nav-badge" hidden></span></span><span>Oggi</span></button>
+      <button type="button" data-tab="open"><span class="nav-ic"><span class="material-symbols-outlined">group_add</span><span id="nav-open-badge" class="nav-badge" hidden></span></span><span>Aperte</span></button>
       <button type="button" data-tab="players"><span class="nav-ic"><span class="material-symbols-outlined">groups</span></span><span>Giocatori</span></button>
       <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">sticky_note_2</span></span><span>Note</span></button>
       <button type="button" data-tab="todo"><span class="nav-ic"><span class="material-symbols-outlined">checklist</span><span id="nav-todo-badge" class="nav-badge" hidden></span></span><span>Da fare</span></button>

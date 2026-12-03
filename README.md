@@ -51,5 +51,6 @@ poi apri http://localhost:8000
 
 - Una partita dura 90 minuti: un giocatore non può stare in due partite sovrapposte.
 - Trascinare tra giorni diversi sposta il giocatore; dal pannello è una copia.
+- Da telefono la barra sotto ha **Oggi** (la settimana; toccandolo di nuovo torna a oggi), **Aperte**, Giocatori, Note e Da fare. Aperte mostra in un'unica pagina, giorno per giorno, le partite da oggi in poi (anche delle settimane successive) che non hanno ancora 4 giocatori, con le stesse schede della vista del giorno: si completano da lì.
 - Il drag & drop non funziona sui browser touch: da telefono clicca un giocatore dentro un giorno per cambiarne lo stato.
 - Le regole Firestore devono includere `players`, `matches`, `availability` e `notes`, e la tua email nell'elenco: altrimenti i salvataggi falliscono con "permesso negato".

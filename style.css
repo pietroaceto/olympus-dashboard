@@ -815,6 +815,7 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   body:not([data-tab="players"]) #players-panel { display: none; }
   body:not([data-tab="notes"]) .notes { display: none; }
   body:not([data-tab="todo"]) .todo { display: none; }
+  body:not([data-tab="open"]) #open-list { display: none; }
   .main-col, .side-col, .notes-row { display: contents; } /* al telefono le sezioni si mostrano una alla volta */
   .notes, .todo { border-radius: 16px; }
   .notes textarea { min-height: 50vh; }
@@ -846,7 +847,7 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   .actions button { height: 44px; }
 
   /* barra di navigazione in basso (Material 3) */
-  .bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: repeat(4, 1fr);
+  .bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: repeat(5, 1fr);
     background: var(--surface-2); box-shadow: 0 -1px 0 var(--outline-var); padding: 8px 4px calc(10px + env(safe-area-inset-bottom)); }
   .bottom-nav button { height: auto; flex-direction: column; gap: 4px; padding: 0; background: transparent; color: var(--on-surface-var); overflow: visible; /* il numero sporge sopra l'icona */
     font-size: .75rem; font-weight: 500; letter-spacing: .02em; }
@@ -1118,3 +1119,13 @@ select.fav-add { margin: 0; }
 /* note generali e cose da fare affiancate sotto la settimana; strette, una sotto l'altra */
 .notes-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .notes-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* Telefono, scheda "Aperte": le partite da completare da oggi in poi, come nella vista del giorno */
+.open-list { display: none; }
+@media (max-width: 760px) {
+  .open-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 16px; }
+  .open-day { display: flex; align-items: baseline; gap: 8px; margin: 12px 4px 0; font-size: 1.125rem; }
+  .open-day:first-child { margin-top: 4px; }
+  .open-day .dm { font-size: .875rem; color: var(--on-surface-var); }
+  .open-empty { margin: 24px 8px; text-align: center; color: var(--on-surface-var); }
+}

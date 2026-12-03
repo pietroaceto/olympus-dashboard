@@ -175,6 +175,7 @@ const state = {
   players: new Map(),          // id -> {id, nome, cognome, sesso, livello, note}
   matches: [],                 // [{id, date, time, type, players:[ids], contacted:[ids]}]  (settimana visibile)
   avail: new Map(),            // "date_playerId" -> {date, playerId, status, from, to}
+  upcomingAvail: new Map(),    // come avail, da oggi in poi (per le partite delle altre settimane)
   weekStart: weekStartOf(new Date()),
   selectedMatchId: null,
   pendingSelectId: null,       // partita appena creata, da selezionare quando arriva da Firestore
@@ -182,7 +183,7 @@ const state = {
   focusDay: null,              // data del giorno aperto in vista espansa
   panelDay: null,              // PC: giorno di cui il pannello mostra disponibili e indisponibili
   mobileDay: null,             // smartphone: giorno mostrato
-  tab: "week",                 // smartphone: sezione aperta (week | players | notes | todo)
+  tab: "week",                 // smartphone: sezione aperta (week | players | notes | todo | open)
   search: "",
   filterDay: "",               // "" oppure indice 0–5 (lun–sab)
   filterMin: "",
@@ -208,8 +209,11 @@ const state = {
 let pendingRender = false;
 const todayStr = fmt(new Date());
 const weekDates = () => Array.from({ length: WEEK_DAYS }, (_, i) => fmt(addDays(state.weekStart, i)));
-const getAvail = (date, pid) => state.avail.get(`${date}_${pid}`);
-const matchById = (id) => state.matches.find((m) => m.id === id);
+const getAvail = (date, pid) => state.avail.get(`${date}_${pid}`) || state.upcomingAvail.get(`${date}_${pid}`);
+// cerca prima nella settimana mostrata, poi tra le partite da oggi in poi (scheda "Aperte" al telefono)
+const matchById = (id) => state.matches.find((m) => m.id === id) || state.upcoming.find((m) => m.id === id);
+// tutte le partite caricate (settimana mostrata + da oggi in poi), senza doppioni
+const allMatches = () => [...state.matches, ...state.upcoming.filter((u) => !state.matches.some((m) => m.id === u.id))];
 
 /* ------------------------------------------------------------------ *
  *  Aperto/chiuso (collassabili) — ricordato nel browser
@@ -397,7 +401,11 @@ function subscribeMisc() {
     }, onErr),
     // partite da oggi in poi (qualsiasi settimana): la barra di destra mostra quelle ancora da completare
     onSnapshot(query(collection(db, "matches"), where("date", ">=", todayStr)), (snap) => {
-      state.upcoming = snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, players: x.players || [] }; });
+      state.upcoming = snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, players: x.players || [], contacted: x.contacted || [] }; });
+      render();
+    }, onErr),
+    onSnapshot(query(collection(db, "availability"), where("date", ">=", todayStr)), (snap) => {
+      state.upcomingAvail = new Map(snap.docs.map((d) => [d.id, d.data()]));
       render();
     }, onErr),
     onSnapshot(pairsRef, (snap) => {
@@ -539,7 +547,7 @@ function checkJoin(pid, m, excludeMatchId = null) {
       : `Posti per ${who} esauriti` };
   }
   const start = toMin(m.time);
-  const clash = state.matches.find((o) =>
+  const clash = allMatches().find((o) =>
     o.id !== m.id && o.id !== excludeMatchId && o.date === m.date &&
     o.players.includes(pid) && Math.abs(toMin(o.time) - start) < MATCH_MIN);
   if (clash) return { ok: false, reason: `${p.nome} è già in partita alle ${clash.time}` };
@@ -1645,7 +1653,49 @@ function render() {
   renderCtx();
   renderPlayers();
   renderDayStrip(dates);
+  renderOpenList();
   if ($("picker").open) renderPicker();
+}
+
+// Telefono, scheda "Aperte": le partite da oggi in poi senza 4 giocatori, anche delle settimane dopo, per giorno
+const fmtDayFull = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long" });
+function dayLabel(date) {
+  const now = new Date();
+  if (date === fmt(now)) return "Oggi";
+  if (date === fmt(addDays(now, 1))) return "Domani";
+  return capFirst(fmtDayFull.format(parse(date)));
+}
+function renderOpenList() {
+  const today = fmt(new Date());
+  const open = state.upcoming.filter((m) => m.date >= today && m.players.length < 4)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  const nb = $("nav-open-badge");
+  nb.hidden = !open.length;
+  nb.textContent = String(open.length);
+  // su "Oggi": le partite di oggi che non hanno ancora 4 giocatori
+  const todayOpen = open.filter((m) => m.date === today).length;
+  const tb = $("nav-today-badge");
+  tb.hidden = !todayOpen;
+  tb.textContent = String(todayOpen);
+  tb.closest("button").title = todayOpen ? `Oggi: ${todayOpen} partit${todayOpen === 1 ? "a" : "e"} da completare` : "Oggi";
+  if (!isMobile()) { $("open-list").replaceChildren(); return; }
+  // come la vista del giorno, ma tutte le partite aperte una dopo l'altra in un'unica pagina
+  const parts = [];
+  if (!open.length) parts.push(el("div", "empty open-empty", "Nessuna partita da completare: sono tutte a 4."));
+  let day = null, box = null;
+  open.forEach((m) => {
+    if (m.date !== day) {
+      day = m.date;
+      const h = el("div", "open-day");
+      const d = parse(day), lab = dayLabel(day);
+      h.append(el("strong", "", lab));
+      if (lab === "Oggi" || lab === "Domani") h.append(el("span", "dm", `${fmtWeekday.format(d)} ${fmtDayMonth.format(d)}`));
+      box = el("div", "matches");
+      parts.push(h, box);
+    }
+    box.append(matchCard(m));
+  });
+  $("open-list").replaceChildren(...parts);
 }
 
 function playerChip(p, from, opts = {}) {
@@ -3158,7 +3208,7 @@ $("match-form").addEventListener("submit", async (e) => {
     }
     const s = toMin(time);
     for (const id of m.players) {
-      const clash = state.matches.find((o) => o.id !== m.id && o.date === m.date &&
+      const clash = allMatches().find((o) => o.id !== m.id && o.date === m.date &&
         o.players.includes(id) && Math.abs(toMin(o.time) - s) < MATCH_MIN);
       if (clash) {
         const p = state.players.get(id);
@@ -4090,7 +4140,11 @@ function setTab(t) {
   if (fab) { $("fab").querySelector(".material-symbols-outlined").textContent = fab[0]; $("fab-label").textContent = fab[1]; }
 }
 document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.addEventListener("click", () => {
-  if (state.tab === b.dataset.tab) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  if (state.tab === b.dataset.tab) {
+    if (b.dataset.tab === "week") changeWeek(0); // "Oggi" toccato di nuovo: torna a oggi
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
   setTab(b.dataset.tab);
   window.scrollTo({ top: 0 });
 }));
