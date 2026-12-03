@@ -1790,8 +1790,10 @@ function tlAvailList(date, status) {
     const r = el("div", `tl-slot sex-${p.sesso}`);
     const sub = status === "available" && (a.from || a.to) ? ` ${a.from || "…"}–${a.to || "…"}` : "";
     r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}${sub ? ` · ${sub.trim()}` : ""} (clic per cambiare, trascinalo su una partita)`;
-    r.append(el("span", "tl-dot"), el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`),
-      sub ? el("span", "tl-av-time", sub.trim()) : el("span", "tl-lv", fmtLevel(p.livello)));
+    // con la fascia oraria: l'orario va sotto il nome, il livello resta sempre a destra
+    const nm = el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`);
+    if (sub) { r.classList.add("has-time"); nm.append(el("span", "tl-av-time", sub.trim())); }
+    r.append(el("span", "tl-dot"), nm, el("span", "tl-lv", fmtLevel(p.livello)));
     r.draggable = true;
     r.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, r, p.id, { kind: "avail", date }); });
     r.addEventListener("dragend", endDrag);

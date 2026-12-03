@@ -997,7 +997,10 @@ select.fav-add { margin: 0; }
   .tl-av-empty { font-size: .75rem; color: var(--on-surface-var); }
   .tl-av .tl-slot { cursor: pointer; padding-right: 2px; }
   .tl-av .tl-slot:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
-  .tl-av-time { margin-left: auto; font-size: .6875rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+  .tl-av .tl-slot.has-time { height: auto; align-items: flex-start; padding-top: 1px; padding-bottom: 2px; }
+  .tl-av .tl-slot.has-time .tl-dot { margin-top: 6px; }
+  .tl-av .tl-slot.has-time .tl-nm { display: flex; flex-direction: column; line-height: 1.25; }
+  .tl-av-time { display: block; font-size: .6875rem; font-style: normal; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
   button.tl-free.over { box-shadow: 0 0 0 2px var(--primary); background: var(--primary); color: var(--on-primary); }
   .tl-empty { grid-column: 1 / -1; padding: 40px 16px; text-align: center; color: var(--on-surface-var); }
 
