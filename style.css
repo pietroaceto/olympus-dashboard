@@ -223,6 +223,17 @@ button.chev-btn { width: 24px; height: 24px; padding: 0; border-radius: 50%; bac
 .chip-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-level { font-size: .6875rem; font-weight: 500; background: var(--surface-3); border-radius: var(--r-xs); padding: 2px 6px; color: var(--on-surface-var); }
 .chip-sub { font-size: .6875rem; color: var(--on-surface-var); }
+/* lato di gioco: DX / SX / DX/SX, con ⇄ se si adatta (solo testo, nessun colore in più) */
+.side { display: inline-flex; align-items: center; gap: 1px; flex: none; font-size: .6875rem; font-weight: 700; letter-spacing: .02em;
+  color: var(--on-surface-var); border: 1px solid var(--outline-var); border-radius: var(--r-xs); padding: 1px 4px; line-height: 1.2; }
+.side .material-symbols-outlined { font-size: 13px; }
+/* avviso lati sbilanciati nella partita */
+.match-warn { display: flex; align-items: center; gap: 4px; font-size: .75rem; color: #8a5300; margin: 0 0 6px; }
+.match-warn .material-symbols-outlined { font-size: 16px; }
+/* casella "si adatta" nel profilo, allineata al campo accanto */
+label.check-label { display: flex; align-items: center; gap: 8px; align-self: end; min-height: 44px; margin-bottom: 12px;
+  font-size: .875rem; color: var(--on-surface); cursor: pointer; }
+label.check-label.off { opacity: .5; cursor: default; }
 .chip:not(:has(.icon-btn)) { padding-right: 8px; }
 
 /* zone disponibili / indisponibili */
@@ -544,6 +555,7 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   .days .cn-full, .days .tl-full { display: none; }
   .days .cn-init, .days .tl-short { display: inline; }
   .days .rating-label { display: none; }
+  .days .chip-side { display: none; } /* nelle colonne strette della settimana non c'è spazio */
   .days .rating .icon-btn.star { width: 22px; height: 24px; }
   .days .rating .icon-btn.star .material-symbols-outlined { font-size: 18px; }
 }

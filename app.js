@@ -551,6 +551,48 @@ function matchLevel(m) {
   return lv.length ? lv.reduce((s, x) => s + x, 0) / lv.length : null;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Lato di gioco: lato "D" (destra) | "S" (sinistra) | "X" (indifferente) | "" (non indicato)
+ *  adatta = preferisce un lato ma all'occorrenza gioca anche dall'altro
+ * ------------------------------------------------------------------ */
+const SIDE_NAME = { D: "destra", S: "sinistra" };
+// Badge "DX", "SX", "DX/SX"; con ⇄ se si adatta. null se il lato non è indicato
+function sideBadge(p, cls = "side") {
+  if (!p.lato) return null;
+  const b = el("span", cls, p.lato === "X" ? "DX/SX" : p.lato === "D" ? "DX" : "SX");
+  if (p.adatta) b.append(icon("swap_horiz"));
+  b.title = p.lato === "X" ? "Gioca da entrambi i lati"
+    : `Gioca a ${SIDE_NAME[p.lato]}` + (p.adatta ? ", si adatta anche all'altro lato" : " (solo questo lato)");
+  return b;
+}
+const rigidSide = (p) => (p && (p.lato === "D" || p.lato === "S") && !p.adatta ? p.lato : null);
+
+// Squilibrio: più di due giocatori che giocano SOLO dallo stesso lato
+function sideClash(m) {
+  const ps = m.players.map((id) => state.players.get(id));
+  for (const s of ["D", "S"]) {
+    const n = ps.filter((p) => rigidSide(p) === s).length;
+    if (n > 2) return `${n} giocano solo a ${SIDE_NAME[s]}`;
+  }
+  return null;
+}
+// Lato che manca alla partita (in base alle preferenze di chi c'è già), oppure null
+function neededSide(m) {
+  if (!m.players.length || m.players.length >= 4) return null;
+  const ps = m.players.map((id) => state.players.get(id)).filter(Boolean);
+  const d = ps.filter((p) => p.lato === "D").length, s = ps.filter((p) => p.lato === "S").length;
+  if (d >= 2 && s < 2) return "S";
+  if (s >= 2 && d < 2) return "D";
+  return null;
+}
+// Ordine per il lato che manca: 0 gioca quel lato (o indifferente), 1 si adatta o non indicato, 2 solo l'altro lato
+function sideRank(p, need) {
+  if (!need) return 0;
+  if (p.lato === need || p.lato === "X") return 0;
+  if (!p.lato || p.adatta) return 1;
+  return 2;
+}
+
 // Il giocatore gioca di solito in quel giorno (0 = lun) o è segnato disponibile in quella data?
 function playsOnDay(p, i) {
   if ((p.giorni || []).includes(i)) return true;
@@ -899,6 +941,8 @@ function playerChip(p, from, opts = {}) {
   nm.append(el("span", "cn-full", p.nome || ""), el("span", "cn-init", p.nome ? `${p.nome[0]}.` : ""));
   c.append(nm);
   if (opts.sub) c.append(el("span", "chip-sub", opts.sub));
+  const side = sideBadge(p, "side chip-side");
+  if (side) c.append(side);
   c.append(el("span", "chip-level", fmtLevel(p.livello)));
   if (opts.onRemove) c.append(iconBtn("close", opts.removeTitle || "Rimuovi", opts.onRemove, "sm"));
   c.addEventListener("click", (ev) => { ev.stopPropagation(); if (opts.onClick) opts.onClick(); });
@@ -1064,6 +1108,13 @@ function matchCard(m, ex = false) {
   // corpo: slot dei giocatori e lista dei contattati
   const body = el("div", "match-body col-body");
   body.append(el("div", "match-status", full ? "Completa" : `In organizzazione · ${m.players.length}/4`));
+  const clash = sideClash(m);
+  if (clash) {
+    const w = el("div", "match-warn");
+    w.title = "Avviso: i lati di gioco non sono bilanciati (la partita resta valida)";
+    w.append(icon("warning"), document.createTextNode(clash));
+    body.append(w);
+  }
   // il voto si dà a partita giocata (oggi o prima) e con almeno 2 giocatori
   if (m.date <= todayStr && m.players.length >= 2) body.append(ratingBox(m));
 
@@ -1219,6 +1270,7 @@ function renderPlayers() {
   // partita selezionata: compatibili per sesso/orario/disponibilità.
   // Il livello NON filtra in automatico: si usano i filtri manuali (il banner propone media ±1).
   const lv = sel ? matchLevel(sel) : null;
+  const need = sel ? neededSide(sel) : null; // lato che manca alla partita
   if (sel) arr = arr.filter((p) => eligibleFor(sel, p));
   // filtri manuali
   if (state.filterDay !== "") arr = arr.filter((p) => playsOnDay(p, Number(state.filterDay)));
@@ -1234,6 +1286,8 @@ function renderPlayers() {
     if (sel) {
       const na = habitFit(sel, a) === "no" ? 1 : 0, nb = habitFit(sel, b) === "no" ? 1 : 0;
       if (na !== nb) return na - nb; // in fondo chi di solito non è disponibile a quell'ora
+      const sa = sideRank(a, need), sb = sideRank(b, need);
+      if (sa !== sb) return sa - sb; // prima chi gioca dal lato che manca
       const fa = aff.get(a.id) || 0, fb = aff.get(b.id) || 0;
       if (fa !== fb) return fb - fa; // prima i più affini
       const ra = getAvail(sel.date, a.id) ? 0 : 1, rb = getAvail(sel.date, b.id) ? 0 : 1;
@@ -1253,6 +1307,7 @@ function renderPlayers() {
       document.createTextNode(` (${arr.length})`),
     );
     if (lv !== null) txt.append(el("br"), el("span", "muted", `Livello medio della partita: ${lv.toFixed(1)}`));
+    if (need) txt.append(el("br"), el("span", "muted", `Manca chi gioca a ${SIDE_NAME[need]}: è in cima alla lista`));
     const btns = el("div", "banner-btns");
     const btn = el("button", "ghost", "Mostra tutti");
     btn.addEventListener("click", () => { state.selectedMatchId = null; render(); });
@@ -1316,6 +1371,8 @@ function playerCard(p, sel, nMatches, aff = 0) {
   if (aff >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato: ha giocato partite equilibrate con chi è già in partita" }));
   else if (aff <= -AFFINITY_SHOW) top.append(Object.assign(icon("thumb_down", "aff bad"), { title: "Poco affine: partite sbilanciate con chi è già in partita" }));
   if (waNumber(p.telefono)) top.append(waButton(p, sel));
+  const side = sideBadge(p);
+  if (side) top.append(side);
   top.append(el("span", "chip-level", fmtLevel(p.livello)));
   const meta = el("div", "pcard-meta");
   meta.append(Object.assign(el("span", "sex", p.sesso === "M" ? "♂" : "♀"), { title: p.sesso === "M" ? "Uomo" : "Donna" }));
@@ -1360,10 +1417,23 @@ function openPlayerDialog(pid = null) {
     f.elements.livello.value = p.livello ?? "";
     f.elements.telefono.value = p.telefono || "";
     f.elements.note.value = p.note || "";
+    f.elements.lato.value = p.lato || "";
+    f.elements.adatta.checked = !!p.adatta;
   }
+  syncAdatta();
   renderAvailRows(p);
   $("player-dialog").showModal();
 }
+
+// "Si adatta anche all'altro lato" si può spuntare solo con destra o sinistra
+function syncAdatta() {
+  const f = $("player-form");
+  const ok = f.elements.lato.value === "D" || f.elements.lato.value === "S";
+  f.elements.adatta.disabled = !ok;
+  if (!ok) f.elements.adatta.checked = false;
+  f.elements.adatta.closest("label").classList.toggle("off", !ok);
+}
+$("player-form").elements.lato.addEventListener("change", syncAdatta);
 
 $("player-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1375,7 +1445,10 @@ $("player-form").addEventListener("submit", async (e) => {
     livello: fd.get("livello") === "" ? null : Number(fd.get("livello")),
     telefono: fd.get("telefono").trim(),
     note: fd.get("note").trim(),
+    lato: fd.get("lato") || "",
   };
+  // "si adatta" ha senso solo con un lato preferito (destra o sinistra)
+  data.adatta = (data.lato === "D" || data.lato === "S") && fd.get("adatta") === "on";
   const habit = readAvailRows();
   if (!habit) return; // orari non validi: messaggio già mostrato
   Object.assign(data, habit);
@@ -2515,7 +2588,8 @@ function pickerCandidates() {
     return habitFor(p, date) ? 0 : hasHabit(p) ? 2 : 1;
   };
   const aff = (p) => (m && m.players.length ? affinity(p.id, m.players) : 0);
-  arr.sort((a, b) => fitRank(a) - fitRank(b) || aff(b) - aff(a) ||
+  const need = m && c.kind === "match" ? neededSide(m) : null;
+  arr.sort((a, b) => fitRank(a) - fitRank(b) || sideRank(a, need) - sideRank(b, need) || aff(b) - aff(a) ||
     (getAvail(date, a.id) ? 0 : 1) - (getAvail(date, b.id) ? 0 : 1) || byName(a, b));
   return { arr, m, date };
 }
@@ -2544,6 +2618,8 @@ function renderPicker() {
     top.append(el("span", "pick-name", `${p.cognome} ${p.nome}`));
     const sc = m && m.players.length ? affinity(p.id, m.players) : 0;
     if (sc >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato" }));
+    const side = sideBadge(p);
+    if (side) top.append(side);
     top.append(el("span", "chip-level", fmtLevel(p.livello)));
     const fit = a ? "" : (m ? habitFit(m, p) : (habitFor(p, date) ? "yes" : hasHabit(p) ? "no" : ""));
     const meta = el("span", "pick-meta");
