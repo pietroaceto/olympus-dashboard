@@ -225,6 +225,9 @@ function saveOpen() { try { localStorage.setItem(OPEN_STORE, JSON.stringify(Obje
 const isOpen = (key, def) => (openState.has(key) ? openState.get(key) : def);
 function setOpen(node, key, open) {
   openState.set(key, open);
+  // per gli elenchi con persone si ricorda anche quante ce n'erano quando è stato chiuso a mano
+  if (openSeen.has(key)) openState.set(`${key}#n`, openSeen.get(key));
+  else openState.delete(`${key}#n`);
   saveOpen();
   node.classList.toggle("collapsed", !open);
   const b = node.querySelector(":scope > .col-head .chev-btn");
@@ -242,10 +245,15 @@ function chevBtn(node, key, def, label) {
   return b;
 }
 const toggleOpen = (node, key, def) => setOpen(node, key, !isOpen(key, def));
-// Un elenco che passa da vuoto ad avere qualcuno torna al suo stato di default (aperto)
+// Un elenco chiuso a mano resta chiuso finché il numero di persone non cambia:
+// se arriva qualcuno (o il numero è diverso da quando è stato chiuso) torna al default (aperto se non è vuoto)
 const openSeen = new Map();
 function resetOpenOnFirst(key, n) {
-  if (n > 0 && openSeen.get(key) === 0 && openState.has(key)) { openState.delete(key); saveOpen(); }
+  if (n > 0 && openState.get(key) === false && openState.get(`${key}#n`) !== n) {
+    openState.delete(key);
+    openState.delete(`${key}#n`);
+    saveOpen();
+  }
   openSeen.set(key, n);
 }
 
