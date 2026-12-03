@@ -90,4 +90,7 @@
   // al ritorno sull'app (telefono in tasca, scheda in secondo piano) si ricontrolla l'ora
   document.addEventListener("visibilitychange", () => { if (!document.hidden) apply(); });
   window.padelTheme = { toggle, apply, sunTimes };
+
+  // Zoom disattivato: Safari su iPhone ignora "user-scalable=no", quindi si bloccano i gesti di pizzico
+  ["gesturestart", "gesturechange"].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
 })();

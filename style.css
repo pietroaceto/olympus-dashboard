@@ -1129,3 +1129,6 @@ select.fav-add { margin: 0; }
   .open-day .dm { font-size: .875rem; color: var(--on-surface-var); }
   .open-empty { margin: 24px 8px; text-align: center; color: var(--on-surface-var); }
 }
+
+/* telefono: niente zoom con il doppio tocco (lo zoom con due dita è bloccato in theme.js e dal viewport) */
+html { touch-action: manipulation; }
