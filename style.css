@@ -561,9 +561,14 @@ button.danger-filled { background: var(--error); color: var(--on-error); }
 .hl-wrap { position: relative; background: var(--surface); border-radius: var(--r-xs); }
 .hl-backdrop, .hl-wrap textarea { font: inherit; font-size: 14px; line-height: 20px; letter-spacing: normal;
   padding: 10px 12px; border: 1px solid transparent; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; tab-size: 4; }
-.hl-backdrop { position: absolute; inset: 0; overflow: hidden; color: transparent; pointer-events: none; }
-.hl-backdrop .tag { color: transparent !important; font-weight: inherit; padding: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--tag-bg); }
-.hl-wrap textarea { position: relative; display: block; background: transparent; border-color: var(--outline); }
+/* il testo visibile è quello del livello dietro (così le etichette hanno il loro colore, come nelle cose da fare);
+   il campo sopra ha il testo trasparente e mostra solo il cursore e la selezione */
+.hl-backdrop { position: absolute; inset: 0; overflow: hidden; color: var(--on-surface); pointer-events: none; }
+.hl-backdrop .tag { font-weight: inherit; padding: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--tag-bg); }
+.hl-wrap textarea { position: relative; display: block; background: transparent; border-color: var(--outline);
+  color: transparent; caret-color: var(--on-surface); }
+.hl-wrap textarea::placeholder { color: var(--on-surface-var); }
+.hl-wrap textarea::selection { color: transparent; background: color-mix(in srgb, var(--primary) 30%, transparent); }
 
 /* ------------------------------------------------------------------
  *  Notifiche
