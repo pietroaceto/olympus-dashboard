@@ -178,6 +178,12 @@ button.match-select:focus-visible { outline-offset: 0; }
 .rating .icon-btn.star:hover ~ .icon-btn.star { color: var(--outline-var); }
 .rating .icon-btn.star:hover ~ .icon-btn.star .material-symbols-outlined { font-variation-settings: "FILL" 0; }
 
+/* elenco dei giocatori prima delle coppie */
+.slots { display: flex; flex-direction: column; gap: 4px; }
+button.split-btn { align-self: flex-start; height: 28px; margin-top: 2px; padding: 0 10px 0 6px; gap: 4px; border-radius: var(--r-sm);
+  background: transparent; color: var(--primary); border: 1px solid var(--outline-var); font-size: .75rem; font-weight: 500; letter-spacing: 0; }
+button.split-btn:hover { background: var(--primary-container); }
+button.split-btn .material-symbols-outlined { font-size: 16px; }
 /* coppie: A sopra, B sotto, ognuna con un'etichetta a lato (lettera, livello medio, vittoria, precedenti) */
 .teams { display: flex; flex-direction: column; gap: 6px; }
 .team { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px; border-radius: var(--r-sm); transition: box-shadow .15s; }
@@ -191,6 +197,13 @@ button.match-select:focus-visible { outline-offset: 0; }
 .team.won .team-tag { background: var(--ok-container); color: #13461a; }
 .team-tag .team-win { font-size: 14px; font-variation-settings: "FILL" 1; }
 .team-rec { font-weight: 500; }
+/* pollice su / giù sopra la lettera */
+.team-tag button.team-vote { width: 22px; height: 20px; padding: 0; border-radius: var(--r-xs); color: var(--outline); background: transparent; }
+.team-tag button.team-vote .material-symbols-outlined { font-size: 15px; }
+.team-tag button.team-vote:hover { color: var(--on-surface); }
+.team-tag button.team-vote.up.on { color: #1d6b2a; }
+.team-tag button.team-vote.down.on { color: var(--error); }
+.team-tag button.team-vote.on .material-symbols-outlined { font-variation-settings: "FILL" 1; }
 .team-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .team-empty { display: flex; align-items: center; min-height: 32px; padding: 0 8px; font-size: .75rem; color: var(--on-surface-var);
   border: 1px dashed var(--outline-var); border-radius: var(--r-sm); }
@@ -697,9 +710,12 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   .head-add { margin-left: auto; width: 36px !important; height: 36px !important; background: var(--surface) !important; color: var(--primary) !important; }
   .head-add .material-symbols-outlined { font-size: 20px !important; }
   .zone-body, .contacted .col-body { max-height: 260px; gap: 4px; }
-  .zone-body .chip, .contacted .chip, .team .chip { min-height: 40px; font-size: .875rem; padding-left: 10px; border-radius: 10px; }
-  .zone-body .chip .icon-btn.sm, .contacted .chip .icon-btn.sm, .team .chip .icon-btn.sm { width: 36px; height: 36px; }
+  .zone-body .chip, .contacted .chip, .team .chip, .slots .chip { min-height: 40px; font-size: .875rem; padding-left: 10px; border-radius: 10px; }
+  .zone-body .chip .icon-btn.sm, .contacted .chip .icon-btn.sm, .team .chip .icon-btn.sm, .slots .chip .icon-btn.sm { width: 36px; height: 36px; }
   .team .chip button.team-pick { width: 36px; height: 36px; font-size: .875rem; }
+  .team-tag button.team-vote { width: 30px; height: 30px; }
+  .team-tag button.team-vote .material-symbols-outlined { font-size: 18px; }
+  button.split-btn { height: 40px; font-size: .875rem; padding: 0 14px 0 10px; }
   .team-head { min-height: 28px; font-size: .75rem; }
   .team-none .team-head button.small { height: 36px; padding: 0 12px; font-size: .8125rem; }
   .score-line button.small { height: 36px; }

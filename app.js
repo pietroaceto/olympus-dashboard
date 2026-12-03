@@ -604,8 +604,8 @@ function neededSide(m, team = null) {
 }
 
 /* ------------------------------------------------------------------ *
- *  Coppie: m.teams = {idGiocatore: "A" | "B"}. Chi è in partita senza voce
- *  ha la coppia "da definire" (partite create prima delle coppie).
+ *  Coppie: m.teams = {idGiocatore: "A" | "B"}, vuoto finché non si divide la
+ *  partita in coppie. m.votes = {A: 1 | -1, B: …}: la coppia si è trovata bene o no.
  * ------------------------------------------------------------------ */
 const TEAMS = ["A", "B"];
 const otherTeam = (t) => (t === "A" ? "B" : "A");
@@ -616,6 +616,8 @@ const teamOf = (m, pid) => {
 const teamIds = (m, t) => m.players.filter((pid) => teamOf(m, pid) === t);
 const unassigned = (m) => m.players.filter((pid) => !teamOf(m, pid));
 const teamsComplete = (m) => teamIds(m, "A").length === 2 && teamIds(m, "B").length === 2;
+// Le coppie compaiono solo quando lo staff le forma ("Dividi in coppie"); prima è un elenco di giocatori
+const hasTeams = (m) => m.players.some((pid) => teamOf(m, pid));
 
 // Può entrare nella coppia t? Due posti; nel misto un uomo e una donna
 function teamCheck(m, pid, t) {
@@ -728,11 +730,15 @@ function statSnapshot(cur) {
   const t = cur.teams || {};
   const A = players.filter((x) => t[x] === "A"), B = players.filter((x) => t[x] === "B");
   const ok = A.length === 2 && B.length === 2;
-  return { players, A: ok ? A : [], B: ok ? B : [], rating: cur.rating || null, winner: ok ? setsWinner(cur.sets) : null };
+  const v = cur.votes || {};
+  const votes = ok ? { A: v.A === 1 || v.A === -1 ? v.A : 0, B: v.B === 1 || v.B === -1 ? v.B : 0 } : { A: 0, B: 0 };
+  return { players, A: ok ? A : [], B: ok ? B : [], rating: cur.rating || null, winner: ok ? setsWinner(cur.sets) : null, votes };
 }
 function applyStats(st, snap, sign) {
   applyPairs(st.pairs, snap.players || [], snap.rating, sign);
-  if (!snap.A || snap.A.length !== 2 || snap.B.length !== 2 || (!snap.rating && !snap.winner)) return;
+  const vt = snap.votes || {};
+  if (!snap.A || snap.A.length !== 2 || snap.B.length !== 2 || (!snap.rating && !snap.winner && !vt.A && !vt.B)) return;
+  const vote = (x, v) => { if (v === 1) x.up = (x.up || 0) + sign; if (v === -1) x.dn = (x.dn || 0) + sign; };
   const bump = (obj, k, f) => {
     const x = obj[k] || { g: 0, rn: 0, rsum: 0, w1: 0, w2: 0 };
     x.g += sign;
@@ -740,8 +746,8 @@ function applyStats(st, snap, sign) {
     f(x);
     if (x.g <= 0) delete obj[k]; else obj[k] = x;
   };
-  bump(st.partners, coupleKey(snap.A), (x) => { if (snap.winner === "A") x.w1 += sign; });
-  bump(st.partners, coupleKey(snap.B), (x) => { if (snap.winner === "B") x.w1 += sign; });
+  bump(st.partners, coupleKey(snap.A), (x) => { if (snap.winner === "A") x.w1 += sign; vote(x, vt.A); });
+  bump(st.partners, coupleKey(snap.B), (x) => { if (snap.winner === "B") x.w1 += sign; vote(x, vt.B); });
   const { k, flip } = matchupKey(snap.A, snap.B);
   bump(st.matchups, k, (x) => {
     if (!snap.winner) return;
@@ -770,7 +776,7 @@ function matchupFor(m) {
 function partnerScore(pid, mate) {
   const x = state.partners[pairKey(pid, mate)];
   if (!x || !x.g) return 0;
-  return (x.rn ? (x.rsum - 3 * x.rn) / (x.rn + 1) : 0) + (2 * x.w1 - x.g) * 0.5 / (x.g + 1);
+  return (x.rn ? (x.rsum - 3 * x.rn) / (x.rn + 1) : 0) + (2 * x.w1 - x.g) * 0.5 / (x.g + 1) + ((x.up || 0) - (x.dn || 0)) / (x.g + 1);
 }
 
 function applyPairs(pairs, ids, rating, sign) {
@@ -1050,7 +1056,7 @@ async function dropOnMatch(d, m, team = null) {
     const tc = teamCheck(m, pid, team);
     if (!tc.ok) { toast(tc.reason); return false; }
   }
-  const t = team || autoTeam(m, pid);
+  const t = team || (hasTeams(m) ? autoTeam(m, pid) : null);
   const b = writeBatch(db);
   if (from.kind === "match") {
     const src = matchById(from.matchId);
@@ -1110,6 +1116,30 @@ function applySplit(m, { A, B }) {
   A.forEach((x) => { upd[`teams.${x}`] = "A"; });
   B.forEach((x) => { upd[`teams.${x}`] = "B"; });
   return run(() => updateDoc(matchRef(m.id), upd));
+}
+// "Dividi in coppie": la divisione più equilibrata per livello, poi si cambia con ⇄
+async function splitTeams(m) {
+  const fs = formSplit(m);
+  if (!fs) { toast("Servono 4 giocatori compatibili per formare le coppie"); return; }
+  if (await applySplit(m, fs)) toast("Coppie formate, le più equilibrate per livello: con ⇄ puoi cambiarle", 4000);
+}
+// "Togli le coppie": torna all'elenco; risultato e pollici delle coppie si tolgono (con Annulla)
+async function clearTeams(m) {
+  const prev = { teams: { ...(m.teams || {}) }, sets: m.sets || [], votes: { ...(m.votes || {}) } };
+  const ok = await saveResult(m, () => ({ teams: {}, sets: [], votes: {} }));
+  if (!ok) return;
+  undoToast(`Coppie tolte dalla partita delle ${m.time}`, async () => {
+    if (!matchById(m.id)) throw new Error("la partita non c'è più");
+    await saveResult(m, () => prev);
+  });
+}
+// Pollice su / giù per la coppia t (di nuovo lo stesso = lo toglie)
+async function voteTeam(m, t, v) {
+  await saveResult(m, (cur) => {
+    const votes = { ...(cur.votes || {}) };
+    if (votes[t] === v) delete votes[t]; else votes[t] = v;
+    return { votes };
+  });
 }
 // Pulsante ⇄ su un giocatore in coppia: va nell'altra se c'è posto, altrimenti si sceglie con chi scambiarlo
 function moveOrSwap(anchor, m, pid) {
@@ -1361,6 +1391,8 @@ function matchCard(m, ex = false) {
   const more = iconBtn("more_vert", "Altre azioni", () => openMenu(more, [
     { icon: "edit", label: "Modifica partita", onClick: () => openMatchDialog(m.date, m) },
     { icon: "content_copy", label: "Copia per WhatsApp", onClick: () => copyMatch(m) },
+    ...(hasTeams(m) ? [{ icon: "group_off", label: "Togli le coppie", onClick: () => clearTeams(m) }]
+      : m.players.length === 4 ? [{ icon: "call_split", label: "Dividi in coppie", onClick: () => splitTeams(m) }] : []),
     { icon: "delete", label: "Elimina partita", danger: true, onClick: () => deleteMatch(m) },
   ]), "more");
   // la freccia apre/chiude; orario e badge selezionano la partita (filtro del pannello giocatori)
@@ -1392,24 +1424,8 @@ function matchCard(m, ex = false) {
   if (played && m.players.length >= 2) body.append(ratingBox(m));
   if (played && teamsComplete(m)) body.append(scoreLine(m));
 
-  // due coppie, una contro l'altra; chi non ha ancora coppia sta in "Coppie da definire"
-  const teams = el("div", "teams");
-  const un = unassigned(m);
-  if (un.length) teams.append(unassignedBlock(m, un));
-  // posti liberi divisi a turno tra le coppie che ne hanno bisogno
-  let free = Math.max(0, 4 - m.players.length);
-  const slots = { A: 0, B: 0 };
-  while (free > 0) {
-    const t = TEAMS.filter((x) => teamIds(m, x).length + slots[x] < 2).sort((x, y) => (teamIds(m, x).length + slots[x]) - (teamIds(m, y).length + slots[y]))[0];
-    if (!t) break;
-    slots[t]++;
-    free--;
-  }
-  TEAMS.forEach((tm, i) => {
-    if (i === 1) teams.append(el("span", "sr-only", "contro"));
-    teams.append(teamBlock(m, tm, slots[tm]));
-  });
-  body.append(teams);
+  if (hasTeams(m)) body.append(teamsBox(m));
+  else body.append(flatBox(m, t));
   const sug = played || (m.sets && m.sets.length) ? null : swapSuggestion(m);
   if (sug) {
     const b = el("button", "swap-hint");
@@ -1460,6 +1476,58 @@ function matchCard(m, ex = false) {
   return card;
 }
 
+// Due coppie, una sopra l'altra; chi non ha coppia sta in "Coppie da definire"
+function teamsBox(m) {
+  const teams = el("div", "teams");
+  const un = unassigned(m);
+  if (un.length) teams.append(unassignedBlock(m, un));
+  // posti liberi divisi a turno tra le coppie che ne hanno bisogno
+  let free = Math.max(0, 4 - m.players.length);
+  const slots = { A: 0, B: 0 };
+  while (free > 0) {
+    const t = TEAMS.filter((x) => teamIds(m, x).length + slots[x] < 2).sort((x, y) => (teamIds(m, x).length + slots[x]) - (teamIds(m, y).length + slots[y]))[0];
+    if (!t) break;
+    slots[t]++;
+    free--;
+  }
+  TEAMS.forEach((tm, i) => {
+    if (i === 1) teams.append(el("span", "sr-only", "contro"));
+    teams.append(teamBlock(m, tm, slots[tm]));
+  });
+  return teams;
+}
+
+// Prima delle coppie: elenco dei giocatori con i posti liberi; con 4 giocatori, "Dividi in coppie"
+function flatBox(m, t) {
+  const box = el("div", "slots");
+  const found = m.players.map((id) => state.players.get(id)).filter(Boolean);
+  const pool = { M: found.filter((p) => p.sesso === "M"), F: found.filter((p) => p.sesso === "F") };
+  const order = [...Array(t.need.M).fill("M"), ...Array(t.need.F).fill("F")];
+  order.forEach((sx) => {
+    const p = pool[sx].shift();
+    if (p) box.append(matchChip(p, m));
+    else {
+      const sl = el("button", "slot-empty");
+      sl.type = "button";
+      sl.title = "Scegli un giocatore compatibile";
+      sl.setAttribute("aria-label", `Posto libero per ${sx === "M" ? "un uomo" : "una donna"}: scegli un giocatore`);
+      sl.append(icon("add_circle", "slot-add"), document.createTextNode(sx === "M" ? "♂ posto libero" : "♀ posto libero"));
+      sl.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
+      box.append(sl);
+    }
+  });
+  [...pool.M, ...pool.F].forEach((p) => box.append(matchChip(p, m)));
+  if (m.players.length === 4) {
+    const b = el("button", "split-btn");
+    b.type = "button";
+    b.append(icon("call_split"), document.createTextNode("Dividi in coppie"));
+    b.title = "Forma le due coppie più equilibrate per livello (poi puoi cambiarle)";
+    b.addEventListener("click", (e) => { e.stopPropagation(); splitTeams(m); });
+    box.append(b);
+  }
+  return box;
+}
+
 function matchChip(p, m, extra = []) {
   return playerChip(p, { kind: "match", matchId: m.id }, {
     onClick: () => openPlayerDialog(p.id),
@@ -1476,6 +1544,17 @@ function teamBlock(m, t, freeSlots) {
   // etichetta a lato: lettera, livello medio, vittoria, precedenti insieme (dettagli nel suggerimento)
   const tag = el("div", "team-tag");
   const info = [`Coppia ${t}`];
+  // a partita giocata: la coppia si è trovata bene? (pollice su / giù, sopra la lettera)
+  const votable = m.date <= todayStr && ids.length === 2;
+  const myVote = (m.votes || {})[t] || 0;
+  if (votable) {
+    [[1, "thumb_up", "Si sono trovati bene"], [-1, "thumb_down", "Non si sono trovati bene"]].forEach(([v, ic, lab]) => {
+      const b = iconBtn(ic, `Coppia ${t}: ${lab.toLowerCase()}`, (e) => { e.stopPropagation(); voteTeam(m, t, v); }, `team-vote ${v > 0 ? "up" : "down"}`);
+      b.classList.toggle("on", myVote === v);
+      b.setAttribute("aria-pressed", String(myVote === v));
+      tag.append(b);
+    });
+  }
   tag.append(el("span", "team-letter", t));
   const lv = teamLevel(ids);
   if (lv !== null) { tag.append(el("span", "team-lv", lv.toFixed(1))); info.push(`livello medio ${lv.toFixed(1)}`); }
@@ -1488,12 +1567,13 @@ function teamBlock(m, t, freeSlots) {
     const x = otherStats(m).partners[coupleKey(ids)];
     if (x && x.g) {
       tag.append(el("span", "team-rec", `×${x.g}`));
-      info.push(`già insieme ${x.g} volt${x.g === 1 ? "a" : "e"}` + (x.w1 ? `, ${x.w1} vint${x.w1 === 1 ? "a" : "e"}` : ""));
+      info.push(`già insieme ${x.g} volt${x.g === 1 ? "a" : "e"}` + (x.w1 ? `, ${x.w1} vint${x.w1 === 1 ? "a" : "e"}` : "") +
+        (x.up || x.dn ? `, trovati bene ${x.up || 0} · male ${x.dn || 0}` : ""));
     }
   }
   tag.title = info.join(" · ");
   tag.append(el("span", "sr-only", info.join(", ")));
-  [...tag.children].slice(0, -1).forEach((c) => c.setAttribute("aria-hidden", "true"));
+  [...tag.children].slice(0, -1).filter((c) => c.tagName !== "BUTTON").forEach((c) => c.setAttribute("aria-hidden", "true"));
   const list = el("div", "team-list");
   box.append(tag, list);
   ids.forEach((pid) => {
