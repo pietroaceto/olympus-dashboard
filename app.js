@@ -4162,14 +4162,20 @@ function setTab(t) {
   $("fab").hidden = !fab;
   if (fab) { $("fab").querySelector(".material-symbols-outlined").textContent = fab[0]; $("fab-label").textContent = fab[1]; }
 }
+// al telefono scorre solo il contenuto (.layout), non la pagina: si torna in cima lì
+function scrollMainTop(smooth) {
+  const opts = { top: 0, behavior: smooth ? "smooth" : "auto" };
+  document.querySelector("#app > .layout")?.scrollTo(opts);
+  window.scrollTo(opts);
+}
 document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.addEventListener("click", () => {
   if (state.tab === b.dataset.tab) {
     if (b.dataset.tab === "week") changeWeek(0); // "Oggi" toccato di nuovo: torna a oggi
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    scrollMainTop(true);
     return;
   }
   setTab(b.dataset.tab);
-  window.scrollTo({ top: 0 });
+  scrollMainTop(false);
 }));
 $("fab").addEventListener("click", () => {
   if (state.tab === "week") openMatchDialog(state.mobileDay || weekDates()[0]);

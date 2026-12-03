@@ -737,8 +737,12 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
 
 @media (max-width: 760px) {
   body { -webkit-tap-highlight-color: transparent; }
-  /* spazio per la barra in basso solo dopo l'accesso */
-  body:has(#app:not([hidden])) { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  /* La pagina non scorre mai: scorre solo il contenuto in mezzo. Così Safari su iPhone non nasconde
+     la sua barra in basso (la nasconde quando scorre la pagina intera) */
+  #app:not([hidden]) { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
+  #app:not([hidden]) > .topbar, #app:not([hidden]) > .day-strip { flex: none; }
+  #app:not([hidden]) > .layout { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; padding-bottom: calc(80px + env(safe-area-inset-bottom)); /* spazio per la barra in basso */ }
 
   /* barra in alto essenziale */
   .topbar { flex-wrap: nowrap; padding: 6px 4px 6px 12px; padding-top: max(6px, env(safe-area-inset-top)); min-height: 56px; gap: 4px; }
