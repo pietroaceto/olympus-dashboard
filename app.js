@@ -3581,8 +3581,16 @@ function renderTodos() {
   const openMine = all.filter((t) => !t.done && mine(t)).length;
   const open = all.filter((t) => !t.done).length;
   $("todo-count").textContent = all.length ? `(${open}${openMine ? ` · ${openMine} per te` : ""})` : "";
-  $("nav-todo-badge").hidden = !openMine;
-  $("nav-todo-badge").textContent = String(openMine);
+  // barra sotto (telefono): quante sono da fare; rossa se almeno una è assegnata a te, grigia altrimenti
+  const nb = $("nav-todo-badge");
+  nb.hidden = !open;
+  nb.textContent = String(open);
+  nb.classList.toggle("mine", !!openMine);
+  const navLabel = open ? `Da fare: ${open} da fare${openMine ? `, ${openMine} assegnat${openMine === 1 ? "a" : "e"} a te` : ""}` : "Da fare";
+  nb.closest("button").setAttribute("aria-label", navLabel);
+  nb.closest("button").title = navLabel;
+  const mineBtn = document.querySelector('#todo-filter [data-f="mine"]');
+  if (mineBtn) mineBtn.textContent = openMine ? `Assegnate a me (${openMine})` : "Assegnate a me";
   document.querySelectorAll("#todo-filter [data-f]").forEach((b) => b.classList.toggle("on", b.dataset.f === state.todoFilter));
 
   const items = all.filter((t) => state.todoFilter === "all" || mine(t)).sort((a, b) => Number(a.done) - Number(b.done));
