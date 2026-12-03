@@ -1289,8 +1289,10 @@ function waNumber(tel) {
 }
 const capFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// Nei messaggi WhatsApp ci si rivolge al giocatore con il nickname, se c'è
+const waName = (p) => (p.nickname || "").trim() || p.nome;
 function inviteText(p, m) {
-  return `Ciao ${p.nome}! Ci sei ${fmtLong.format(parse(m.date))} alle ${m.time} per una partita ${TYPES[m.type].adj}?`;
+  return `Ciao ${waName(p)}! Ci sei ${fmtLong.format(parse(m.date))} alle ${m.time} per una partita ${TYPES[m.type].adj}?`;
 }
 
 function waLink(p, m) {
@@ -2838,6 +2840,7 @@ function openPlayerDialog(pid = null) {
     f.elements.sesso.value = p.sesso;
     f.elements.livello.value = p.livello ?? "";
     f.elements.telefono.value = p.telefono || "";
+    f.elements.nickname.value = p.nickname || "";
     f.elements.note.value = p.note || "";
     f.elements.lato.value = p.lato || "";
     f.elements.adatta.checked = !!p.adatta;
@@ -2995,6 +2998,7 @@ $("player-form").addEventListener("submit", async (e) => {
     sesso: fd.get("sesso"),
     livello: fd.get("livello") === "" ? null : Number(fd.get("livello")),
     telefono: fd.get("telefono").trim(),
+    nickname: fd.get("nickname").trim(),
     note: fd.get("note").trim(),
     lato: fd.get("lato") || "",
   };

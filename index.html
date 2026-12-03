@@ -193,9 +193,14 @@
         </label>
         <label class="check-label"><input type="checkbox" name="adatta"> Si adatta anche all'altro lato</label>
       </div>
-      <label>Telefono WhatsApp
-        <input name="telefono" type="tel" maxlength="20" placeholder="333 1234567 (senza prefisso = Italia)">
-      </label>
+      <div class="row2">
+        <label>Telefono WhatsApp
+          <input name="telefono" type="tel" maxlength="20" placeholder="333 1234567 (senza prefisso = Italia)">
+        </label>
+        <label>Nickname <span class="muted">(solo per WhatsApp)</span>
+          <input name="nickname" maxlength="30" placeholder="Al posto del nome nei messaggi" autocomplete="off">
+        </label>
+      </div>
       <fieldset class="avail-pick">
         <legend>Disponibilità abituale</legend>
         <div id="avail-rows"></div>
