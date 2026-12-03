@@ -178,6 +178,7 @@ const state = {
   weekStart: weekStartOf(new Date()),
   selectedMatchId: null,
   pendingSelectId: null,       // partita appena creata, da selezionare quando arriva da Firestore
+  pendingNoteId: null,         // partita di cui aprire la nota appena arriva (da una notifica)
   focusDay: null,              // data del giorno aperto in vista espansa
   mobileDay: null,             // smartphone: giorno mostrato
   tab: "week",                 // smartphone: sezione aperta (week | players | notes | todo)
@@ -329,6 +330,7 @@ function subscribeWeek() {
   unsubWeek = [];
   state.matches = [];
   state.avail = new Map();
+  state.loaded.week = false; // finché non arrivano le partite non si giudicano le notifiche delle note
   const dates = weekDates();
   const [start, end] = [dates[0], dates[WEEK_DAYS - 1]];
   const qM = query(collection(db, "matches"), where("date", ">=", start), where("date", "<=", end));
@@ -338,6 +340,8 @@ function subscribeWeek() {
       const x = d.data();
       return { id: d.id, ...x, players: x.players || [], contacted: x.contacted || [] };
     });
+    state.loaded.week = true;
+    renderBell();
     if (state.pendingSelectId && matchById(state.pendingSelectId)) { selectNewMatch(state.pendingSelectId); return; }
     render();
   }, onErr));
@@ -1107,6 +1111,81 @@ $("score-clear").addEventListener("click", async () => {
   const m = matchById(scoreMatchId);
   if (m && await saveResult(m, () => ({ sets: [] }))) { $("score-dialog").close(); toast("Risultato cancellato"); }
 });
+/* ------------------------------------------------------------------ *
+ *  Nota della partita (solo per lo staff, mai nel messaggio WhatsApp)
+ *  match.nota = testo, notaBy = uid di chi l'ha scritta, notaAt = ms
+ *  "Letta" è ricordato nel browser: matchId -> notaAt già visto.
+ * ------------------------------------------------------------------ */
+const NOTE_SEEN_STORE = "padel-note-seen-v1";
+let noteSeen = {};
+try { noteSeen = JSON.parse(localStorage.getItem(NOTE_SEEN_STORE) || "{}") || {}; } catch { /* ignora */ }
+function markNoteSeen(m) {
+  if (!m.nota || (noteSeen[m.id] || 0) >= (m.notaAt || 0)) return;
+  noteSeen[m.id] = m.notaAt || Date.now();
+  // si tengono solo le partite ancora in vista o recenti (al massimo 300 voci)
+  const keys = Object.keys(noteSeen);
+  if (keys.length > 300) keys.sort((a, b) => noteSeen[a] - noteSeen[b]).slice(0, keys.length - 300).forEach((k) => delete noteSeen[k]);
+  try { localStorage.setItem(NOTE_SEEN_STORE, JSON.stringify(noteSeen)); } catch { /* ignora */ }
+}
+// nuova = scritta o cambiata da un altro collaboratore e non ancora aperta qui
+const noteUnread = (m) => !!m.nota && !!m.notaBy && m.notaBy !== auth.currentUser?.uid && (noteSeen[m.id] || 0) < (m.notaAt || 0);
+const fmtHM = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit" });
+const fmtDM = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short" });
+function noteWhen(ts) {
+  if (!ts) return "";
+  const d = new Date(ts), day = fmt(d);
+  const when = day === todayStr ? "oggi" : day === fmt(addDays(new Date(), -1)) ? "ieri" : fmtDM.format(d);
+  return `${when} ${fmtHM.format(d)}`;
+}
+const noteAuthor = (m) => [state.collab[m.notaBy]?.name, noteWhen(m.notaAt)].filter(Boolean).join(", ");
+
+let noteMatchId = null;
+function openNoteDialog(m) {
+  noteMatchId = m.id;
+  $("note-sub").textContent = `${capFirst(fmtLong.format(parse(m.date)))} · ${m.time}`;
+  $("note-text").value = m.nota || "";
+  $("note-meta").textContent = m.nota ? `Scritta da ${noteAuthor(m)}` : "";
+  $("note-meta").hidden = !m.nota;
+  $("note-delete").hidden = !m.nota;
+  $("note-dialog").showModal();
+  const ta = $("note-text");
+  // al telefono, se c'è già una nota, niente tastiera: prima la si legge
+  if (!(isMobile() && m.nota)) { ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length; }
+  else { const d = $("note-dialog"); d.tabIndex = -1; d.focus(); }
+  if (noteUnread(m)) { markNoteSeen(m); render(); }
+}
+$("note-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const m = matchById(noteMatchId);
+  if (!m) { $("note-dialog").close(); return; }
+  const text = $("note-text").value.trim();
+  if (!text) { if (m.nota) await deleteNote(m); $("note-dialog").close(); return; }
+  if (text === (m.nota || "")) { $("note-dialog").close(); return; }
+  const me = auth.currentUser.uid, at = Date.now();
+  const ok = await run(() => updateDoc(matchRef(m.id), { nota: text, notaBy: me, notaAt: at }));
+  if (!ok) return;
+  markNoteSeen({ id: m.id, nota: text, notaAt: at });
+  $("note-dialog").close();
+  // avviso solo a chi è menzionato per la prima volta in questa nota
+  const before = mentionsIn(m.nota);
+  const added = [...mentionsIn(text)].filter((uid) => !before.has(uid) && uid !== me);
+  if (added.length) {
+    offerNotify(added, "Hai menzionato");
+    pushNotifs(added, (uid) => ({ kind: "match", matchId: m.id, date: m.date, time: m.time, text: mentionSnippet(text, uid) }));
+  } else toast("Nota salvata");
+});
+async function deleteNote(m) {
+  const old = { nota: m.nota, notaBy: m.notaBy, notaAt: m.notaAt };
+  const ok = await run(() => updateDoc(matchRef(m.id), { nota: deleteField(), notaBy: deleteField(), notaAt: deleteField() }));
+  if (ok) undoToast("Nota eliminata", () => updateDoc(matchRef(m.id), old));
+}
+$("note-delete").addEventListener("click", async () => {
+  const m = matchById(noteMatchId);
+  $("note-dialog").close();
+  if (m && m.nota) await deleteNote(m);
+});
+attachMentions($("note-text"));
+
 // passa da sola al campo successivo dopo la cifra
 $("score-form").addEventListener("input", (e) => {
   const i = e.target;
@@ -1628,6 +1707,7 @@ function matchCard(m, ex = false) {
   };
   const more = iconBtn("more_vert", "Altre azioni", () => openMenu(more, [
     { icon: "edit", label: "Modifica partita", onClick: () => openMatchDialog(m.date, m) },
+    { icon: "sticky_note_2", label: m.nota ? "Modifica nota" : "Aggiungi nota", onClick: () => openNoteDialog(m) },
     { icon: "content_copy", label: "Copia per WhatsApp", onClick: () => copyMatch(m) },
     ...(hasTeams(m) ? [{ icon: "group_off", label: "Togli le coppie", onClick: () => clearTeams(m) }]
       : m.players.length === 4 ? [{ icon: "call_split", label: "Dividi in coppie", onClick: () => splitTeams(m) }] : []),
@@ -1645,7 +1725,16 @@ function matchCard(m, ex = false) {
     badge("cnt", "group", `${m.players.length}/4`, "Giocatori in partita"));
   if (m.contacted.length) pick.append(badge("ct", "call", String(m.contacted.length), "Contattati"));
   if (m.rating) pick.append(badge("rt", "star", String(m.rating), "Voto di equilibrio"));
-  head.append(chevBtn(card, key, def, `Apri/chiudi la partita delle ${m.time}`), pick, more);
+  head.append(chevBtn(card, key, def, `Apri/chiudi la partita delle ${m.time}`), pick);
+  // nota: nella settimana solo l'icona (testo al passaggio del mouse), clic = apri
+  if (m.nota) {
+    const unread = noteUnread(m);
+    const nb = iconBtn("sticky_note_2", "", () => openNoteDialog(m), "note-btn" + (unread ? " unread" : ""));
+    nb.title = `${unread ? "Nota nuova" : "Nota"} · ${noteAuthor(m)}\n${m.nota}`;
+    nb.setAttribute("aria-label", unread ? "Nota nuova della partita: apri" : "Nota della partita: apri");
+    head.append(nb);
+  }
+  head.append(more);
 
   // corpo: slot dei giocatori e lista dei contattati
   const body = el("div", "match-body col-body");
@@ -1671,6 +1760,17 @@ function matchCard(m, ex = false) {
   if (played && m.players.length >= 2) body.append(ratingBox(m));
   if (played && teamsComplete(m)) body.append(scoreLine(m));
 
+  if (m.nota) {
+    // vista espansa e telefono: il testo è nel corpo (nella settimana al PC resta solo l'icona)
+    const nt = el("button", "match-note" + (noteUnread(m) ? " unread" : ""));
+    nt.type = "button";
+    nt.title = "Modifica la nota";
+    const txt = el("span", "mn-text");
+    txt.append(richText(m.nota));
+    nt.append(icon("sticky_note_2"), txt, el("span", "mn-by", noteAuthor(m)));
+    nt.addEventListener("click", (e) => { e.stopPropagation(); openNoteDialog(m); });
+    body.append(nt);
+  }
   if (hasTeams(m)) body.append(teamsBox(m));
   else body.append(flatBox(m, t));
   const sug = played || (m.sets && m.sets.length) ? null : swapSuggestion(m);
@@ -2599,6 +2699,12 @@ function selectNewMatch(id) {
     const host = dayDialog.open ? $("day-view") : $("days");
     const card = host.querySelector(`.match[data-id="${id}"]`);
     if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (state.pendingNoteId === id) {
+      state.pendingNoteId = null;
+      const m = matchById(id);
+      if (card) { card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash"); }
+      if (m && m.nota) openNoteDialog(m);
+    }
   });
 }
 
@@ -3192,6 +3298,12 @@ function validNotif(n) {
   if (!allLoaded()) return true;
   const me = auth.currentUser?.uid;
   if (n.kind === "todo") return state.todos.some((t) => t.id === n.todoId && (t.assignees || []).includes(me));
+  if (n.kind === "match") {
+    // si giudica solo se la partita è nella settimana caricata (le altre non si conoscono)
+    if (!state.loaded.week || !weekDates().includes(n.date)) return true;
+    const m = matchById(n.matchId);
+    return !!m && mentionsIn(m.nota).has(me);
+  }
   return mentionsIn(state.notesText).has(me);
 }
 const visibleNotifs = () => state.notifs.filter(validNotif);
@@ -3261,7 +3373,10 @@ function renderNotifPanel() {
     if (state.collab[n.from]) paint(av, n.from);
     const body = el("span", "notif-body");
     const line = el("span", "notif-line");
-    line.append(el("strong", "", who), document.createTextNode(n.kind === "todo" ? " ti ha assegnato un'attività" : " ti ha menzionato nelle note"));
+    const what = n.kind === "todo" ? " ti ha assegnato un'attività"
+      : n.kind === "match" ? ` ti ha citato nella partita di ${n.date ? DAY_LONG[weekdayIdx(n.date)] ?? "" : ""} ${n.time || ""}`.replace(/\s+$/, "")
+      : " ti ha menzionato nelle note";
+    line.append(el("strong", "", who), document.createTextNode(what));
     const snip = el("span", "notif-snippet");
     snip.append(richText(n.text || ""));
     body.append(line, snip, el("span", "notif-time", ago(n.at)));
@@ -3287,6 +3402,7 @@ $("notif-btn").addEventListener("click", () => {
 
 // Porta alla sezione della notifica (aprendola se chiusa) e la evidenzia
 function goToNotif(n) {
+  if (n.kind === "match") { goToMatchNote(n); return; }
   const box = document.querySelector(n.kind === "todo" ? ".todo" : ".notes");
   setOpen(box, n.kind === "todo" ? "todo" : "notes", true);
   let target = box;
@@ -3302,6 +3418,28 @@ function goToNotif(n) {
   target.classList.remove("flash");
   void target.offsetWidth; // riavvia l'animazione
   target.classList.add("flash");
+}
+
+// Notifica di una nota: va alla settimana e al giorno della partita, la seleziona e apre la nota
+function goToMatchNote(n) {
+  if (!n.date || !n.matchId) return;
+  if (state.tab !== "week") setTab("week");
+  state.mobileDay = n.date;
+  state.pendingNoteId = n.matchId;
+  if (!weekDates().includes(n.date)) {
+    state.weekStart = weekStartOf(parse(n.date));
+    state.selectedMatchId = null;
+    if (dayDialog.open) dayDialog.close();
+    subscribeWeek();
+    state.mobileDay = n.date;
+  }
+  selectNewMatch(n.matchId);
+  // se la partita non arriva (eliminata) lo si dice invece di restare in attesa
+  setTimeout(() => {
+    if (state.pendingNoteId !== n.matchId) return;
+    state.pendingNoteId = state.pendingSelectId = null;
+    toast("La partita non c'è più");
+  }, 6000);
 }
 
 /* ------------------------------------------------------------------ *

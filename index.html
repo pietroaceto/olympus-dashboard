@@ -292,6 +292,24 @@
     </form>
   </dialog>
 
+  <!-- DIALOG NOTA DELLA PARTITA -->
+  <dialog id="note-dialog" class="note-dialog">
+    <form id="note-form" novalidate>
+      <h2>Nota della partita</h2>
+      <p id="note-sub" class="muted"></p>
+      <textarea id="note-text" rows="4" maxlength="500" aria-label="Testo della nota"
+        placeholder="Per i collaboratori, es. «Campo 3, @Anna conferma Rossi»"></textarea>
+      <p id="note-meta" class="hint"></p>
+      <p class="hint">Visibile solo allo staff, non va nel messaggio WhatsApp. Con @Nome avvisi un collaboratore.</p>
+      <div class="actions">
+        <button type="button" id="note-delete" class="text-btn danger">Elimina nota</button>
+        <span class="spacer"></span>
+        <button type="button" class="text-btn" data-close>Annulla</button>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- DIALOG COLLABORATORI -->
   <dialog id="collab-dialog" class="collab-dialog">
     <form id="collab-form">
