@@ -758,6 +758,8 @@ function setsWinner(sets) {
   (sets || []).forEach((x) => { if (x.a > x.b) a++; else if (x.b > x.a) b++; });
   return a > b ? "A" : b > a ? "B" : null;
 }
+// Chi ha vinto: dal punteggio se c'è, altrimenti dalla sola scelta dello staff ("ha vinto A")
+const matchWinner = (m) => setsWinner(m.sets) || (m.winner === "A" || m.winner === "B" ? m.winner : null);
 function statSnapshot(cur) {
   const players = [...(cur.players || [])];
   const t = cur.teams || {};
@@ -765,8 +767,8 @@ function statSnapshot(cur) {
   const ok = A.length === 2 && B.length === 2;
   const v = cur.votes || {};
   const votes = ok ? { A: v.A === 1 || v.A === -1 ? v.A : 0, B: v.B === 1 || v.B === -1 ? v.B : 0 } : { A: 0, B: 0 };
-  return { players, A: ok ? A : [], B: ok ? B : [], rating: cur.rating || null, winner: ok ? setsWinner(cur.sets) : null, votes,
-    lvl: ok ? levelEvidence(A, B, cur.sets, cur.rating) : null };
+  return { players, A: ok ? A : [], B: ok ? B : [], rating: cur.rating || null, winner: ok ? matchWinner(cur) : null, votes,
+    lvl: ok ? levelEvidence(A, B, cur.sets, cur.rating, matchWinner(cur)) : null };
 }
 /* ------------------------------------------------------------------ *
  *  Livelli suggeriti dai risultati. Dal livello medio delle due coppie si
@@ -778,16 +780,24 @@ function statSnapshot(cur) {
 const LV_SLOPE = 0.6;   // 1 punto di livello di differenza ≈ 65% dei game attesi
 const LV_MIN_GAMES = 5; // partite con risultato prima di proporre un cambio
 const LV_PRIOR = 3;     // prudenza: come se ci fossero 3 partite "come previsto"
-function levelEvidence(A, B, sets, rating) {
+const LV_WIN_SHARE = 0.6; // solo il vincitore, senza punteggio: come una vittoria normale (circa 12 game a 8)
+const LV_WIN_WEIGHT = 0.5; // e conta la metà: dice meno di un punteggio vero
+function levelEvidence(A, B, sets, rating, winner = null) {
   const la = teamLevel(A), lb = teamLevel(B);
-  if (la === null || lb === null || !sets || !sets.length) return null;
-  const ga = sets.reduce((t, x) => t + x.a, 0), gb = sets.reduce((t, x) => t + x.b, 0);
-  if (ga + gb === 0) return null;
-  const share = Math.min(0.9, Math.max(0.1, ga / (ga + gb)));
+  if (la === null || lb === null) return null;
+  let share, wOnly = 1;
+  if (sets && sets.length) {
+    const ga = sets.reduce((t, x) => t + x.a, 0), gb = sets.reduce((t, x) => t + x.b, 0);
+    if (ga + gb === 0) return null;
+    share = Math.min(0.9, Math.max(0.1, ga / (ga + gb)));
+  } else if (winner === "A" || winner === "B") {
+    share = winner === "A" ? LV_WIN_SHARE : 1 - LV_WIN_SHARE;
+    wOnly = LV_WIN_WEIGHT;
+  } else return null;
   const implied = Math.log(share / (1 - share)) / LV_SLOPE; // differenza di livello che spiega il punteggio
   const d = Math.max(-2, Math.min(2, implied - (la - lb)));
   // il voto di equilibrio pesa: partita sbilanciata (1–2 stelle) = livelli più probabilmente sbagliati
-  const w = rating ? [1.5, 1.25, 1, 0.75, 0.5][rating - 1] : 1;
+  const w = (rating ? [1.5, 1.25, 1, 0.75, 0.5][rating - 1] : 1) * wOnly;
   const out = {};
   const r = (x) => Math.round(x * 1000) / 1000;
   A.forEach((pid) => { out[pid] = { lv: levelOf(pid), d: r(d / 2), w }; });
@@ -882,7 +892,7 @@ const bump1 = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
 function addToHistory(h, m) {
   if (!m.players || m.players.length < 4) return; // partita non completa: probabilmente non giocata
   const day = dayIdx(m.date), slot = slotOf(m.time);
-  const win = teamsComplete(m) ? setsWinner(m.sets) : null;
+  const win = teamsComplete(m) ? matchWinner(m) : null;
   m.players.forEach((pid) => {
     const x = h[pid] || (h[pid] = { n: 0, t: {}, d: {}, s: {}, hm: {}, dt: {}, mates: {}, w: 0, l: 0, first: m.date, last: m.date });
     x.n++;
@@ -1070,11 +1080,13 @@ function openScoreDialog(m) {
   $("score-a").textContent = `A: ${names("A")}`;
   $("score-b").textContent = `B: ${names("B")}`;
   (m.sets || []).forEach((x, i) => { if (i < 3) { f.elements[`a${i}`].value = x.a; f.elements[`b${i}`].value = x.b; } });
-  $("score-clear").hidden = !(m.sets && m.sets.length);
+  const w = matchWinner(m);
+  f.querySelectorAll('input[name="win"]').forEach((r) => { r.checked = r.value === w; });
+  $("score-clear").hidden = !w && !(m.sets && m.sets.length);
   $("score-error").textContent = "";
   f.querySelectorAll("input").forEach((i) => i.classList.remove("invalid"));
   $("score-dialog").showModal();
-  f.elements.a0.focus();
+  (f.querySelector('input[name="win"]:checked') || f.elements.a0).focus();
 }
 // legge i set; null (con messaggio sul campo) se qualcosa non va
 function readSets() {
@@ -1087,6 +1099,7 @@ function readSets() {
     return null;
   };
   f.querySelectorAll("input").forEach((i) => i.classList.remove("invalid"));
+  $("score-error").textContent = "";
   for (let i = 0; i < 3; i++) {
     const ia = f.elements[`a${i}`], ib = f.elements[`b${i}`];
     const va = ia.value.trim(), vb = ib.value.trim();
@@ -1097,19 +1110,31 @@ function readSets() {
     if (a === b) return err(`${i + 1}° set: un set non può finire in parità`, ia, ib);
     sets.push({ a, b });
   }
-  if (!sets.length) return err("Scrivi almeno il primo set", f.elements.a0);
-  return sets;
+  return sets; // può essere vuoto: basta il vincitore
 }
 $("score-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const m = matchById(scoreMatchId);
   const sets = readSets();
   if (!m || !sets) return;
-  if (await saveResult(m, () => ({ sets }))) { $("score-dialog").close(); toast("Risultato salvato"); }
+  const f = $("score-form");
+  const picked = f.querySelector('input[name="win"]:checked')?.value || null;
+  const fromSets = setsWinner(sets);
+  if (fromSets && picked && fromSets !== picked) {
+    $("score-error").textContent = `Il punteggio dice che ha vinto la coppia ${fromSets}: correggi i set o il vincitore`;
+    return;
+  }
+  const winner = fromSets || picked;
+  if (!winner) {
+    $("score-error").textContent = sets.length ? "Set pari: scegli chi ha vinto" : "Scegli chi ha vinto (il punteggio è facoltativo)";
+    f.querySelector('input[name="win"]').focus();
+    return;
+  }
+  if (await saveResult(m, () => ({ sets, winner }))) { $("score-dialog").close(); toast(sets.length ? "Risultato salvato" : `Vittoria della coppia ${winner} salvata`); }
 });
 $("score-clear").addEventListener("click", async () => {
   const m = matchById(scoreMatchId);
-  if (m && await saveResult(m, () => ({ sets: [] }))) { $("score-dialog").close(); toast("Risultato cancellato"); }
+  if (m && await saveResult(m, () => ({ sets: [], winner: null }))) { $("score-dialog").close(); toast("Risultato cancellato"); }
 });
 /* ------------------------------------------------------------------ *
  *  Nota della partita (solo per lo staff, mai nel messaggio WhatsApp)
@@ -1192,8 +1217,15 @@ $("score-form").addEventListener("input", (e) => {
   // si sta correggendo: via l'errore mostrato
   $("score-error").textContent = "";
   $("score-form").querySelectorAll("input.invalid").forEach((x) => x.classList.remove("invalid"));
+  if (i.name === "win") return;
+  // il vincitore segue il punteggio man mano che lo si scrive
+  const f = $("score-form");
+  const typed = [0, 1, 2].map((k) => ({ a: f.elements[`a${k}`].value.trim(), b: f.elements[`b${k}`].value.trim() }))
+    .filter((x) => x.a !== "" && x.b !== "").map((x) => ({ a: Number(x.a), b: Number(x.b) }));
+  const w = setsWinner(typed);
+  if (w) f.querySelectorAll('input[name="win"]').forEach((r) => { r.checked = r.value === w; });
   if (i.tagName !== "INPUT" || !/^\d$/.test(i.value)) return;
-  const all = [...$("score-form").querySelectorAll("input")];
+  const all = [...$("score-form").querySelectorAll('input:not([name="win"])')];
   const next = all[all.indexOf(i) + 1];
   if (next) next.focus();
 });
@@ -1442,8 +1474,8 @@ async function splitTeams(m) {
 }
 // "Togli le coppie": torna all'elenco; risultato e pollici delle coppie si tolgono (con Annulla)
 async function clearTeams(m) {
-  const prev = { teams: { ...(m.teams || {}) }, sets: m.sets || [], votes: { ...(m.votes || {}) } };
-  const ok = await saveResult(m, () => ({ teams: {}, sets: [], votes: {} }));
+  const prev = { teams: { ...(m.teams || {}) }, sets: m.sets || [], winner: m.winner || null, votes: { ...(m.votes || {}) } };
+  const ok = await saveResult(m, () => ({ teams: {}, sets: [], winner: null, votes: {} }));
   if (!ok) return;
   undoToast(`Coppie tolte dalla partita delle ${m.time}`, async () => {
     if (!matchById(m.id)) throw new Error("la partita non c'è più");
@@ -1773,7 +1805,7 @@ function matchCard(m, ex = false) {
   }
   if (hasTeams(m)) body.append(teamsBox(m));
   else body.append(flatBox(m, t));
-  const sug = played || (m.sets && m.sets.length) ? null : swapSuggestion(m);
+  const sug = played || matchWinner(m) ? null : swapSuggestion(m);
   if (sug) {
     const b = el("button", "swap-hint");
     b.type = "button";
@@ -1905,7 +1937,7 @@ function teamBlock(m, t, freeSlots) {
   tag.append(el("span", "team-letter", t));
   const lv = teamLevel(ids);
   if (lv !== null) { tag.append(el("span", "team-lv", lv.toFixed(1))); info.push(`livello medio ${lv.toFixed(1)}`); }
-  if (m.sets && m.sets.length && setsWinner(m.sets) === t) {
+  if (matchWinner(m) === t) {
     box.classList.add("won");
     tag.append(icon("emoji_events", "team-win"));
     info.push("ha vinto");
@@ -2002,28 +2034,49 @@ function unassignedBlock(m, ids) {
   return box;
 }
 
-// Risultato a partita giocata: "6-4 3-6 7-5 · vince A" oppure "+ Risultato"
+// Risultato a partita giocata: "6-4 3-6 7-5 · vince A", oppure solo chi ha vinto con due pulsanti A / B
 function scoreLine(m) {
   const row = el("div", "score-line");
   const sets = m.sets || [];
-  const b = el("button", "text-btn small");
-  b.type = "button";
+  const w = matchWinner(m);
   if (sets.length) {
-    const w = setsWinner(sets);
     row.append(el("span", "score-sets", sets.map((x) => `${x.a}-${x.b}`).join("  ")),
       el("span", "muted", w ? `vince ${w}` : "pari"));
+    const b = el("button", "text-btn small icon-only");
+    b.type = "button";
     b.append(icon("edit"));
     b.title = "Modifica il risultato";
     b.setAttribute("aria-label", "Modifica il risultato");
-    b.classList.add("icon-only");
+    b.addEventListener("click", (e) => { e.stopPropagation(); openScoreDialog(m); });
+    row.append(b);
   } else {
-    b.append(icon("scoreboard"), document.createTextNode("Risultato"));
-    b.title = "Inserisci il punteggio dei set";
+    // un clic su A o B basta; di nuovo sulla stessa la toglie
+    const grp = el("span", "win-quick");
+    grp.setAttribute("role", "group");
+    grp.setAttribute("aria-label", "Chi ha vinto");
+    grp.append(el("span", "muted", w ? "Ha vinto" : "Vince"));
+    TEAMS.forEach((t) => {
+      const b = el("button", "win-btn" + (w === t ? " on" : ""));
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(w === t));
+      b.title = w === t ? `Togli la vittoria della coppia ${t}` : `Ha vinto la coppia ${t}`;
+      if (w === t) b.append(icon("emoji_events"));
+      b.append(document.createTextNode(t));
+      b.addEventListener("click", (e) => { e.stopPropagation(); setWinner(m, w === t ? null : t); });
+      grp.append(b);
+    });
+    const sc = el("button", "text-btn small");
+    sc.type = "button";
+    sc.append(icon("scoreboard"), el("span", "sc-label", "Punteggio"));
+    sc.title = "Inserisci il punteggio dei set (facoltativo)";
+    sc.addEventListener("click", (e) => { e.stopPropagation(); openScoreDialog(m); });
+    row.append(grp, sc);
   }
-  b.addEventListener("click", (e) => { e.stopPropagation(); openScoreDialog(m); });
-  row.append(b);
   row.addEventListener("click", (e) => e.stopPropagation());
   return row;
+}
+async function setWinner(m, t) {
+  if (await saveResult(m, () => ({ winner: t }))) toast(t ? `Ha vinto la coppia ${t}` : "Vincitore tolto", 2500);
 }
 
 function contactedBox(m, ex = false) {

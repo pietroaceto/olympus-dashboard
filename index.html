@@ -271,6 +271,9 @@
       <p id="score-sub" class="muted"></p>
       <div class="score-grid">
         <span></span><span id="score-a" class="score-team"></span><span id="score-b" class="score-team"></span>
+        <span class="score-set">Ha vinto</span>
+        <label class="win-opt"><input type="radio" name="win" value="A"><span class="material-symbols-outlined" aria-hidden="true">emoji_events</span>A</label>
+        <label class="win-opt"><input type="radio" name="win" value="B"><span class="material-symbols-outlined" aria-hidden="true">emoji_events</span>B</label>
         <span class="score-set">1° set</span>
         <input name="a0" inputmode="numeric" maxlength="1" aria-label="1° set, game coppia A">
         <input name="b0" inputmode="numeric" maxlength="1" aria-label="1° set, game coppia B">
@@ -282,7 +285,7 @@
         <input name="b2" inputmode="numeric" maxlength="1" aria-label="3° set, game coppia B">
       </div>
       <p id="score-error" class="error" role="alert"></p>
-      <p class="hint">Game di ogni set (da 0 a 7). I set non giocati restano vuoti.</p>
+      <p class="hint">Basta scegliere chi ha vinto: il punteggio è facoltativo. Game di ogni set da 0 a 7, i set non giocati restano vuoti.</p>
       <div class="actions">
         <button type="button" id="score-clear" class="text-btn danger">Cancella risultato</button>
         <span class="spacer"></span>
