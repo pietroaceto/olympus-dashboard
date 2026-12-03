@@ -192,8 +192,8 @@ const state = {
   levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
   history: {},                 // notes/history: {players: {id: storico riassunto}, snooze: {id: data}} (partite già tolte dalla Pulizia)
   past: [],                    // partite giocate ancora presenti (prima di oggi), per lo storico recente
-  openContacted: new Set(),
-  openAvail: new Set(),        // tabellone PC: "data|available" / "data|unavailable" con l'elenco aperto    // tabellone PC: partite con la lista dei contattati aperta
+  openContacted: new Set(),    // tabellone PC: partite con la lista dei contattati aperta
+  availOpen: new Map(),        // tabellone PC: "data|available" / "data|unavailable" -> aperto/chiuso a mano
   upcoming: [],                // partite da oggi in poi, anche delle settimane dopo (per "Partite da completare")
   liveHist: {},                // storico calcolato da state.past
   matchups: {},                // "coppia1~coppia2" -> {g, rn, rsum, w1, w2}: coppie che si sono affrontate
@@ -1765,7 +1765,7 @@ function renderTimeline(dates) {
     const list = state.matches.filter((m) => m.date === date).sort((a, b) => a.time.localeCompare(b.time));
     // oggi: una linea "adesso" tra le partite già iniziate e le prossime
     const nowAt = date === todayStr ? list.findIndex((m) => m.time > nowHM) : -1;
-    ["available", "unavailable"].forEach((st) => { if (state.openAvail.has(`${date}|${st}`)) col.append(tlAvailList(date, st)); });
+    ["available", "unavailable"].forEach((st) => { if (isAvailOpen(date, st)) col.append(tlAvailList(date, st)); });
     list.forEach((m, k) => {
       if (k === nowAt && k > 0) {
         const n = el("div", "tl-now");
@@ -1780,6 +1780,16 @@ function renderTimeline(dates) {
   $("days").replaceChildren(g);
 }
 
+// Elenco dei disponibili/indisponibili: aperto di default se c'è qualcuno, poi vale la scelta fatta a mano
+// (quando arriva la prima persona in un elenco vuoto, l'elenco si apre anche se prima era stato chiuso a mano)
+const availSeen = new Map(); // "data|stato" -> quanti c'erano all'ultimo disegno
+function isAvailOpen(date, status) {
+  const key = `${date}|${status}`;
+  const n = dayPlayersByStatus(date, status).length;
+  if (n > 0 && availSeen.get(key) === 0) state.availOpen.delete(key);
+  availSeen.set(key, n);
+  return state.availOpen.has(key) ? state.availOpen.get(key) : n > 0;
+}
 // Elenco aperto dei disponibili o indisponibili di un giorno, in cima alla sua colonna
 function tlAvailList(date, status) {
   const box = el("div", `tl-av ${status}`);
@@ -1826,14 +1836,14 @@ function tlDayHead(date, list) {
   // "N liberi" / "N indisp.": la freccia apre l'elenco in cima alla colonna del giorno; ci si trascina sopra un giocatore
   const chip = (status, ic, text, title) => {
     const key = `${date}|${status}`;
-    const open = state.openAvail.has(key);
+    const open = isAvailOpen(date, status);
     const b = el("button", `tl-free ${status}` + (open ? " open" : ""));
     b.type = "button";
     b.setAttribute("aria-expanded", String(open));
     b.append(icon("chevron_right", "tl-ct-chev"), icon(ic), el("span", "", text));
     b.title = title;
     b.addEventListener("click", () => {
-      if (open) state.openAvail.delete(key); else state.openAvail.add(key);
+      state.availOpen.set(key, !open);
       render();
     });
     b.addEventListener("dragover", (e) => { if (!state.dragging) return; e.preventDefault(); b.classList.add("over"); });
