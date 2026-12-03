@@ -5,6 +5,7 @@
       "firebase.json",
       "firestore.rules",
       "README.md",
+      "PRODUCT.md",
       "**/.*",
       "**/.*/**",
       "**/node_modules/**"
