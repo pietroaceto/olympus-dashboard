@@ -188,6 +188,9 @@ const state = {
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
   partners: {},                // "idA_idB" -> {g, rn, rsum, w1}: la coppia ha giocato insieme (w1 = vittorie)
   levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
+  history: {},                 // notes/history: {players: {id: storico riassunto}, snooze: {id: data}} (partite già tolte dalla Pulizia)
+  past: [],                    // partite giocate ancora presenti (prima di oggi), per lo storico recente
+  liveHist: {},                // storico calcolato da state.past
   matchups: {},                // "coppia1~coppia2" -> {g, rn, rsum, w1, w2}: coppie che si sono affrontate
   todos: [],                   // [{id, text, done, assignees:[uid]}]
   collab: {},                  // uid -> {email, name, phone}: collaboratori che usano il planner
@@ -347,6 +350,7 @@ function subscribeWeek() {
 
 // Documenti della collezione "notes" usati come archivio condiviso (le regole lo permettono già)
 const pairsRef = doc(db, "notes", "pairs");
+const historyRef = doc(db, "notes", "history");
 const todoRef = doc(db, "notes", "todo");
 const collabRef = doc(db, "notes", "collaborators");
 const notifRef = doc(db, "notes", "notifications");
@@ -368,6 +372,20 @@ function subscribeMisc() {
       renderBell();
       renderMentions();
       if ($("collab-dialog").open) renderCollabDialog();
+    }, onErr),
+    onSnapshot(historyRef, (snap) => {
+      state.history = snap.exists() ? snap.data() : {};
+      render();
+      if ($("player-dialog").open) renderStats();
+    }, onErr),
+    // partite già giocate ancora nel database (la Pulizia tiene gli ultimi 30 giorni)
+    onSnapshot(query(collection(db, "matches"), where("date", "<", todayStr)), (snap) => {
+      state.past = snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, players: x.players || [] }; });
+      const h = {};
+      state.past.forEach((m) => addToHistory(h, m));
+      state.liveHist = h;
+      render();
+      if ($("player-dialog").open) renderStats();
     }, onErr),
     onSnapshot(pairsRef, (snap) => {
       const x = snap.exists() ? snap.data() : {};
@@ -842,6 +860,120 @@ function partnerScore(pid, mate) {
   const x = state.partners[pairKey(pid, mate)];
   if (!x || !x.g) return 0;
   return (x.rn ? (x.rsum - 3 * x.rn) / (x.rn + 1) : 0) + (2 * x.w1 - x.g) * 0.5 / (x.g + 1) + ((x.up || 0) - (x.dn || 0)) / (x.g + 1);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Storico dei giocatori: tipo di partita, giorni, fasce orarie, compagni,
+ *  vittorie. Si contano le partite complete (4 giocatori) già giocate.
+ *  Le partite recenti si leggono dal database; quelle che la Pulizia
+ *  cancella vengono prima riassunte in notes/history, così non si perdono.
+ * ------------------------------------------------------------------ */
+const SLOT_NAMES = { m: "mattina", p: "pomeriggio", e: "sera", n: "tarda sera" };
+const WEEKDAYS = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+const TYPE_NAMES = { M: "maschile", X: "misto", F: "femminile" };
+const slotOf = (time) => { const h = toMin(time || "00:00") / 60; return h < 13 ? "m" : h < 18 ? "p" : h < 21 ? "e" : "n"; };
+const dayIdx = (date) => (parse(date).getDay() + 6) % 7; // 0 = lunedì
+const daysFrom = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+const bump1 = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
+function addToHistory(h, m) {
+  if (!m.players || m.players.length < 4) return; // partita non completa: probabilmente non giocata
+  const day = dayIdx(m.date), slot = slotOf(m.time);
+  const win = teamsComplete(m) ? setsWinner(m.sets) : null;
+  m.players.forEach((pid) => {
+    const x = h[pid] || (h[pid] = { n: 0, t: {}, d: {}, s: {}, hm: {}, dt: {}, mates: {}, w: 0, l: 0, first: m.date, last: m.date });
+    x.n++;
+    bump1(x.t, m.type); bump1(x.d, day); bump1(x.s, slot);
+    // orario preciso di inizio, e giorno + orario ("1|19:30" = martedì alle 19:30)
+    if (m.time) { bump1(x.hm || (x.hm = {}), m.time); bump1(x.dt || (x.dt = {}), `${day}|${m.time}`); }
+    if (m.date > x.last) x.last = m.date;
+    if (m.date < x.first) x.first = m.date;
+    const t = teamOf(m, pid);
+    if (!t) return;
+    const mate = teamIds(m, t).find((o) => o !== pid);
+    if (mate) bump1(x.mates, mate);
+    if (win) { if (win === t) x.w++; else x.l++; }
+  });
+}
+function mergeHist(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  const out = { n: a.n + b.n, t: { ...a.t }, d: { ...a.d }, s: { ...a.s }, hm: { ...a.hm }, dt: { ...a.dt }, mates: { ...a.mates }, w: (a.w || 0) + (b.w || 0), l: (a.l || 0) + (b.l || 0),
+    first: a.first < b.first ? a.first : b.first, last: a.last > b.last ? a.last : b.last };
+  ["t", "d", "s", "hm", "dt", "mates"].forEach((k) => Object.entries(b[k] || {}).forEach(([kk, v]) => bump1(out[k], kk, v)));
+  return out;
+}
+// Partite iniziate entro un'ora da "time" (e, se indicato, in quel giorno della settimana)
+function nearTime(h, time, day = null) {
+  const t0 = toMin(time);
+  const src = day === null ? h.hm : h.dt;
+  return Object.entries(src || {}).reduce((n, [k, v]) => {
+    const [d, t] = day === null ? [null, k] : k.split("|");
+    return n + ((day === null || Number(d) === day) && Math.abs(toMin(t) - t0) <= 60 ? v : 0);
+  }, 0);
+}
+// Fascia di 2 ore con più partite: {from, to, n} (es. dalle 19 alle 21)
+function peakWindow(h) {
+  const byHour = Array(24).fill(0);
+  Object.entries(h.hm || {}).forEach(([t, v]) => { byHour[Math.floor(toMin(t) / 60)] += v; });
+  let best = null;
+  for (let i = 0; i < 23; i++) {
+    const n = byHour[i] + byHour[i + 1];
+    if (!best || n > best.n || (n === best.n && byHour[i] > byHour[best.from])) best = { from: i, to: i + 2, n };
+  }
+  if (!best || !best.n) return null;
+  if (!byHour[best.to - 1]) best.to--; // tutte nella stessa ora
+  return { ...best, byHour };
+}
+const playerHistory = (pid) => mergeHist((state.history.players || {})[pid], state.liveHist[pid]);
+const pct = (k, n) => Math.round((100 * k) / n);
+// Le voci più frequenti di un conteggio, dalla più alta
+const topOf = (o, nMax = 3) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).slice(0, nMax);
+
+/* Consigliati per una partita: tra i compatibili, chi ha livello vicino, gioca di solito
+ * quel giorno, a quell'ora e quel tipo di partita, non gioca da un po' o è compagno
+ * preferito di chi c'è già. Cambia solo l'ordine: chi entra lo decide la compatibilità. */
+function recommendFor(m, p, weekLoad = 0) {
+  if (habitFit(m, p) === "no") return null;
+  let score = 0;
+  const why = [];
+  const lv = matchLevel(m);
+  if (lv !== null && hasLevel(p)) {
+    const d = Math.abs(Number(p.livello) - lv);
+    if (d <= 1) score += 3 * (1 - d);
+    if (d <= 0.5) why.push({ w: 3 * (1 - d), t: `livello ${fmtLevel(p.livello)}` });
+  }
+  const a = getAvail(m.date, p.id);
+  if (a && a.status === "available") { score += 2; why.push({ w: 2, t: "ha dato disponibilità" }); }
+  else if (habitFit(m, p) === "yes") { score += 1; why.push({ w: 1, t: "di solito libero a quell'ora" }); }
+  const h = playerHistory(p.id);
+  if (h && h.n >= 3) {
+    // stesso giorno e orario (entro un'ora) almeno 2 volte vale di più; poi l'orario, poi il giorno
+    const day = dayIdx(m.date), when = m.time.replace(":", ".");
+    const same = h.dt ? nearTime(h, m.time, day) : 0, atTime = h.hm ? nearTime(h, m.time) : 0;
+    const dayOk = (h.d[day] || 0) / h.n >= 0.3;
+    if (same >= 2) { score += 2.5; why.push({ w: 2.5, t: `ha già giocato ${same} volte il ${WEEKDAYS[day]} verso le ${when}` }); }
+    else if (h.hm && atTime / h.n >= 0.4) { score += 1.5 + (dayOk ? 0.5 : 0); why.push({ w: 1.5, t: `gioca spesso verso le ${when}` + (dayOk ? ` e di ${WEEKDAYS[day]}` : "") }); }
+    else if (!h.hm && (h.s[slotOf(m.time)] || 0) / h.n >= 0.4) { score += 1; why.push({ w: 1, t: `gioca spesso di ${SLOT_NAMES[slotOf(m.time)]}` }); }
+    else if (dayOk) { score += 1; why.push({ w: 1, t: `gioca spesso il ${WEEKDAYS[day]}` }); }
+    if ((h.t[m.type] || 0) / h.n >= 0.5) { score += 1; why.push({ w: 1, t: `gioca spesso il ${TYPE_NAMES[m.type]}` }); }
+  }
+  if (h && h.last) {
+    const days = daysFrom(h.last, m.date);
+    if (days >= 10) { const b = Math.min(2, (days - 7) / 7); score += b; why.push({ w: b + 0.5, t: `non gioca da ${days} giorni` }); }
+  }
+  const fav = m.players.find((x) => isFav(p.id, x));
+  if (fav) { score += 2; why.push({ w: 2.5, t: `preferito di ${state.players.get(fav)?.cognome}` }); }
+  if (weekLoad) score -= 0.75 * weekLoad; // già in partita questa settimana: si fa spazio agli altri
+  return { score, why: why.sort((x, y) => y.w - x.w).slice(0, 3).map((x) => x.t) };
+}
+const REC_MAX = 3, REC_MIN_SCORE = 3;
+// I migliori (al massimo 3) tra i candidati, come Map id -> motivi
+function topRecs(m, arr) {
+  if (!m || m.players.length >= 4) return new Map();
+  const load = new Map();
+  state.matches.forEach((x) => x.players.forEach((id) => load.set(id, (load.get(id) || 0) + 1)));
+  return new Map(arr.map((p) => [p, recommendFor(m, p, load.get(p.id) || 0)]).filter(([, r]) => r && r.score >= REC_MIN_SCORE)
+    .sort((a, b) => b[1].score - a[1].score).slice(0, REC_MAX).map(([p, r]) => [p.id, r.why]));
 }
 
 /* ------------------------------------------------------------------ *
@@ -1951,11 +2083,20 @@ function renderPlayers() {
   }
   $("players-count").textContent = sel ? `(${arr.length}/${total})` : `(${total})`;
   renderLevelReview(sel);
+  renderCallback(sel);
 
   const load = new Map();
   state.matches.forEach((m) => m.players.forEach((id) => load.set(id, (load.get(id) || 0) + 1)));
 
-  const cards = arr.map((p) => playerCard(p, sel, load.get(p.id) || 0, aff.get(p.id) || 0));
+  // consigliati in cima, con il motivo; poi gli altri nell'ordine di sempre
+  const recs = topRecs(sel, arr);
+  const ordered = recs.size ? [...arr.filter((p) => recs.has(p.id)).sort((a, b) => [...recs.keys()].indexOf(a.id) - [...recs.keys()].indexOf(b.id)),
+    ...arr.filter((p) => !recs.has(p.id))] : arr;
+  const cards = ordered.map((p) => playerCard(p, sel, load.get(p.id) || 0, aff.get(p.id) || 0, recs.get(p.id)));
+  if (recs.size) {
+    cards.splice(0, 0, el("div", "rec-head", "Consigliati per questa partita"));
+    if (ordered.length > recs.size) cards.splice(recs.size + 1, 0, el("div", "rec-head other", "Altri compatibili"));
+  }
   if (!cards.length) {
     cards.push(el("div", "empty", total ? "Nessun giocatore corrisponde" : "Nessun giocatore: aggiungine uno con “+ Giocatore”"));
   }
@@ -2003,6 +2144,56 @@ function renderLevelReview(sel) {
   });
   box.replaceChildren(head, body);
 }
+// "Da richiamare": chi di solito gioca quasi ogni settimana e non gioca da 2 settimane o più
+const CALLBACK_DAYS = 14;
+function callbackList() {
+  const inWeek = new Set(state.matches.flatMap((m) => m.players));
+  const snooze = state.history.snooze || {};
+  const out = [];
+  state.players.forEach((p) => {
+    const h = playerHistory(p.id);
+    if (!h || h.n < 4 || inWeek.has(p.id) || (snooze[p.id] && snooze[p.id] > todayStr)) return;
+    const perWeek = h.n / Math.max(1, daysFrom(h.first, h.last) / 7);
+    const since = daysFrom(h.last, todayStr);
+    if (perWeek >= 0.6 && since >= CALLBACK_DAYS && since <= 90) out.push({ p, since, perWeek });
+  });
+  return out.sort((a, b) => b.since - a.since || byName(a.p, b.p));
+}
+function renderCallback(sel) {
+  const box = $("callback");
+  const items = sel ? [] : callbackList();
+  box.hidden = !items.length;
+  if (!items.length) { box.replaceChildren(); return; }
+  const key = "callback";
+  box.classList.toggle("collapsed", !isOpen(key, true));
+  const head = el("div", "level-review-head col-head");
+  head.append(chevBtn(box, key, true, "Apri/chiudi Da richiamare"), icon("phone_callback"), el("span", "", `Da richiamare (${items.length})`));
+  head.title = "Giocano di solito quasi ogni settimana ma non giocano da almeno 2 settimane e non sono in partita questa settimana";
+  head.addEventListener("click", () => toggleOpen(box, key, true));
+  const body = el("div", "col-body");
+  items.forEach(({ p, since, perWeek }) => {
+    const row = el("div", `lv-row sex-${p.sesso}`);
+    const main = el("div", "lv-main");
+    const nm = el("button", "lv-name", `${p.cognome} ${p.nome}`);
+    nm.type = "button";
+    nm.title = "Apri il profilo";
+    nm.addEventListener("click", () => openPlayerDialog(p.id));
+    main.append(nm, el("span", "chip-level", fmtLevel(p.livello)));
+    const acts = el("div", "lv-acts");
+    if (waNumber(p.telefono)) acts.append(waButton(p, null));
+    acts.append(iconBtn("close", "Non ora (torna tra 2 settimane)", () => snoozeCallback(p), "sm"));
+    const freq = perWeek >= 1.5 ? `di solito ${Math.round(perWeek)} a settimana` : "di solito 1 a settimana";
+    row.append(main, acts, el("div", "lv-why", `Ultima partita ${daysAgo(since)} · ${freq}`));
+    body.append(row);
+  });
+  box.replaceChildren(head, body);
+}
+async function snoozeCallback(p) {
+  const until = fmt(addDays(new Date(), CALLBACK_DAYS));
+  if (await run(() => setDoc(historyRef, { snooze: { [p.id]: until } }, { merge: true }))) {
+    toast(`${fullName(p)} tornerà in Da richiamare tra 2 settimane, se non gioca prima`);
+  }
+}
 async function applyLevelSuggestion(p, sg) {
   if (!(await run(() => updateDoc(doc(db, "players", p.id), { livello: sg.to })))) return;
   undoToast(`Livello di ${fullName(p)}: ${fmtLevel(sg.to)}`, async () => {
@@ -2035,8 +2226,8 @@ function waButton(p, sel) {
   return a;
 }
 
-function playerCard(p, sel, nMatches, aff = 0) {
-  const c = el("div", `pcard sex-${p.sesso}`);
+function playerCard(p, sel, nMatches, aff = 0, rec = null) {
+  const c = el("div", `pcard sex-${p.sesso}` + (rec ? " rec" : ""));
   c.draggable = true;
   const top = el("div", "pcard-top");
   top.append(el("span", "pcard-name", `${p.cognome} ${p.nome}`));
@@ -2059,6 +2250,7 @@ function playerCard(p, sel, nMatches, aff = 0) {
   }
   if (nMatches) meta.append(Object.assign(el("span", "", `${nMatches} partit${nMatches === 1 ? "a" : "e"}`), { title: "Partite in questa settimana" }));
   c.append(top, meta);
+  if (rec) { const r = el("div", "pcard-rec"); r.append(icon("star"), document.createTextNode(rec.length ? capFirst(rec.join(" · ")) : "Adatto a questa partita")); c.append(r); }
   if (p.note) c.append(el("div", "pcard-note", p.note));
   c.addEventListener("click", () => openPlayerDialog(p.id));
   c.addEventListener("dragstart", (e) => startDrag(e, c, p.id, { kind: "panel" }));
@@ -2097,7 +2289,86 @@ function openPlayerDialog(pid = null) {
   syncAdatta();
   renderAvailRows(p);
   renderCompagni();
+  renderStats();
   $("player-dialog").showModal();
+}
+
+// Partite per ora di inizio (dalle 8 alle 23): barre, con la fascia più giocata evidenziata
+function hourChart(byHour, pk) {
+  const from = Math.min(8, ...byHour.map((v, i) => (v ? i : 99))), to = Math.max(23, ...byHour.map((v, i) => (v ? i : -1)));
+  const max = Math.max(...byHour);
+  const wrap = el("div", "hour-chart");
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label", "Partite per ora di inizio: " +
+    byHour.map((v, i) => (v ? `${i}: ${v}` : "")).filter(Boolean).join(", "));
+  const bars = el("div", "hc-bars");
+  const labels = el("div", "hc-labels");
+  for (let i = from; i <= to; i++) {
+    const b = el("div", "hc-bar" + (i >= pk.from && i < pk.to ? " peak" : ""));
+    const v = byHour[i];
+    b.style.setProperty("--h", v ? `${Math.max(8, (100 * v) / max)}%` : "0");
+    b.title = `${i}:00–${i}:59 · ${v} partit${v === 1 ? "a" : "e"}`;
+    if (v) b.append(el("span", "hc-n", String(v)));
+    bars.append(b);
+    labels.append(el("span", "", i % 2 === 0 ? String(i) : ""));
+  }
+  bars.style.gridTemplateColumns = labels.style.gridTemplateColumns = `repeat(${to - from + 1}, 1fr)`;
+  wrap.append(bars, labels);
+  return wrap;
+}
+
+// Sezione "Statistiche" del profilo: quanto gioca, tipo, giorni e orari, coppie, preferiti
+function daysAgo(days) {
+  if (days <= 0) return "oggi";
+  if (days === 1) return "ieri";
+  if (days < 14) return `${days} giorni fa`;
+  if (days < 60) return `${Math.round(days / 7)} settimane fa`;
+  return `${Math.round(days / 30)} mesi fa`;
+}
+function renderStats() {
+  const box = $("pstats");
+  const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
+  const h = p ? playerHistory(p.id) : null;
+  if (!h || !h.n) {
+    box.replaceChildren(el("p", "hint", p ? "Nessuna partita completa giocata finora: le statistiche compariranno dopo le prime partite."
+      : "Le statistiche compariranno dopo le prime partite."));
+    return;
+  }
+  const since28 = fmt(addDays(new Date(), -28));
+  const recent = state.past.filter((m) => m.date >= since28 && m.players.length === 4 && m.players.includes(p.id)).length;
+  const line = (ic, label, text, title = "") => {
+    const r = el("div", "stat-row");
+    r.append(icon(ic), el("span", "stat-label", label), el("span", "stat-val", text));
+    if (title) r.title = title;
+    return r;
+  };
+  const rows = [];
+  rows.push(line("sports_tennis", "Partite", `${h.n} in totale · ${recent} nelle ultime 4 settimane · ultima ${daysAgo(daysFrom(h.last, todayStr))}`));
+  rows.push(line("groups", "Tipo", topOf(h.t).map(([k, v]) => `${capFirst(TYPE_NAMES[k] || k)} ${pct(v, h.n)}%`).join(" · ")));
+  // quando gioca più spesso: giorno + orario preciso
+  const combos = topOf(h.dt, 3).filter(([, v]) => v >= 1);
+  if (combos.length) {
+    rows.push(line("event_repeat", "Più spesso", combos.map(([k, v]) => {
+      const [d, t] = k.split("|");
+      return `${capFirst(WEEKDAYS[d] || "")} ${t.replace(":", ".")} (${v})`;
+    }).join(" · "), "Giorno e orario di inizio più frequenti, con il numero di partite"));
+  }
+  rows.push(line("calendar_month", "Giorni", topOf(h.d).map(([k, v]) => `${capFirst(WEEKDAYS[k] || "")} ${v}`).join(" · ")));
+  const pk = peakWindow(h);
+  if (pk) {
+    rows.push(line("schedule", "Orari", `di solito tra le ${pk.from} e le ${pk.to} (${pct(pk.n, h.n)}% delle partite)`));
+    rows.push(hourChart(pk.byHour, pk));
+  } else {
+    rows.push(line("schedule", "Orari", topOf(h.s, 4).map(([k, v]) => `${SLOT_NAMES[k]} ${pct(v, h.n)}%`).join(" · ")));
+  }
+  const res = (h.w || 0) + (h.l || 0);
+  if (res) rows.push(line("emoji_events", "In coppia", `${res} partit${res === 1 ? "a" : "e"} con risultato, ${h.w} vint${h.w === 1 ? "a" : "e"} (${pct(h.w, res)}%)`));
+  const mates = topOf(h.mates, 3).filter(([id]) => state.players.has(id));
+  if (mates.length) rows.push(line("handshake", "Compagni più frequenti", mates.map(([id, v]) => { const o = state.players.get(id); return `${o.cognome} ${o.nome} (${v})`; }).join(" · ")));
+  const favs = favOf(p).concat([...state.players.values()].filter((o) => favOf(o).includes(p.id)).map((o) => o.id));
+  const withFav = [...new Set(favs)].reduce((t, id) => t + ((h.mates || {})[id] || 0), 0);
+  if (favs.length) rows.push(line("favorite", "Con i preferiti", `${withFav} partit${withFav === 1 ? "a" : "e"} in coppia su ${Object.values(h.mates || {}).reduce((a, b) => a + b, 0)}`));
+  box.replaceChildren(...rows);
 }
 
 // Sezione "Compagni" del profilo: preferiti (si cambiano subito, per tutti e due) e quelli ricavati dalle partite
@@ -2440,7 +2711,8 @@ $("cleanup").addEventListener("click", async () => {
     const sure = await confirmDialog({
       title: "Pulizia dei dati vecchi",
       text: `Verranno eliminate ${m.size} partit${m.size === 1 ? "a" : "e"} e ${a.size} disponibilità precedenti al ${cutoffTxt}.\n\n` +
-        "Prima viene scaricato un file di backup. Giocatori, note e cose da fare non vengono toccati.",
+        "Prima viene scaricato un file di backup. Le statistiche dei giocatori restano: le partite vengono riassunte prima di eliminarle. " +
+        "Giocatori, note e cose da fare non vengono toccati.",
       okLabel: "Scarica backup ed elimina", icon: "cleaning_services", danger: true,
     });
     if (!sure) return;
@@ -2461,8 +2733,23 @@ $("cleanup").addEventListener("click", async () => {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
 
-    // 2) cancellazione a blocchi (limite Firestore: 500 operazioni per batch)
-    const refs = [...m.docs, ...a.docs].map((d) => d.ref);
+    // 2) le partite si riassumono nello storico dei giocatori e si cancellano insieme (a blocchi,
+    //    nella stessa transazione: o tutte e due le cose o nessuna, così niente si conta due volte)
+    for (let i = 0; i < m.docs.length; i += 300) {
+      const chunk = m.docs.slice(i, i + 300);
+      await runTransaction(db, async (tx) => {
+        const hs = await tx.get(historyRef);
+        const x = hs.exists() ? hs.data() : {};
+        const players = x.players || {};
+        const add = {};
+        chunk.forEach((d) => { const dd = d.data(); addToHistory(add, { ...dd, players: dd.players || [] }); });
+        Object.entries(add).forEach(([pid, v]) => { players[pid] = mergeHist(players[pid], v); });
+        tx.set(historyRef, { ...x, players, updatedAt: serverTimestamp() });
+        chunk.forEach((d) => tx.delete(d.ref));
+      });
+    }
+    // 3) disponibilità vecchie (limite Firestore: 500 operazioni per batch)
+    const refs = a.docs.map((d) => d.ref);
     for (let i = 0; i < refs.length; i += 400) {
       const b = writeBatch(db);
       refs.slice(i, i + 400).forEach((r) => b.delete(r));
@@ -3341,8 +3628,13 @@ function renderPicker() {
     $("picker-title").textContent = c.status === "available" ? "Aggiungi ai disponibili" : "Aggiungi agli indisponibili";
     $("picker-sub").textContent = dayTxt;
   }
+  const recs = c.kind === "match" ? topRecs(m, arr) : new Map();
+  if (recs.size) {
+    const ids = [...recs.keys()];
+    arr.sort((a, b) => (recs.has(b.id) - recs.has(a.id)) || (recs.has(a.id) ? ids.indexOf(a.id) - ids.indexOf(b.id) : 0));
+  }
   const rows = arr.map((p) => {
-    const b = el("button", `pick-row sex-${p.sesso}`);
+    const b = el("button", `pick-row sex-${p.sesso}` + (recs.has(p.id) ? " rec" : ""));
     b.type = "button";
     const a = getAvail(date, p.id);
     const top = el("span", "pick-top");
@@ -3362,6 +3654,7 @@ function renderPicker() {
       el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, date)));
     if (m && m.contacted.includes(p.id) && c.kind === "match") meta.append(el("span", "st-contacted", "contattato"));
     b.append(top, meta);
+    if (recs.has(p.id)) { const r = el("span", "pick-rec"); r.append(icon("star"), document.createTextNode(capFirst(recs.get(p.id).join(" · ") || "adatto a questa partita"))); b.append(r); }
     b.addEventListener("click", () => pickPlayer(p));
     if (!waNumber(p.telefono)) return b;
     // il link WhatsApp sta accanto al pulsante (un link dentro un <button> non è valido)

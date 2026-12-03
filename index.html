@@ -81,6 +81,7 @@
           <button id="filter-reset" class="icon-btn sm" title="Togli i filtri" aria-label="Togli i filtri" hidden><span class="material-symbols-outlined">filter_alt_off</span></button>
         </div>
         <section id="level-review" class="level-review" hidden aria-label="Livelli da rivedere"></section>
+        <section id="callback" class="level-review callback" hidden aria-label="Da richiamare"></section>
         <div id="players-list"></div>
         <p class="hint">Trascina un giocatore su un giorno o su una partita. Trascinalo qui per toglierlo. Clicca il nome di un giorno per la vista espansa.</p>
       </aside>
@@ -192,6 +193,10 @@
       <fieldset class="avail-pick compagni-pick">
         <legend>Compagni</legend>
         <div id="compagni"></div>
+      </fieldset>
+      <fieldset class="avail-pick stats-pick">
+        <legend>Statistiche</legend>
+        <div id="pstats"></div>
       </fieldset>
       <label>Note <textarea name="note" rows="3" maxlength="500"></textarea></label>
       <div class="actions">
