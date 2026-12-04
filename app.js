@@ -2116,7 +2116,11 @@ function tlCard(m) {
   c.setAttribute("aria-label", `${m.time}, partita ${t.adj}, ${full ? "completa" : `mancano ${4 - m.players.length}`}` +
     (m.contacted.length ? `, ${m.contacted.length} contattati in attesa` : ""));
   const head = el("div", "tl-mh");
-  head.append(el("span", "tl-time", m.time), el("span", "tl-type", t.short));
+  // nelle colonne strette il tipo diventa una sigla (M, F, Mx): il nome intero resta nel suggerimento
+  const ty = el("span", "tl-type");
+  ty.title = t.label;
+  ty.append(el("span", "tl-type-l", t.short), el("span", "tl-type-s", m.type === "X" ? "Mx" : m.type === "F" ? "F" : "M"));
+  head.append(el("span", "tl-time", m.time), ty);
   const flags = el("span", "tl-flags");
   if (m.nota) {
     const n = icon("sticky_note_2", noteUnread(m) ? "new" : "");
@@ -2180,7 +2184,7 @@ function tlCard(m) {
     tg.type = "button";
     tg.setAttribute("aria-expanded", String(open));
     tg.title = open ? "Nascondi i contattati" : "Mostra i contattati";
-    tg.append(icon("chevron_right", "tl-ct-chev"), icon("call", "tl-pend"), el("span", "", `${n} contattat${n === 1 ? "o" : "i"}`));
+    tg.append(icon("chevron_right", "tl-ct-chev"), icon("call", "tl-pend"), el("span", "tl-ct-txt", `${n} contattat${n === 1 ? "o" : "i"}`));
     tg.addEventListener("click", (e) => {
       e.stopPropagation();
       state.contactedOpen.set(m.id, !open);

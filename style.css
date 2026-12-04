@@ -996,6 +996,7 @@ select.fav-add { margin: 0; }
   .tl-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .tl-status { margin-top: 4px; font-size: .75rem; color: var(--on-surface-var); }
   .tl-status .match-status-line { padding: 0; font-size: .75rem; white-space: normal; }
+  .tl-status .st-todo, .tl-status .st-done { white-space: nowrap; } /* "3 da completare" va a capo tutto insieme */
   button.tl-free { height: 24px; padding: 0 8px 0 6px; gap: 3px; border-radius: 12px; font-size: .75rem; font-weight: 600; letter-spacing: 0;
     background: var(--ok-container); color: var(--on-ok-container); }
   button.tl-free.unavailable { background: var(--error-container); color: var(--on-error-container); }
@@ -1042,6 +1043,24 @@ select.fav-add { margin: 0; }
   .tl-mh { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .tl-time { font-weight: 700; font-size: .875rem; font-variant-numeric: tabular-nums; }
   .tl-type { font-size: .75rem; color: var(--on-surface-var); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-type-s { display: none; }
+  /* scheda stretta (colonne del tabellone su schermi piccoli): sigla del tipo, testo e spazi un po' più piccoli,
+     così i cognomi non vengono tagliati */
+  .tl-col { container-type: inline-size; }
+  @container (max-width: 145px) {
+    .tl-col .tl-match { padding: 5px 5px 6px; }
+    .tl-col .tl-type-l { display: none; }
+    .tl-col .tl-type-s { display: inline; font-weight: 600; }
+    .tl-col .tl-slot { gap: 3px; font-size: .75rem; }
+    .tl-col .tl-lv { font-size: .6875rem; }
+    .tl-col .tl-slots:has(.tl-pair.won) .tl-pair { padding-left: 9px; }
+    .tl-col .tl-slot.pending { padding: 0 3px 0 5px; }
+    .tl-col .tl-slot.pending .tl-pend { display: none; } /* basta lo sfondo azzurro in corsivo: il posto per il cognome è poco */
+    .tl-col .tl-win { font-size: 11px; left: -3px; }
+    .tl-col .tl-ct-list { padding-left: 0; }
+    .tl-col button.tl-ct-toggle { gap: 3px; padding-right: 4px; }
+    .tl-col button.tl-ct-toggle .tl-pend { display: none; } /* il telefono resta sui nomi qui sotto */
+  }
   .tl-flags { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--on-surface-var); flex: none; }
   .tl-flags .material-symbols-outlined { font-size: 15px; }
   .tl-flags .new { color: var(--star); font-variation-settings: "FILL" 1; }
@@ -1072,8 +1091,9 @@ select.fav-add { margin: 0; }
   /* contattati sotto i posti: riga con freccia che apre l'elenco */
   button.tl-ct-toggle { width: 100%; height: 22px; margin-top: 6px; padding: 0 6px 0 2px; gap: 5px; justify-content: flex-start; border-radius: 4px;
     background: color-mix(in srgb, var(--info-container) 55%, transparent); color: var(--on-info-container); font-size: .75rem; font-weight: 600; letter-spacing: 0; }
-  button.tl-ct-toggle .material-symbols-outlined { margin: 0; }
-  .tl-ct-chev { font-size: 16px; transition: transform .15s; }
+  button.tl-ct-toggle .material-symbols-outlined { margin: 0; font-size: 13px; width: 13px; flex: none; }
+  button.tl-ct-toggle .tl-ct-chev { font-size: 15px; width: 15px; transition: transform .15s; }
+  .tl-ct-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tl-ct-toggle.open .tl-ct-chev { transform: rotate(90deg); }
   .tl-ct-list { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; padding-left: 8px; }
   button.tl-slot.empty { height: 20px; padding: 0; background: transparent; color: var(--on-surface-var); font-weight: 400; font-style: italic;
