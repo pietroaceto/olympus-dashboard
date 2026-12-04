@@ -205,15 +205,95 @@ const state = {
   notesText: "",               // testo delle note come salvato (anche mentre qualcuno sta scrivendo)
   loaded: {},                  // {notes, todos, collab, notifs}: dati già arrivati da Firestore
   dragging: null,              // {pid, from:{kind:'panel'|'avail'|'match'|'contacted', ...}}
+  squads: {},                  // notes/teams: id -> {name, color, members:[ids]} (squadre degli allenamenti)
+  filterSquad: "",             // elenco giocatori: solo i componenti di questa squadra
+  weekTr: [],                  // allenamenti della settimana mostrata (documenti "matches" con kind: "training")
+  upTr: [],                    // allenamenti da oggi in poi
+  pastTr: [],                  // allenamenti passati ancora nel database
+  trainLive: {},               // conteggio allenamenti per giocatore da state.pastTr
 };
 let pendingRender = false;
 const todayStr = fmt(new Date());
 const weekDates = () => Array.from({ length: WEEK_DAYS }, (_, i) => fmt(addDays(state.weekStart, i)));
-const getAvail = (date, pid) => state.avail.get(`${date}_${pid}`) || state.upcomingAvail.get(`${date}_${pid}`);
+const rawAvail = (date, pid) => state.avail.get(`${date}_${pid}`) || state.upcomingAvail.get(`${date}_${pid}`);
+// chi si allena quel giorno è indisponibile per le partite (vale più di una disponibilità scritta)
+const getAvail = (date, pid) => {
+  const t = trainingOf(date, pid);
+  return t ? { date, playerId: pid, status: "unavailable", training: t } : rawAvail(date, pid);
+};
 // cerca prima nella settimana mostrata, poi tra le partite da oggi in poi (scheda "Aperte" al telefono)
 const matchById = (id) => state.matches.find((m) => m.id === id) || state.upcoming.find((m) => m.id === id);
 // tutte le partite caricate (settimana mostrata + da oggi in poi), senza doppioni
 const allMatches = () => [...state.matches, ...state.upcoming.filter((u) => !state.matches.some((m) => m.id === u.id))];
+
+/* ------------------------------------------------------------------ *
+ *  Allenamenti e squadre: dati
+ *  Gli allenamenti sono documenti della raccolta "matches" con kind: "training"
+ *  ({date, time, end, squadId, place, players}); arrivano con le partite e si
+ *  tengono a parte, così non entrano mai nei conti delle partite.
+ *  Le squadre stanno in notes/teams: {teams: {id: {name, color, members}}}.
+ * ------------------------------------------------------------------ */
+const isTraining = (m) => !!m && m.kind === "training";
+function splitTrainings(list) {
+  const games = [], tr = [];
+  list.forEach((x) => (isTraining(x) ? tr : games).push(x));
+  return [games, tr];
+}
+function allTrainings() {
+  const seen = new Set(), out = [];
+  [...state.weekTr, ...state.upTr, ...state.pastTr].forEach((t) => { if (!seen.has(t.id)) { seen.add(t.id); out.push(t); } });
+  return out;
+}
+let trainIndex = new Map(); // "data_idGiocatore" -> primo allenamento di quel giorno
+function rebuildTrainIndex() {
+  trainIndex = new Map();
+  allTrainings().sort((a, b) => a.time.localeCompare(b.time)).forEach((t) => t.players.forEach((pid) => {
+    const k = `${t.date}_${pid}`;
+    if (!trainIndex.has(k)) trainIndex.set(k, t);
+  }));
+}
+function trainingOf(date, pid) { return trainIndex.get(`${date}_${pid}`) || null; }
+function trainingsOn(date) { return allTrainings().filter((t) => t.date === date).sort((a, b) => a.time.localeCompare(b.time)); }
+
+// Squadre (degli allenamenti: da non confondere con le coppie A/B dentro una partita)
+const SQUAD_COLORS = ["#0090ff", "#8e4ec6", "#12a594", "#f76b15", "#d6409f", "#46a758", "#e2a336", "#e5484d"];
+function squadById(id) {
+  const s = id && state.squads[id];
+  return s ? { id, name: s.name || "Squadra", color: s.color || SQUAD_COLORS[0], members: s.members || [] } : null;
+}
+const squadList = () => Object.keys(state.squads).map(squadById).sort((a, b) => a.name.localeCompare(b.name, "it"));
+function squadDot(id, cls = "") {
+  const d = el("span", `squad-dot ${cls}`);
+  const sq = squadById(id);
+  if (sq) { d.style.setProperty("--squad", sq.color); d.title = sq.name; } else d.classList.add("none");
+  return d;
+}
+async function editSquads(fn) {
+  return run(() => runTransaction(db, async (tx) => {
+    const s = await tx.get(squadsRef);
+    const teams = s.exists() ? (s.data().teams || {}) : {};
+    tx.set(squadsRef, { teams: fn(teams), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.email });
+  }));
+}
+
+// Statistiche degli allenamenti, a parte da quelle delle partite: {n, first, last, teams: {idSquadra: n}}
+function addTrainHist(h, t) {
+  (t.players || []).forEach((pid) => {
+    const x = h[pid] || (h[pid] = { n: 0, first: t.date, last: t.date, teams: {} });
+    x.n++;
+    if (t.date > x.last) x.last = t.date;
+    if (t.date < x.first) x.first = t.date;
+    if (t.squadId) x.teams[t.squadId] = (x.teams[t.squadId] || 0) + 1;
+  });
+}
+function mergeTrain(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  const out = { n: a.n + b.n, first: a.first < b.first ? a.first : b.first, last: a.last > b.last ? a.last : b.last, teams: { ...(a.teams || {}) } };
+  Object.entries(b.teams || {}).forEach(([k, v]) => { out.teams[k] = (out.teams[k] || 0) + v; });
+  return out;
+}
+const trainHistory = (pid) => mergeTrain(((state.history || {}).training || {})[pid], state.trainLive[pid]);
 
 /* ------------------------------------------------------------------ *
  *  Aperto/chiuso (collassabili) — ricordato nel browser
@@ -358,10 +438,13 @@ function subscribeWeek() {
   const qM = query(collection(db, "matches"), where("date", ">=", start), where("date", "<=", end));
   const qA = query(collection(db, "availability"), where("date", ">=", start), where("date", "<=", end));
   unsubWeek.push(onSnapshot(qM, (snap) => {
-    state.matches = snap.docs.map((d) => {
+    const [games, tr] = splitTrainings(snap.docs.map((d) => {
       const x = d.data();
       return { id: d.id, ...x, players: x.players || [], contacted: x.contacted || [] };
-    });
+    }));
+    state.matches = games;
+    state.weekTr = tr;
+    rebuildTrainIndex();
     state.loaded.week = true;
     renderBell();
     if (state.pendingSelectId && matchById(state.pendingSelectId)) { selectNewMatch(state.pendingSelectId); return; }
@@ -380,6 +463,7 @@ const historyRef = doc(db, "notes", "history");
 const todoRef = doc(db, "notes", "todo");
 const collabRef = doc(db, "notes", "collaborators");
 const notifRef = doc(db, "notes", "notifications");
+const squadsRef = doc(db, "notes", "teams"); // squadre degli allenamenti (non le coppie A/B delle partite)
 let notifFirstLoad = true;
 
 function subscribeMisc() {
@@ -406,16 +490,21 @@ function subscribeMisc() {
     }, onErr),
     // partite già giocate ancora nel database (la Pulizia tiene gli ultimi 30 giorni)
     onSnapshot(query(collection(db, "matches"), where("date", "<", todayStr)), (snap) => {
-      state.past = snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, players: x.players || [] }; });
+      [state.past, state.pastTr] = splitTrainings(snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, players: x.players || [] }; }));
       const h = {};
       state.past.forEach((m) => addToHistory(h, m));
       state.liveHist = h;
+      const th = {};
+      state.pastTr.forEach((t) => addTrainHist(th, t));
+      state.trainLive = th;
+      rebuildTrainIndex();
       render();
       if ($("player-dialog").open) renderStats();
     }, onErr),
     // partite da oggi in poi (qualsiasi settimana): la barra di destra mostra quelle ancora da completare
     onSnapshot(query(collection(db, "matches"), where("date", ">=", todayStr)), (snap) => {
-      state.upcoming = snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, players: x.players || [], contacted: x.contacted || [] }; });
+      [state.upcoming, state.upTr] = splitTrainings(snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, players: x.players || [], contacted: x.contacted || [] }; }));
+      rebuildTrainIndex();
       render();
     }, onErr),
     onSnapshot(query(collection(db, "availability"), where("date", ">=", todayStr)), (snap) => {
@@ -429,6 +518,13 @@ function subscribeMisc() {
       state.matchups = x.matchups || {};
       state.levels = x.levels || {};
       render();
+    }, onErr),
+    onSnapshot(squadsRef, (snap) => {
+      state.squads = snap.exists() ? (snap.data().teams || {}) : {};
+      render();
+      if ($("squad-dialog").open) renderSquadMembers();
+      if ($("training-dialog").open) { fillSquadSelect(); renderTrainingList(); }
+      if ($("player-dialog").open) renderPlayerSquads();
     }, onErr),
     onSnapshot(todoRef, (snap) => {
       state.todos = snap.exists() ? (snap.data().items || []) : [];
@@ -601,6 +697,7 @@ function availLabel(a, p = null, date = null) {
     if (!h) return "Di solito non disponibile";
     return h.from || h.to ? `Di solito ${h.from || "…"}–${h.to || "…"}` : "Di solito disponibile";
   }
+  if (a.training) return `In allenamento alle ${a.training.time}`;
   if (a.status === "unavailable") return "Indisponibile";
   return a.from || a.to ? `Disponibile ${a.from || "…"}–${a.to || "…"}` : "Disponibile";
 }
@@ -1414,7 +1511,7 @@ function bRemoveFromMatchesOnDate(b, date, pid) {
 }
 // win: "keep" (mantiene la fascia attuale) oppure {from,to}
 function bSetAvail(b, date, pid, status, win = "keep") {
-  const cur = getAvail(date, pid);
+  const cur = rawAvail(date, pid);
   let from = "", to = "";
   if (status === "available") {
     if (win === "keep") { if (cur && cur.status === "available") { from = cur.from || ""; to = cur.to || ""; } }
@@ -1489,12 +1586,16 @@ async function dropOnMatch(d, m, team = null) {
   } else if (from.kind === "contacted" && from.matchId !== m.id) {
     b.update(matchRef(from.matchId), { contacted: arrayRemove(pid) });
   }
-  const cur = getAvail(m.date, pid);
+  const cur = rawAvail(m.date, pid);
   if (!cur || cur.status !== "available") bSetAvail(b, m.date, pid, "available", "keep");
   // se era tra i contattati di questa partita, ora è un giocatore confermato
   b.update(matchRef(m.id), { players: arrayUnion(pid), contacted: arrayRemove(pid), [`teams.${pid}`]: t || deleteField() });
   const ok = await run(() => b.commit());
-  if (cur && cur.status === "available") {
+  const tr = trainingOf(m.date, pid);
+  if (ok && tr) {
+    const p = state.players.get(pid);
+    toast(`Attenzione: ${p ? p.nome : "il giocatore"} si allena quel giorno alle ${tr.time}${squadById(tr.squadId) ? ` (${squadById(tr.squadId).name})` : ""}`, 5000);
+  } else if (cur && cur.status === "available") {
     const s = toMin(m.time);
     if ((cur.from && s < toMin(cur.from)) || (cur.to && s + MATCH_MIN > toMin(cur.to))) {
       toast("Attenzione: la partita è fuori dalla fascia oraria indicata dal giocatore");
@@ -1599,7 +1700,7 @@ async function removeFromContacted(m, pid) {
 // Togliere dal giorno cancella la disponibilità e toglie il giocatore dalle partite di quel giorno
 async function clearFromDay(date, pid) {
   const p = state.players.get(pid);
-  const prevAvail = getAvail(date, pid) ? { ...getAvail(date, pid) } : null;
+  const prevAvail = rawAvail(date, pid) ? { ...rawAvail(date, pid) } : null;
   const inMatches = state.matches.filter((m) => m.date === date && m.players.includes(pid)).map((m) => m.id);
   const ok = await run(async () => { const b = writeBatch(db); bClearAvail(b, date, pid); await b.commit(); });
   if (!ok) return;
@@ -1738,10 +1839,12 @@ function playerChip(p, from, opts = {}) {
 function dayPlayersByStatus(date, status) {
   const inMatch = new Set(allMatches().filter((m) => m.date === date).flatMap((m) => m.players));
   const out = [];
+  // chi si allena quel giorno sta già nella scheda dell'allenamento (come chi è in partita): non va negli elenchi
+  const trainees = new Set(trainingsOn(date).flatMap((t) => t.players));
   // la settimana mostrata, più i giorni da oggi in poi delle altre settimane (per la scheda Aperte)
   const all = new Map([...state.upcomingAvail, ...state.avail]);
   for (const a of all.values()) {
-    if (a.date !== date || a.status !== status) continue;
+    if (a.date !== date || a.status !== status || trainees.has(a.playerId)) continue;
     const p = state.players.get(a.playerId);
     if (!p) continue;
     if (status === "available" && inMatch.has(p.id)) continue; // già in una partita
@@ -1796,7 +1899,11 @@ function dayColumn(date, ex = false) {
     add.type = "button";
     add.append(icon("add"), el("span", "", "Partita"));
     add.addEventListener("click", (e) => { e.stopPropagation(); openMatchDialog(date); });
-    btns.append(add, iconBtn("close", "Chiudi (Esc)", () => dayDialog.close()));
+    const addTr = el("button", "tonal");
+    addTr.type = "button";
+    addTr.append(icon("sports"), el("span", "", "Allenamento"));
+    addTr.addEventListener("click", (e) => { e.stopPropagation(); openTrainingDialog(date); });
+    btns.append(addTr, add, iconBtn("close", "Chiudi (Esc)", () => dayDialog.close()));
   } else {
     // nella colonna stretta: azioni secondarie nel menu ⋮, "nuova partita" come icona
     const menuItems = [{ icon: "open_in_full", label: "Apri la vista del giorno", onClick: () => openDay(date) }];
@@ -1809,16 +1916,20 @@ function dayColumn(date, ex = false) {
         render();
       } });
     }
+    menuItems.push({ icon: "sports", label: "Nuovo allenamento", onClick: () => openTrainingDialog(date) });
     const more = iconBtn("more_vert", "Altre azioni del giorno", () => openMenu(more, menuItems));
-    btns.append(more, iconBtn("add", "Nuova partita", () => openMatchDialog(date), "add-match"));
+    btns.append(more, iconBtn("sports", "Nuovo allenamento", () => openTrainingDialog(date), "add-match add-tr"),
+      iconBtn("add", "Nuova partita", () => openMatchDialog(date), "add-match"));
   }
   head.append(title, btns);
   if (!ex) head.addEventListener("click", () => toggleOpen(col, key, true));
 
   const body = el("div", "day-body" + (ex ? "" : " col-body"));
   const box = el("div", "matches");
-  if (!matches.length) box.append(el("div", "empty", "Nessuna partita"));
-  matches.forEach((m) => box.append(matchCard(m, ex)));
+  // partite e allenamenti insieme, in ordine di orario
+  const items = [...matches, ...trainingsOn(date)].sort((a, b) => a.time.localeCompare(b.time));
+  if (!items.length) box.append(el("div", "empty", "Nessuna partita"));
+  items.forEach((m) => box.append(isTraining(m) ? trainingCard(m) : matchCard(m, ex)));
   // nella vista espansa al PC disponibili e indisponibili stanno nel pannello a destra;
   // al telefono stanno in alto, prima delle partite
   if (!(ex && !isMobile())) {
@@ -1844,7 +1955,7 @@ function dayColumn(date, ex = false) {
 function renderTimeline(dates) {
   const g = el("div", "tl-grid");
   dates.forEach((date) => g.append(tlDayHead(date, state.matches.filter((m) => m.date === date))));
-  if (!state.matches.length) {
+  if (!state.matches.length && !state.weekTr.length) {
     g.append(el("div", "tl-empty", "Nessuna partita in questa settimana: crea la prima con + sul giorno."));
     $("days").replaceChildren(g);
     return;
@@ -1853,7 +1964,9 @@ function renderTimeline(dates) {
   const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   dates.forEach((date) => {
     const col = el("div", "tl-col" + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : ""));
-    const list = state.matches.filter((m) => m.date === date).sort((a, b) => a.time.localeCompare(b.time));
+    // partite e allenamenti insieme, in ordine di orario
+    const list = [...state.matches.filter((m) => m.date === date), ...state.weekTr.filter((t) => t.date === date)]
+      .sort((a, b) => a.time.localeCompare(b.time));
     // oggi: una linea "adesso" tra le partite già iniziate e le prossime
     const nowAt = date === todayStr ? list.findIndex((m) => m.time > nowHM) : -1;
     ["available", "unavailable"].forEach((st) => { if (isAvailOpen(date, st)) col.append(tlAvailList(date, st)); });
@@ -1863,7 +1976,7 @@ function renderTimeline(dates) {
         n.title = `Adesso, ${nowHM}`;
         col.append(n);
       }
-      col.append(tlCard(m));
+      col.append(isTraining(m) ? tlTrainingCard(m) : tlCard(m));
     });
     if (!list.length) col.append(el("div", "tl-none", "Nessuna partita"));
     g.append(col);
@@ -1923,7 +2036,8 @@ function tlDayHead(date, list) {
   name.title = "Apri la vista del giorno";
   name.append(el("span", "wd", fmtWeekday.format(d)), el("span", "dd", String(d.getDate())));
   name.addEventListener("click", () => openDay(date));
-  top.append(name, iconBtn("add", "Nuova partita", () => openMatchDialog(date), "sm tl-add"));
+  top.append(name, iconBtn("sports", "Nuovo allenamento", () => openTrainingDialog(date), "sm tl-add tl-add-tr"),
+    iconBtn("add", "Nuova partita", () => openMatchDialog(date), "sm tl-add"));
   const meta = el("div", "tl-meta");
   // "N liberi" / "N indisp.": la freccia apre l'elenco in cima alla colonna del giorno; ci si trascina sopra un giocatore
   const chip = (status, ic, text, title) => {
@@ -2679,6 +2793,10 @@ function renderPlayers() {
   if (state.filterMin !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) >= Number(state.filterMin));
   if (state.filterMax !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) <= Number(state.filterMax));
   if (state.search) arr = arr.filter((p) => `${p.nome} ${p.cognome}`.toLowerCase().includes(state.search));
+  renderSquadBar();
+  const sq = squadById(state.filterSquad);
+  if (state.filterSquad && !sq) state.filterSquad = "";
+  if (sq) arr = arr.filter((p) => sq.members.includes(p.id));
   $("filter-reset").hidden = state.filterDay === "" && state.filterMin === "" && state.filterMax === "";
 
   // consigli: affinità con chi è già in partita (dai voti di equilibrio)
@@ -2946,6 +3064,8 @@ function openPlayerDialog(pid = null) {
   renderAvailRows(p);
   renderCompagni();
   renderStats();
+  $("player-squads").dataset.pid = "-"; // nuova apertura: le spunte si leggono dalle squadre
+  renderPlayerSquads();
   $("player-dialog").showModal();
 }
 
@@ -2985,8 +3105,9 @@ function renderStats() {
   const box = $("pstats");
   const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
   const h = p ? playerHistory(p.id) : null;
+  const trRow = p ? trainingStatRow(p.id) : null; // allenamenti: contati a parte dalle partite
   if (!h || !h.n) {
-    box.replaceChildren(el("p", "hint", p ? "Nessuna partita completa giocata finora: le statistiche compariranno dopo le prime partite."
+    box.replaceChildren(...(trRow ? [trRow] : []), el("p", "hint", p ? "Nessuna partita completa giocata finora: le statistiche compariranno dopo le prime partite."
       : "Le statistiche compariranno dopo le prime partite."));
     return;
   }
@@ -3000,6 +3121,7 @@ function renderStats() {
   };
   const rows = [];
   rows.push(line("sports_tennis", "Partite", `${h.n} in totale · ${recent} nelle ultime 4 settimane · ultima ${daysAgo(daysFrom(h.last, todayStr))}`));
+  if (trRow) rows.push(trRow);
   rows.push(line("groups", "Tipo", topOf(h.t).map(([k, v]) => `${capFirst(TYPE_NAMES[k] || k)} ${pct(v, h.n)}%`).join(" · ")));
   // quando gioca più spesso: giorno + orario preciso
   const combos = topOf(h.dt, 3).filter(([, v]) => v >= 1);
@@ -3112,10 +3234,16 @@ $("player-form").addEventListener("submit", async (e) => {
     toast("Per cambiare il sesso togli prima il giocatore dalle partite");
     return;
   }
-  const saved = await run(() => editingPlayerId
-    ? updateDoc(doc(db, "players", editingPlayerId), data)
-    : addDoc(collection(db, "players"), { ...data, createdAt: serverTimestamp() }));
-  if (saved) $("player-dialog").close(); // se fallisce resta aperta e mostra l'errore
+  let newRef = null;
+  const saved = await run(async () => {
+    if (editingPlayerId) await updateDoc(doc(db, "players", editingPlayerId), data);
+    else newRef = await addDoc(collection(db, "players"), { ...data, createdAt: serverTimestamp() });
+  });
+  if (!saved) return; // se fallisce resta aperta e mostra l'errore
+  // squadre spuntate nel profilo: l'elenco dei componenti sta nella squadra
+  const pid = editingPlayerId || newRef?.id;
+  if (pid && !(await syncPlayerSquads(pid, readPlayerSquads()))) return;
+  $("player-dialog").close();
 });
 
 $("player-delete").addEventListener("click", async () => {
@@ -3141,7 +3269,12 @@ $("player-delete").addEventListener("click", async () => {
     b.delete(doc(db, "players", pid));
     await b.commit();
   });
-  if (deleted) $("player-dialog").close();
+  if (!deleted) return;
+  // e dalle squadre
+  if (squadList().some((sq) => sq.members.includes(pid))) {
+    await editSquads((teams) => Object.fromEntries(Object.entries(teams).map(([id, t]) => [id, { ...t, members: (t.members || []).filter((x) => x !== pid) }])));
+  }
+  $("player-dialog").close();
 });
 
 /* ------------------------------------------------------------------ *
@@ -3334,7 +3467,7 @@ function openStatusDialog(date, pid) {
   const p = state.players.get(pid);
   if (!p) return;
   statusCtx = { date, pid };
-  const a = getAvail(date, pid);
+  const a = rawAvail(date, pid);
   const f = $("status-form");
   $("status-title").textContent = `${p.nome} ${p.cognome} · ${fmtLong.format(parse(date))}`;
   f.elements.status.value = a ? a.status : "";
@@ -3382,9 +3515,10 @@ $("cleanup").addEventListener("click", async () => {
       toast(`Niente da eliminare: non ci sono dati precedenti al ${cutoffTxt}.`);
       return;
     }
+    const nTr = m.docs.filter((d) => d.data().kind === "training").length, nGames = m.size - nTr;
     const sure = await confirmDialog({
       title: "Pulizia dei dati vecchi",
-      text: `Verranno eliminate ${m.size} partit${m.size === 1 ? "a" : "e"} e ${a.size} disponibilità precedenti al ${cutoffTxt}.\n\n` +
+      text: `Verranno eliminate ${nGames} partit${nGames === 1 ? "a" : "e"}${nTr ? `, ${nTr} allenament${nTr === 1 ? "o" : "i"}` : ""} e ${a.size} disponibilità precedenti al ${cutoffTxt}.\n\n` +
         "Prima viene scaricato un file di backup. Le statistiche dei giocatori restano: le partite vengono riassunte prima di eliminarle. " +
         "Giocatori, note e cose da fare non vengono toccati.",
       okLabel: "Scarica backup ed elimina", icon: "cleaning_services", danger: true,
@@ -3415,10 +3549,15 @@ $("cleanup").addEventListener("click", async () => {
         const hs = await tx.get(historyRef);
         const x = hs.exists() ? hs.data() : {};
         const players = x.players || {};
-        const add = {};
-        chunk.forEach((d) => { const dd = d.data(); addToHistory(add, { ...dd, players: dd.players || [] }); });
+        const training = x.training || {};
+        const add = {}, addTr = {};
+        chunk.forEach((d) => {
+          const dd = { ...d.data(), players: d.data().players || [] };
+          if (isTraining(dd)) addTrainHist(addTr, dd); else addToHistory(add, dd);
+        });
         Object.entries(add).forEach(([pid, v]) => { players[pid] = mergeHist(players[pid], v); });
-        tx.set(historyRef, { ...x, players, updatedAt: serverTimestamp() });
+        Object.entries(addTr).forEach(([pid, v]) => { training[pid] = mergeTrain(training[pid], v); });
+        tx.set(historyRef, { ...x, players, training, updatedAt: serverTimestamp() });
         chunk.forEach((d) => tx.delete(d.ref));
       });
     }
@@ -3429,7 +3568,7 @@ $("cleanup").addEventListener("click", async () => {
       refs.slice(i, i + 400).forEach((r) => b.delete(r));
       await b.commit();
     }
-    toast(`Eliminate ${m.size} partite e ${a.size} disponibilità precedenti al ${cutoffTxt}.`, 7000);
+    toast(`Eliminate ${nGames} partite${nTr ? `, ${nTr} allenamenti` : ""} e ${a.size} disponibilità precedenti al ${cutoffTxt}.`, 7000);
   });
 });
 
@@ -4160,6 +4299,7 @@ function setTab(t) {
   document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   const fab = { week: ["add", "Partita"], players: ["person_add", "Giocatore"] }[t];
   $("fab").hidden = !fab;
+  $("fab-tr").hidden = t !== "week";
   if (fab) { $("fab").querySelector(".material-symbols-outlined").textContent = fab[0]; $("fab-label").textContent = fab[1]; }
 }
 // al telefono scorre solo il contenuto (.layout), non la pagina: si torna in cima lì
@@ -4177,6 +4317,7 @@ document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.addEventLis
   setTab(b.dataset.tab);
   scrollMainTop(false);
 }));
+$("fab-tr").addEventListener("click", () => openTrainingDialog(state.mobileDay || todayStr));
 $("fab").addEventListener("click", () => {
   if (state.tab === "week") openMatchDialog(state.mobileDay || weekDates()[0]);
   else if (state.tab === "players") openPlayerDialog();
@@ -4421,4 +4562,606 @@ async function pickPlayer(p) {
     const inTeam = new Set(c.team ? [...teamIds(m, c.team), p.id] : []);
     if (new Set([...m.players, p.id]).size >= 4 || inTeam.size >= 2) picker.close();
   }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Allenamenti: schede nel planning
+ * ------------------------------------------------------------------ */
+const shortName = (p) => `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`;
+const trainingPlayers = (t) => t.players.map((id) => state.players.get(id)).filter(Boolean).sort(byName);
+const timeRange = (t) => (t.end ? `${t.time}–${t.end}` : t.time);
+
+// PC: scheda dell'allenamento nel tabellone (diversa dalle partite: niente posti, l'elenco di chi si allena)
+function tlTrainingCard(t) {
+  const sq = squadById(t.squadId);
+  const ps = trainingPlayers(t);
+  const c = el("div", "tl-match tl-train");
+  if (sq) c.style.setProperty("--squad", sq.color);
+  c.tabIndex = 0;
+  c.setAttribute("role", "button");
+  c.setAttribute("aria-label", `${timeRange(t)}, allenamento${sq ? " " + sq.name : ""}, ${ps.length} giocatori`);
+  c.title = "Clic per modificare l'allenamento (trascina qui un giocatore per aggiungerlo)";
+  const head = el("div", "tl-mh");
+  head.append(el("span", "tl-time", timeRange(t)), el("span", "tl-type tl-type-tr", "All."));
+  const flags = el("span", "tl-flags");
+  flags.append(el("span", "tl-tr-n", String(ps.length)));
+  flags.lastChild.title = `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`;
+  head.append(flags);
+  c.append(head);
+  const what = [sq ? sq.name : "", t.place || ""].filter(Boolean).join(" · ");
+  if (what) c.append(el("div", "tl-tr-sq", what));
+  const names = el("div", "tl-tr-names");
+  ps.forEach((p) => {
+    const n = el("span", `tl-tr-nm sex-${p.sesso}`, shortName(p));
+    n.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}`;
+    names.append(n);
+  });
+  if (!ps.length) names.append(el("span", "muted", "Nessuno"));
+  c.append(names);
+  const open = () => openTrainingDialog(t.date, t);
+  c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
+  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
+  trainingDropTarget(c, t);
+  return c;
+}
+
+// Telefono e vista del giorno: scheda dell'allenamento tra le partite
+function trainingCard(t) {
+  const sq = squadById(t.squadId);
+  const ps = trainingPlayers(t);
+  const c = el("div", "training-card");
+  if (sq) c.style.setProperty("--squad", sq.color);
+  c.tabIndex = 0;
+  c.setAttribute("role", "button");
+  const head = el("div", "tr-head");
+  head.append(icon("sports", "tr-ic"), el("strong", "tr-time", timeRange(t)), el("span", "tr-tag", "Allenamento"),
+    el("span", "tr-n", `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`));
+  c.append(head);
+  const what = [sq ? sq.name : "", t.place || ""].filter(Boolean).join(" · ");
+  if (what) c.append(el("div", "tr-sq", what));
+  const names = el("div", "tr-names");
+  ps.forEach((p) => {
+    const n = el("span", `tr-chip sex-${p.sesso}`);
+    n.append(el("span", "", `${p.cognome} ${p.nome}`), el("span", "tr-lv", fmtLevel(p.livello)));
+    names.append(n);
+  });
+  if (!ps.length) names.append(el("span", "muted", "Nessun giocatore"));
+  c.append(names);
+  c.addEventListener("click", (e) => { e.stopPropagation(); openTrainingDialog(t.date, t); });
+  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); openTrainingDialog(t.date, t); } });
+  trainingDropTarget(c, t);
+  return c;
+}
+
+// Trascinare un giocatore su un allenamento lo aggiunge (da partite, contattati o disponibilità resta dov'è)
+function trainingDropTarget(card, t) {
+  card.addEventListener("dragover", (e) => {
+    if (!state.dragging) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const same = t.players.includes(state.dragging.pid);
+    card.classList.toggle("drop-ok", !same);
+  });
+  card.addEventListener("dragleave", (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("drop-ok", "drop-no"); });
+  card.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const d = state.dragging;
+    clearDropClasses();
+    if (!d || t.players.includes(d.pid)) return;
+    const p = state.players.get(d.pid);
+    const ok = await run(() => updateDoc(matchRef(t.id), { players: arrayUnion(d.pid) }));
+    if (ok && p) toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} all'allenamento delle ${t.time}`, 2500);
+  });
+}
+
+// Statistiche del profilo: riga degli allenamenti
+function trainingStatRow(pid) {
+  const h = trainHistory(pid);
+  const next = state.upTr.filter((t) => t.players.includes(pid)).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))[0];
+  if (!h && !next) return null;
+  const parts = [];
+  if (h) {
+    parts.push(`${h.n} in totale · ultimo ${daysAgo(daysFrom(h.last, todayStr))}`);
+    const by = Object.entries(h.teams || {}).filter(([id]) => squadById(id)).sort((a, b) => b[1] - a[1]);
+    if (by.length) parts.push(by.map(([id, v]) => `${squadById(id).name} ${v}`).join(" · "));
+  }
+  if (next) parts.push(`prossimo ${dayLabel(next.date).toLowerCase()} alle ${next.time}`);
+  const r = el("div", "stat-row");
+  r.append(icon("sports"), el("span", "stat-label", "Allenamenti"), el("span", "stat-val", parts.join(" · ")));
+  r.title = "Gli allenamenti si contano a parte: non cambiano le statistiche delle partite";
+  return r;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Allenamenti: finestra (dalla squadra o da un messaggio incollato)
+ * ------------------------------------------------------------------ */
+let editingTraining = null;
+let trSel = new Set();      // giocatori spuntati
+let trParse = null;         // risultato dell'ultimo messaggio letto (nomi non riconosciuti o dubbi)
+const trForm = $("training-form");
+
+function openTrainingDialog(date, t = null) {
+  editingTraining = t;
+  trForm.reset();
+  trSel = new Set(t ? t.players : []);
+  trParse = null;
+  $("training-title").textContent = t ? "Modifica allenamento" : "Nuovo allenamento";
+  $("training-delete").hidden = !t;
+  fillSquadSelect();
+  trForm.elements.date.value = t ? t.date : date || state.mobileDay || todayStr;
+  trForm.elements.time.value = t ? t.time : "";
+  trForm.elements.end.value = t ? t.end || "" : "";
+  trForm.elements.place.value = t ? t.place || "" : "";
+  trForm.elements.squad.value = t && squadById(t.squadId) ? t.squadId : (!t && state.filterSquad ? state.filterSquad : "");
+  $("tr-search").value = "";
+  let mode = "squad";
+  try { mode = localStorage.getItem("padel-tr-mode") || "squad"; } catch { /* ignora */ }
+  setTrainingMode(t ? "squad" : mode);
+  renderTrainingParse();
+  renderTrainingList();
+  $("training-dialog").showModal();
+}
+
+function setTrainingMode(mode) {
+  try { localStorage.setItem("padel-tr-mode", mode); } catch { /* ignora */ }
+  document.querySelectorAll("#tr-mode [data-mode]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.mode === mode);
+    b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  });
+  $("tr-msg").hidden = mode !== "msg";
+}
+document.querySelectorAll("#tr-mode [data-mode]").forEach((b) => b.addEventListener("click", () => {
+  setTrainingMode(b.dataset.mode);
+  if (b.dataset.mode === "msg") $("tr-text").focus();
+}));
+
+function fillSquadSelect() {
+  const sel = trForm.elements.squad;
+  const cur = sel.value;
+  sel.replaceChildren(new Option("Nessuna squadra", ""), ...squadList().map((sq) => new Option(sq.name, sq.id)));
+  sel.value = squadById(cur) ? cur : "";
+}
+trForm.elements.squad.addEventListener("change", () => renderTrainingList());
+$("tr-search").addEventListener("input", () => renderTrainingList());
+
+// quante volte un giocatore si è allenato con una squadra (per mettere in alto i più presenti)
+function trainCountWith(pid, squadId) {
+  const h = trainHistory(pid);
+  let n = (h && h.teams && h.teams[squadId]) || 0;
+  // anche quelli in programma (non quello che si sta modificando)
+  n += state.upTr.filter((t) => t.squadId === squadId && t.players.includes(pid) && t.id !== editingTraining?.id).length;
+  return n;
+}
+
+function renderTrainingList() {
+  const list = $("tr-list");
+  const sq = squadById(trForm.elements.squad.value);
+  const q = normText($("tr-search").value.trim());
+  let arr;
+  if (q) {
+    arr = [...state.players.values()].filter((p) => normText(`${p.nome} ${p.cognome} ${p.nickname || ""} ${p.cognome} ${p.nome}`).includes(q));
+    arr.sort((a, b) => (sq && sq.members.includes(a.id) ? 0 : 1) - (sq && sq.members.includes(b.id) ? 0 : 1) || byName(a, b));
+  } else {
+    const members = sq ? sq.members.map((id) => state.players.get(id)).filter(Boolean) : [];
+    // in alto i più presenti agli allenamenti di questa squadra
+    members.sort((a, b) => trainCountWith(b.id, sq.id) - trainCountWith(a.id, sq.id) || byName(a, b));
+    const extra = [...trSel].filter((id) => !members.some((p) => p.id === id)).map((id) => state.players.get(id)).filter(Boolean).sort(byName);
+    arr = [...extra, ...members];
+  }
+  const rows = arr.map((p) => {
+    const r = el("label", "tr-row" + (trSel.has(p.id) ? " on" : ""));
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.checked = trSel.has(p.id);
+    cb.addEventListener("change", () => {
+      if (cb.checked) trSel.add(p.id); else trSel.delete(p.id);
+      r.classList.toggle("on", cb.checked);
+      updateTrainingCount();
+    });
+    const nm = el("span", "tr-row-name", `${p.cognome} ${p.nome}`);
+    const meta = el("span", "tr-row-meta");
+    if (sq && !sq.members.includes(p.id)) meta.append(el("span", "tr-ext", "esterno"));
+    const other = trainingOf(trForm.elements.date.value, p.id);
+    if (other && other.id !== editingTraining?.id) meta.append(el("span", "tr-ext warn", `già all. ${other.time}`));
+    if (sq && sq.members.includes(p.id)) {
+      const n = trainCountWith(p.id, sq.id);
+      if (n) { const c = el("span", "tr-freq", String(n)); c.title = `${n} allenament${n === 1 ? "o" : "i"} con ${sq.name}`; meta.append(c); }
+    }
+    meta.append(el("span", "chip-level", fmtLevel(p.livello)));
+    r.append(cb, nm, meta);
+    return r;
+  });
+  if (!rows.length) {
+    rows.push(el("p", "hint", q ? "Nessun giocatore trovato." : sq ? `${sq.name} non ha ancora componenti: aggiungili dalla scheda Giocatori › Squadre, o cerca qui sopra.`
+      : "Scegli una squadra per vedere i suoi giocatori, oppure cerca qui sopra."));
+  }
+  list.replaceChildren(...rows);
+  updateTrainingCount();
+}
+function updateTrainingCount() {
+  const n = trSel.size;
+  $("tr-count").textContent = n ? `· ${n} selezionat${n === 1 ? "o" : "i"}` : "";
+}
+
+// Messaggio letto: nomi non riconosciuti o con più giocatori possibili
+function renderTrainingParse() {
+  const box = $("tr-unknown");
+  const r = trParse;
+  if (!r) { box.hidden = true; box.replaceChildren(); return; }
+  const parts = [];
+  const okN = r.matched.length;
+  const head = el("p", "tr-parse-sum");
+  head.append(icon(r.unknown.length || r.ambiguous.length ? "help" : "check_circle"),
+    el("span", "", `Letto: ${[r.date ? capFirst(fmtLong.format(parse(r.date))) : "giorno non trovato", r.time ? `ore ${timeRange(r)}` : "orario non trovato"].join(", ")} · ${okN} giocator${okN === 1 ? "e" : "i"} riconosciut${okN === 1 ? "o" : "i"}`));
+  parts.push(head);
+  r.ambiguous.forEach((a) => {
+    const row = el("div", "tr-parse-row");
+    row.append(el("span", "tr-parse-tok", `«${a.token}»: chi?`));
+    a.cands.forEach((id) => {
+      const p = state.players.get(id);
+      if (!p) return;
+      const b = el("button", "tr-pick", `${p.cognome} ${p.nome}`);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        trSel.add(id);
+        r.ambiguous = r.ambiguous.filter((x) => x !== a);
+        r.matched.push(id);
+        renderTrainingParse();
+        renderTrainingList();
+      });
+      row.append(b);
+    });
+    parts.push(row);
+  });
+  if (r.unknown.length) {
+    const row = el("div", "tr-parse-row");
+    row.append(el("span", "tr-parse-tok", "Non trovati:"));
+    r.unknown.forEach((tok) => {
+      const b = el("button", "tr-pick unknown", tok);
+      b.type = "button";
+      b.title = "Cercalo nell'elenco";
+      b.addEventListener("click", () => { $("tr-search").value = tok; renderTrainingList(); $("tr-search").focus(); });
+      row.append(b);
+    });
+    parts.push(row);
+  }
+  box.replaceChildren(...parts);
+  box.hidden = false;
+}
+
+$("tr-paste").addEventListener("click", async () => {
+  try {
+    const txt = await navigator.clipboard.readText();
+    if (txt) { $("tr-text").value = txt; readTrainingMessage(); }
+  } catch { toast("Non riesco a leggere gli appunti: incolla il messaggio nel riquadro (tieni premuto › Incolla)"); }
+});
+$("tr-read").addEventListener("click", () => readTrainingMessage());
+
+function readTrainingMessage() {
+  const text = $("tr-text").value;
+  if (!text.trim()) { toast("Incolla prima il messaggio dell'allenamento"); return; }
+  const r = parseTrainingMessage(text, trForm.elements.squad.value);
+  if (r.date) trForm.elements.date.value = r.date;
+  if (r.time) trForm.elements.time.value = r.time;
+  if (r.end) trForm.elements.end.value = r.end;
+  if (r.squadId) trForm.elements.squad.value = r.squadId;
+  if (r.place) trForm.elements.place.value = r.place;
+  trSel = new Set(r.matched);
+  trParse = r;
+  $("tr-search").value = "";
+  renderTrainingParse();
+  renderTrainingList();
+}
+
+trForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = trForm.elements;
+  const date = f.date.value;
+  const time = normTime(f.time.value);
+  const end = f.end.value.trim() ? normTime(f.end.value) : "";
+  if (!date) { toast("Scegli il giorno dell'allenamento"); return; }
+  if (!time) { f.time.classList.add("invalid"); toast("Orario non valido: scrivilo come 19:30"); return; }
+  if (end === null || (end && toMin(end) <= toMin(time))) { f.end.classList.add("invalid"); toast("Orario di fine non valido: deve essere dopo l'inizio"); return; }
+  if (!trSel.size) { toast("Scegli almeno un giocatore che si allena"); return; }
+  const data = {
+    kind: "training", date, time, end: end || "", squadId: f.squad.value || "", place: f.place.value.trim(),
+    players: [...trSel], updatedAt: serverTimestamp(),
+  };
+  const t = editingTraining;
+  const ok = await run(() => t ? updateDoc(matchRef(t.id), data)
+    : addDoc(collection(db, "matches"), { ...data, contacted: [], createdAt: serverTimestamp(), createdBy: auth.currentUser.email }));
+  if (!ok) return;
+  $("training-dialog").close();
+  if (!t && !weekDates().includes(date)) toast(`Allenamento creato per ${dayLabel(date).toLowerCase()} alle ${time}`, 4000);
+});
+["time", "end"].forEach((k) => trForm.elements[k].addEventListener("input", () => trForm.elements[k].classList.remove("invalid")));
+trForm.elements.date.addEventListener("change", () => renderTrainingList());
+
+$("training-delete").addEventListener("click", async () => {
+  const t = editingTraining;
+  if (!t) return;
+  const sure = await confirmDialog({
+    title: "Eliminare l'allenamento?",
+    text: `${capFirst(fmtLong.format(parse(t.date)))} alle ${t.time}, ${t.players.length} giocator${t.players.length === 1 ? "e" : "i"}.`,
+    okLabel: "Elimina", icon: "delete", danger: true,
+  });
+  if (!sure) return;
+  if (await run(() => deleteDoc(matchRef(t.id)))) { $("training-dialog").close(); toast("Allenamento eliminato", 3000); }
+});
+
+/* ------------------------------------------------------------------ *
+ *  Lettura del messaggio dell'allenamento
+ *  Esempio:  "Allenamento Martedì 1 dicembre 19:30 Emporio Carta
+ *             • Ercolanetti
+ *             • Aquino"
+ *  Giorno: oggi/domani, giorno della settimana, "1 dicembre", "1/12".
+ *  Orario: 19:30, 19.30, "ore 19", "19-20:30". Il testo che resta sulla riga
+ *  del titolo è la squadra (se ne esiste una con quel nome) o il luogo.
+ *  Giocatori: uno per riga (anche separati da virgola), per cognome, nome,
+ *  nome e cognome o nickname; si tollera una lettera sbagliata.
+ * ------------------------------------------------------------------ */
+const normText = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const WD_RE = { lunedi: 0, martedi: 1, mercoledi: 2, giovedi: 3, venerdi: 4, sabato: 5, domenica: 6, lun: 0, mar: 1, mer: 2, gio: 3, ven: 4, sab: 5, dom: 6 };
+const MONTHS_RE = { gennaio: 1, febbraio: 2, marzo: 3, aprile: 4, maggio: 5, giugno: 6, luglio: 7, agosto: 8, settembre: 9, ottobre: 10, novembre: 11, dicembre: 12,
+  gen: 1, feb: 2, apr: 4, mag: 5, giu: 6, lug: 7, ago: 8, set: 9, sett: 9, ott: 10, nov: 11, dic: 12 };
+const hhmm = (h, m) => `${pad(Number(h))}:${pad(Number(m || 0))}`;
+
+function levenshtein(a, b) {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+function parseTrainingMessage(text, squadId = "") {
+  const clean = String(text).replace(/[​-‏⁠-⁤﻿­]/g, "").replace(/\r/g, "");
+  const lines = clean.split("\n").map((l) => l.replace(/^[\s•·*\-–—>]+/, "").trim()).filter(Boolean);
+  const out = { date: null, time: null, end: "", squadId: "", place: "", matched: [], ambiguous: [], unknown: [] };
+  const today = parse(todayStr);
+  const isHeader = (l) => {
+    const n = normText(l);
+    return /allenament/.test(n) || /\b(oggi|domani|dopodomani)\b/.test(n) || /\b([01]?\d|2[0-3])[:.][0-5]\d\b/.test(n) ||
+      Object.keys(WD_RE).some((w) => w.length > 3 && new RegExp(`\\b${w}\\b`).test(n)) || /\b\d{1,2}\/\d{1,2}\b/.test(n);
+  };
+  const headLines = [], nameLines = [];
+  lines.forEach((l, i) => ((i === 0 || (!nameLines.length && isHeader(l))) && isHeader(l) ? headLines : nameLines).push(l));
+  let head = normText(headLines.join(" "));
+  let rest = headLines.join(" ");
+  const cut = (re) => { rest = rest.replace(re, " "); };
+
+  // orario: intervallo "19:30-21", "19-20:30", "dalle 19 alle 21", oppure "19:30" / "ore 19"
+  let m = head.match(/\b(?:dalle\s+)?([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\s*(?:-|–|alle)\s*([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\b/);
+  if (m && Number(m[1]) >= 6 && Number(m[3]) > Number(m[1]) && (m[2] || m[4] || /dalle|ore/.test(head))) {
+    out.time = hhmm(m[1], m[2]); out.end = hhmm(m[3], m[4]);
+    cut(/\b(?:dalle\s+)?([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\s*(?:-|–|alle)\s*([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\b/i);
+  } else if ((m = head.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/))) {
+    out.time = hhmm(m[1], m[2]);
+    cut(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+  } else if ((m = head.match(/\b(?:ore|alle|h)\s*([01]?\d|2[0-3])\b/))) {
+    out.time = hhmm(m[1], 0);
+    cut(/\b(?:ore|alle|h)\s*([01]?\d|2[0-3])\b/i);
+  }
+  head = normText(rest);
+
+  // giorno
+  let date = null;
+  const wdM = head.match(/\b(lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\b/) || head.match(/\b(lun|mar|mer|gio|ven|sab|dom)\b/);
+  const wd = wdM ? WD_RE[wdM[1]] : null;
+  const monthNames = Object.keys(MONTHS_RE).sort((a, b) => b.length - a.length).join("|");
+  const dm = head.match(new RegExp(`\\b(\\d{1,2})\\s+(${monthNames})\\b`));
+  const num = head.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  const pickYear = (d, mo) => {
+    let y = today.getFullYear();
+    let x = new Date(y, mo - 1, d);
+    if (daysFrom(fmt(x), todayStr) > 60) x = new Date(y + 1, mo - 1, d); // "3 gennaio" scritto a dicembre
+    return x;
+  };
+  if (/\bdopodomani\b/.test(head)) date = addDays(today, 2);
+  else if (/\bdomani\b/.test(head)) date = addDays(today, 1);
+  else if (/\boggi\b/.test(head)) date = today;
+  else if (dm) date = pickYear(Number(dm[1]), MONTHS_RE[dm[2]]);
+  else if (num) date = num[3] ? new Date(Number(num[3].length === 2 ? "20" + num[3] : num[3]), Number(num[2]) - 1, Number(num[1])) : pickYear(Number(num[1]), Number(num[2]));
+  else if (wd !== null) {
+    const dn = head.match(/\b(\d{1,2})\b/);
+    for (let k = -7; k <= 60 && !date; k++) {
+      const x = addDays(today, k);
+      if ((x.getDay() + 6) % 7 === wd && (dn ? x.getDate() === Number(dn[1]) : k >= 0)) date = x;
+    }
+  }
+  if (date && !isNaN(date)) out.date = fmt(date);
+  // (con le lettere accentate \b non funziona: si controlla a mano che prima e dopo non ci siano lettere)
+  cut(new RegExp(`(?<!\\p{L})(allenamento|allenamenti|allen|all|ore|alle|dalle|del|di|il|oggi|domani|dopodomani|lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica|lun|mar|mer|gio|ven|sab|dom|${monthNames})(?!\\p{L})`, "giu"));
+  cut(/\b\d{1,2}(\/\d{1,2}(\/\d{2,4})?)?\b/g);
+  const label = rest.replace(/[,;:.!·•|–—-]+/g, " ").replace(/\s+/g, " ").trim();
+
+  // squadra o luogo
+  if (label) {
+    const nl = normText(label);
+    const sq = squadList().find((s) => { const ns = normText(s.name); return ns && (nl === ns || nl.includes(ns) || ns.includes(nl)); });
+    if (sq) out.squadId = sq.id; else out.place = label;
+  }
+  const squad = squadById(out.squadId || squadId);
+
+  // giocatori
+  const players = [...state.players.values()];
+  const inSquad = (id) => !!squad && squad.members.includes(id);
+  const tokens = nameLines.flatMap((l) => l.split(/,|;|\s+e\s+|\s+\+\s+/)).map((x) => x.replace(/[^\p{L}\p{N}' .]/gu, "").replace(/\s+/g, " ").trim()).filter((x) => /\p{L}/u.test(x));
+  const seen = new Set();
+  tokens.forEach((tok) => {
+    const t = normText(tok).replace(/\./g, "");
+    if (!t || seen.has(t)) return;
+    seen.add(t);
+    const words = t.split(" ");
+    const score = (p) => {
+      const n = normText(p.nome), c = normText(p.cognome), nick = normText(p.nickname || "");
+      if (t === c || t === `${n} ${c}` || t === `${c} ${n}` || (nick && t === nick)) return 4;
+      if (words.length === 2) {
+        const [a, b] = words;
+        if ((a === c && (b === n || (b.length === 1 && n.startsWith(b)))) || (b === c && (a === n || (a.length === 1 && n.startsWith(a))))) return 4;
+      }
+      if (t === n) return 2;
+      if (c.length >= 4 && levenshtein(t, c) <= (c.length >= 7 ? 2 : 1)) return 1;
+      return 0;
+    };
+    let best = 0, cands = [];
+    players.forEach((p) => {
+      const sc = score(p);
+      if (sc > best) { best = sc; cands = [p.id]; } else if (sc && sc === best) cands.push(p.id);
+    });
+    if (!best) { out.unknown.push(tok); return; }
+    if (cands.length > 1) { const sqC = cands.filter(inSquad); if (sqC.length) cands = sqC; }
+    if (cands.length === 1) { if (!out.matched.includes(cands[0])) out.matched.push(cands[0]); }
+    else out.ambiguous.push({ token: tok, cands });
+  });
+  return out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Squadre: barra nella scheda Giocatori, finestra e profilo del giocatore
+ * ------------------------------------------------------------------ */
+function renderSquadBar() {
+  const bar = $("squad-bar");
+  const items = squadList().map((sq) => {
+    const on = state.filterSquad === sq.id;
+    const b = el("button", "squad-chip" + (on ? " on" : ""));
+    b.type = "button";
+    b.style.setProperty("--squad", sq.color);
+    b.setAttribute("aria-pressed", String(on));
+    b.title = on ? "Mostra tutti i giocatori" : `Mostra solo i componenti di ${sq.name}`;
+    b.append(el("span", "squad-dot"), el("span", "", sq.name), el("span", "squad-n", String(sq.members.length)));
+    b.addEventListener("click", () => { state.filterSquad = on ? "" : sq.id; renderPlayers(); });
+    const wrap = [b];
+    if (on) wrap.push(iconBtn("edit", `Modifica ${sq.name}`, () => openSquadDialog(sq.id), "sm squad-edit"));
+    return wrap;
+  }).flat();
+  const add = el("button", "squad-chip add");
+  add.type = "button";
+  add.append(icon("add"), el("span", "", "Squadra"));
+  add.title = "Crea una squadra (per gli allenamenti)";
+  add.addEventListener("click", () => openSquadDialog());
+  bar.replaceChildren(el("span", "squad-label", "Squadre"), ...items, add);
+}
+
+let editingSquadId = null;
+let sqSel = new Set();
+function openSquadDialog(id = null) {
+  const sq = squadById(id);
+  editingSquadId = sq ? id : null;
+  const f = $("squad-form");
+  f.reset();
+  $("squad-title").textContent = sq ? "Modifica squadra" : "Nuova squadra";
+  $("squad-delete").hidden = !sq;
+  f.elements.name.value = sq ? sq.name : "";
+  const used = new Set(squadList().map((s) => s.color));
+  const color = sq ? sq.color : SQUAD_COLORS.find((c) => !used.has(c)) || SQUAD_COLORS[0];
+  $("squad-colors").replaceChildren(...SQUAD_COLORS.map((c, i) => {
+    const l = el("label", "swatch");
+    l.style.setProperty("--squad", c);
+    const r = el("input");
+    r.type = "radio"; r.name = "color"; r.value = c; r.checked = c === color;
+    r.setAttribute("aria-label", `Colore ${i + 1}`);
+    l.append(r);
+    return l;
+  }));
+  sqSel = new Set(sq ? sq.members : []);
+  $("squad-search").value = "";
+  renderSquadMembers();
+  $("squad-dialog").showModal();
+  if (!sq) f.elements.name.focus();
+}
+$("squad-search").addEventListener("input", () => renderSquadMembers());
+function renderSquadMembers() {
+  const q = normText($("squad-search").value.trim());
+  let arr = [...state.players.values()];
+  if (q) arr = arr.filter((p) => normText(`${p.nome} ${p.cognome} ${p.nickname || ""} ${p.cognome} ${p.nome}`).includes(q));
+  // già nella squadra in cima (quando si apre), poi tutti in ordine alfabetico
+  arr.sort((a, b) => (sqSel.has(a.id) ? 0 : 1) - (sqSel.has(b.id) ? 0 : 1) || byName(a, b));
+  $("squad-members").replaceChildren(...arr.map((p) => {
+    const r = el("label", "tr-row" + (sqSel.has(p.id) ? " on" : ""));
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.checked = sqSel.has(p.id);
+    cb.addEventListener("change", () => {
+      if (cb.checked) sqSel.add(p.id); else sqSel.delete(p.id);
+      r.classList.toggle("on", cb.checked);
+      $("squad-count").textContent = `· ${sqSel.size}`;
+    });
+    const meta = el("span", "tr-row-meta");
+    meta.append(el("span", "chip-level", fmtLevel(p.livello)));
+    r.append(cb, el("span", "tr-row-name", `${p.cognome} ${p.nome}`), meta);
+    return r;
+  }), ...(arr.length ? [] : [el("p", "hint", "Nessun giocatore trovato.")]));
+  $("squad-count").textContent = `· ${sqSel.size}`;
+}
+$("squad-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  const name = f.name.value.trim();
+  if (!name) return;
+  if (squadList().some((s) => s.id !== editingSquadId && normText(s.name) === normText(name))) { toast("Esiste già una squadra con questo nome"); return; }
+  const id = editingSquadId || `sq${Date.now().toString(36)}`;
+  const color = f.color.value || SQUAD_COLORS[0];
+  const members = [...sqSel];
+  const ok = await editSquads((teams) => ({ ...teams, [id]: { name, color, members } }));
+  if (ok) $("squad-dialog").close();
+});
+$("squad-delete").addEventListener("click", async () => {
+  const sq = squadById(editingSquadId);
+  if (!sq) return;
+  const sure = await confirmDialog({
+    title: `Eliminare la squadra ${sq.name}?`,
+    text: "I giocatori e gli allenamenti già fatti restano: gli allenamenti di questa squadra resteranno senza squadra.",
+    okLabel: "Elimina", icon: "delete", danger: true,
+  });
+  if (!sure) return;
+  const ok = await editSquads((teams) => { const x = { ...teams }; delete x[sq.id]; return x; });
+  if (ok) { if (state.filterSquad === sq.id) state.filterSquad = ""; $("squad-dialog").close(); }
+});
+
+// Profilo del giocatore: squadre di cui fa parte (si spuntano qui o nella finestra della squadra)
+function renderPlayerSquads() {
+  const box = $("player-squads");
+  const pid = editingPlayerId;
+  const list = squadList();
+  if (!list.length) {
+    box.replaceChildren(el("p", "hint", "Nessuna squadra ancora: si creano dalla scheda Giocatori › Squadre."));
+    return;
+  }
+  // tiene le spunte già cambiate per questo giocatore (la finestra resta aperta mentre arrivano aggiornamenti)
+  const same = box.dataset.pid === String(pid || "");
+  box.dataset.pid = String(pid || "");
+  const prev = same ? new Map([...box.querySelectorAll("input[data-squad]")].map((i) => [i.dataset.squad, i.checked])) : new Map();
+  box.replaceChildren(...list.map((sq) => {
+    const l = el("label", "squad-check");
+    l.style.setProperty("--squad", sq.color);
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.dataset.squad = sq.id;
+    cb.checked = prev.has(sq.id) ? prev.get(sq.id) : !!pid && sq.members.includes(pid);
+    l.append(cb, el("span", "squad-dot"), el("span", "", sq.name));
+    return l;
+  }));
+}
+function readPlayerSquads() {
+  return new Map([...$("player-squads").querySelectorAll("input[data-squad]")].map((i) => [i.dataset.squad, i.checked]));
+}
+async function syncPlayerSquads(pid, want) {
+  const changes = [...want].filter(([id, on]) => { const sq = squadById(id); return sq && sq.members.includes(pid) !== on; });
+  if (!changes.length) return true;
+  return editSquads((teams) => {
+    const x = { ...teams };
+    changes.forEach(([id, on]) => {
+      if (!x[id]) return;
+      const mem = new Set(x[id].members || []);
+      if (on) mem.add(pid); else mem.delete(pid);
+      x[id] = { ...x[id], members: [...mem] };
+    });
+    return x;
+  });
 }

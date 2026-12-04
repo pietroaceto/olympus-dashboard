@@ -120,6 +120,8 @@
             </label>
             <button id="filter-reset" class="icon-btn sm" title="Togli i filtri" aria-label="Togli i filtri" hidden><span class="material-symbols-outlined">filter_alt_off</span></button>
           </div>
+          <!-- squadre (per gli allenamenti): toccandone una si vedono solo i suoi componenti -->
+          <div id="squad-bar" class="squad-bar"></div>
           <div id="players-list"></div>
           <p class="hint">Trascina un giocatore su una partita o su “liberi” di un giorno. Trascinalo qui per toglierlo. Clicca il nome di un giorno per la vista espansa.</p>
         </aside>
@@ -134,6 +136,7 @@
       <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">sticky_note_2</span></span><span>Note</span></button>
       <button type="button" data-tab="todo"><span class="nav-ic"><span class="material-symbols-outlined">checklist</span><span id="nav-todo-badge" class="nav-badge" hidden></span></span><span>Da fare</span></button>
     </nav>
+    <button id="fab-tr" class="fab-tr m-only" type="button" title="Nuovo allenamento"><span class="material-symbols-outlined">sports</span><span>Allenamento</span></button>
     <button id="fab" class="fab m-only" type="button"><span class="material-symbols-outlined">add</span><span id="fab-label">Partita</span></button>
   </div>
 
@@ -209,6 +212,10 @@
         <div id="avail-rows"></div>
         <p class="hint">Spunta i giorni in cui di solito gioca. Senza orari vale tutto il giorno.</p>
       </fieldset>
+      <fieldset class="avail-pick squads-pick">
+        <legend>Squadre</legend>
+        <div id="player-squads" class="player-squads"></div>
+      </fieldset>
       <fieldset class="avail-pick compagni-pick">
         <legend>Compagni</legend>
         <div id="compagni"></div>
@@ -249,6 +256,71 @@
       </div>
       <div class="actions">
         <button type="button" id="match-delete" class="text-btn danger" hidden>Elimina</button>
+        <span class="spacer"></span>
+        <button type="button" class="text-btn" data-close>Annulla</button>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG ALLENAMENTO: dalla squadra (si spunta chi si allena) o da un messaggio incollato -->
+  <dialog id="training-dialog" class="training-dialog">
+    <form id="training-form" novalidate>
+      <h2 id="training-title">Nuovo allenamento</h2>
+      <div id="tr-mode" class="seg" role="group" aria-label="Come inserirlo">
+        <button type="button" data-mode="squad"><span class="material-symbols-outlined">groups</span>Dalla squadra</button>
+        <button type="button" data-mode="msg"><span class="material-symbols-outlined">content_paste</span>Da messaggio</button>
+      </div>
+      <div id="tr-msg" class="tr-msg" hidden>
+        <textarea id="tr-text" rows="5" placeholder="Incolla qui il messaggio dell'allenamento, per esempio:&#10;Allenamento martedì 1 dicembre 19:30&#10;• Rossi&#10;• Bianchi"></textarea>
+        <div class="tr-msg-actions">
+          <button type="button" id="tr-paste" class="text-btn"><span class="material-symbols-outlined">content_paste</span>Incolla</button>
+          <button type="button" id="tr-read" class="tonal"><span class="material-symbols-outlined">auto_fix_high</span>Leggi messaggio</button>
+        </div>
+      </div>
+      <div id="tr-unknown" class="tr-unknown" hidden></div>
+      <div class="row2">
+        <label>Giorno <input name="date" type="date" required></label>
+        <label>Squadra <select name="squad"></select></label>
+      </div>
+      <div class="row2">
+        <label>Inizio <input name="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" required></label>
+        <label>Fine <span class="muted">(facoltativa)</span> <input name="end" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm"></label>
+      </div>
+      <label>Luogo <span class="muted">(facoltativo)</span> <input name="place" maxlength="60" autocomplete="off"></label>
+      <fieldset class="tr-players">
+        <legend>Chi si allena <span id="tr-count" class="muted"></span></legend>
+        <div class="search">
+          <span class="material-symbols-outlined">search</span>
+          <input id="tr-search" type="search" placeholder="Cerca un giocatore (anche fuori squadra)…" autocomplete="off">
+        </div>
+        <div id="tr-list" class="tr-list"></div>
+      </fieldset>
+      <div class="actions">
+        <button type="button" id="training-delete" class="text-btn danger" hidden>Elimina</button>
+        <span class="spacer"></span>
+        <button type="button" class="text-btn" data-close>Annulla</button>
+        <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG SQUADRA -->
+  <dialog id="squad-dialog" class="training-dialog">
+    <form id="squad-form">
+      <h2 id="squad-title">Nuova squadra</h2>
+      <label>Nome <input name="name" required maxlength="40" autocomplete="off" placeholder="Es. Emporio Carta"></label>
+      <div class="squad-colors-row"><span class="muted">Colore</span><div id="squad-colors" class="squad-colors"></div></div>
+      <fieldset class="tr-players">
+        <legend>Componenti <span id="squad-count" class="muted"></span></legend>
+        <div class="search">
+          <span class="material-symbols-outlined">search</span>
+          <input id="squad-search" type="search" placeholder="Cerca giocatore…" autocomplete="off">
+        </div>
+        <div id="squad-members" class="tr-list"></div>
+      </fieldset>
+      <div class="actions">
+        <button type="button" id="squad-delete" class="text-btn danger" hidden>Elimina</button>
         <span class="spacer"></span>
         <button type="button" class="text-btn" data-close>Annulla</button>
         <button type="submit" class="primary">Salva</button>

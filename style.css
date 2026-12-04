@@ -1142,3 +1142,114 @@ select.fav-add { margin: 0; }
 
 /* telefono: niente zoom con il doppio tocco (lo zoom con due dita è bloccato in theme.js e dal viewport) */
 html { touch-action: manipulation; }
+
+/* ------------------------------------------------------------------ *
+ *  Allenamenti e squadre
+ * ------------------------------------------------------------------ */
+/* pallino del colore della squadra */
+.squad-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--squad, var(--outline)); }
+.squad-dot.none { background: var(--outline); }
+
+/* scheda dell'allenamento (telefono e vista del giorno): niente posti, l'elenco di chi si allena */
+.training-card { border-radius: var(--r-md); padding: 8px 10px 10px 12px; cursor: pointer;
+  background: color-mix(in srgb, var(--squad, var(--info)) 9%, var(--surface-1));
+  border: 1px solid color-mix(in srgb, var(--squad, var(--info)) 30%, var(--outline-var)); border-left: 4px solid var(--squad, var(--info)); }
+.training-card:hover { box-shadow: var(--e1); }
+.training-card:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.training-card.drop-ok { box-shadow: 0 0 0 2px var(--ok); }
+.tr-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.tr-ic { font-size: 20px; color: var(--squad, var(--info)); }
+.tr-time { font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.tr-tag { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: var(--info-container); color: var(--on-info-container); }
+.tr-n { margin-left: auto; font-size: .75rem; color: var(--on-surface-var); }
+.tr-sq { font-size: .8125rem; font-weight: 500; color: var(--on-surface-var); margin: 2px 0 6px; }
+.tr-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.tr-names > .muted { grid-column: 1 / -1; }
+.tr-chip { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 4px 2px 8px; border-radius: var(--r-sm); font-size: .8125rem;
+  background: var(--surface); border: 1px solid var(--outline-var); border-left: 3px solid var(--male); }
+.tr-chip.sex-F { border-left-color: var(--female); }
+.tr-chip > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-lv { flex: none; font-size: .6875rem; font-weight: 500; background: var(--surface-3); border-radius: var(--r-xs); padding: 1px 5px; color: var(--on-surface-var); }
+
+/* finestra dell'allenamento e della squadra */
+dialog.training-dialog { width: min(520px, 94vw); }
+dialog.training-dialog .seg { display: flex; width: 100%; }
+dialog.training-dialog .seg button { flex: 1; gap: 6px; height: 36px; }
+dialog.training-dialog .seg .material-symbols-outlined { font-size: 18px; margin: 0; }
+.tr-msg { margin-bottom: 12px; }
+.tr-msg textarea { width: 100%; min-height: 110px; resize: vertical; }
+.tr-msg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.tr-msg-actions .material-symbols-outlined { font-size: 18px; }
+.tr-unknown { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-1); display: flex; flex-direction: column; gap: 6px; font-size: .8125rem; }
+.tr-parse-sum { display: flex; align-items: center; gap: 6px; margin: 0; }
+.tr-parse-sum .material-symbols-outlined { font-size: 18px; color: var(--ok); }
+.tr-parse-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tr-parse-tok { color: var(--on-surface-var); }
+button.tr-pick { height: 28px; padding: 0 10px; border-radius: 14px; font-size: .8125rem; background: var(--secondary-container); color: var(--on-secondary-container); }
+button.tr-pick.unknown { background: var(--warn-container); color: var(--on-warn-container); }
+.tr-players { border: 1px solid var(--outline-var); border-radius: var(--r-md); padding: 8px 10px 10px; margin: 0 0 12px; min-width: 0; }
+.tr-players legend { padding: 0 4px; font-size: .875rem; }
+.tr-list { display: flex; flex-direction: column; gap: 2px; max-height: min(320px, 40vh); overflow-y: auto; overscroll-behavior: contain; }
+label.tr-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px; border-radius: var(--r-sm); cursor: pointer; margin: 0; }
+label.tr-row:hover { background: var(--surface-3); }
+label.tr-row.on { background: var(--selected-bg); }
+label.tr-row input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--primary); }
+.tr-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; }
+.tr-row-meta { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.tr-ext { font-size: .6875rem; color: var(--on-surface-var); border: 1px solid var(--outline-var); border-radius: 8px; padding: 0 6px; }
+.tr-ext.warn { color: var(--warn-text); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.tr-freq { font-size: .6875rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+.squad-colors-row { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.squad-colors { display: flex; flex-wrap: wrap; gap: 8px; }
+label.swatch { width: 28px; height: 28px; border-radius: 50%; background: var(--squad); cursor: pointer; margin: 0; position: relative; display: block; }
+label.swatch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+label.swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 4px var(--on-surface); }
+label.swatch:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 4px; }
+
+/* squadre nella scheda Giocatori */
+.squad-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.squad-label { font-size: .75rem; color: var(--on-surface-var); margin-right: 2px; }
+button.squad-chip { height: 28px; padding: 0 10px 0 8px; gap: 6px; border-radius: 14px; font-size: .8125rem; font-weight: 500; letter-spacing: 0;
+  background: transparent; color: var(--on-surface); box-shadow: inset 0 0 0 1px var(--outline-var); }
+button.squad-chip.on { background: color-mix(in srgb, var(--squad) 22%, var(--surface)); box-shadow: inset 0 0 0 1px var(--squad); }
+button.squad-chip .squad-n { font-size: .6875rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+button.squad-chip.add { color: var(--primary); padding-left: 4px; }
+button.squad-chip.add .material-symbols-outlined { font-size: 18px; margin: 0; }
+.squad-bar .squad-edit { width: 28px; height: 28px; margin-left: -4px; }
+.player-squads { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-top: 4px; }
+label.squad-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; font-size: .875rem; min-height: 32px; }
+label.squad-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--squad); }
+
+/* PC: tabellone */
+@media (min-width: 761px) {
+  .tl-head .tl-add + .tl-add { margin-left: 2px; }
+  .tl-head .tl-add-tr { background: transparent; color: var(--on-surface-var); }
+  .tl-head .tl-add-tr:hover { background: var(--surface-3); color: var(--on-surface); }
+  .tl-match.tl-train { background: color-mix(in srgb, var(--squad, var(--info)) 9%, var(--surface));
+    border-color: color-mix(in srgb, var(--squad, var(--info)) 35%, var(--outline-var)); border-left: 3px solid var(--squad, var(--info)); }
+  .tl-type-tr { font-weight: 600; color: var(--squad, var(--info)); }
+  .tl-tr-n { font-size: .75rem; font-weight: 600; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+  .tl-tr-sq { font-size: .75rem; color: var(--on-surface-var); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-tr-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 6px; font-size: .75rem; line-height: 1.35; }
+  .tl-tr-names > .muted { grid-column: 1 / -1; }
+  .tl-tr-nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .tl-tr-nm::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-right: 4px; vertical-align: middle; background: var(--male); }
+  .tl-tr-nm.sex-F::before { background: var(--female); }
+  .day-head .btns .add-tr { background: transparent; color: var(--on-surface-var); }
+}
+
+/* telefono: secondo pulsante flottante per l'allenamento, sopra "Partita" */
+.fab-tr { display: none; }
+@media (max-width: 760px) {
+  .training-card { background: color-mix(in srgb, var(--squad, var(--info)) 10%, var(--surface)); padding: 10px 10px 12px 12px; border-radius: 16px;
+    box-shadow: var(--e1); border-color: transparent; border-left: 4px solid var(--squad, var(--info)); }
+  .tr-time { font-size: 1rem; }
+  .fab-tr { display: inline-flex; align-items: center; gap: 8px; position: fixed; right: 16px; bottom: calc(84px + 56px + 12px + env(safe-area-inset-bottom)); z-index: 6;
+    height: 44px; padding: 0 16px 0 12px; border-radius: 14px; background: var(--surface-3); color: var(--on-surface); box-shadow: var(--e2); font-size: .875rem; }
+  .fab-tr[hidden] { display: none; }
+  /* nella scheda Oggi i pulsanti flottanti sono due: più spazio in fondo, così l'ultima scheda resta scopribile */
+  body[data-tab="week"] #app:not([hidden]) > .layout { padding-bottom: calc(210px + env(safe-area-inset-bottom)); }
+  .fab-tr .material-symbols-outlined { margin: 0; font-size: 20px; }
+  .squad-bar { padding: 0 4px; }
+  dialog.training-dialog .tr-list { max-height: 38vh; }
+}
