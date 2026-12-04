@@ -306,7 +306,15 @@ function trainingOf(date, pid) { return trainIndex.get(`${date}_${pid}`) || null
 function trainingsOn(date) { return allTrainings().filter((t) => t.date === date).sort((a, b) => a.time.localeCompare(b.time)); }
 
 // Squadre (degli allenamenti: da non confondere con le coppie A/B dentro una partita)
-const SQUAD_COLORS = ["#0090ff", "#8e4ec6", "#12a594", "#f76b15", "#d6409f", "#46a758", "#e2a336", "#e5484d"];
+// prima gli 8 colori di sempre (quelli già scelti restano uguali), poi gli altri
+const SQUAD_COLORS = ["#0090ff", "#8e4ec6", "#12a594", "#f76b15", "#d6409f", "#46a758", "#e2a336", "#e5484d", "#3e63dd", "#00a2c7", "#ad7f58", "#60646c", "#e93d82", "#8f1f4b", "#1d6f42", "#0b5f73", "#b45309", "#5b2a86", "#7a8c1f", "#1e3a8a"];
+// Colori già presi da squadre e allenatori, con il nome di chi li usa: ogni colore è di uno solo
+function takenColors(exceptId = "") {
+  const m = new Map();
+  squadList().forEach((sq) => { if (sq.id !== exceptId) m.set(sq.color, sq.name); });
+  Object.entries(state.pt.coaches || {}).forEach(([id, c]) => { if (id !== exceptId && c.color) m.set(c.color, c.name || "Allenatore"); });
+  return m;
+}
 function squadById(id) {
   const s = id && state.squads[id];
   return s ? { id, name: s.name || "Squadra", color: s.color || SQUAD_COLORS[0], members: s.members || [],
@@ -5096,7 +5104,8 @@ function trainingCard(t) {
  *  diverse: colore dell'allenatore, "Lezione doppia", icona della lezione.
  *  Arrivano da Playtomic Manager con importPlaytomic (più sotto).
  * ------------------------------------------------------------------ */
-const COACH_COLORS = ["#e5484d", "#0090ff", "#f76b15", "#8e4ec6", "#12a594", "#d6409f", "#e2a336", "#46a758"];
+const COACH_COLORS = ["#e5484d", "#0090ff", "#f76b15", "#8e4ec6", "#12a594", "#d6409f", "#e2a336", "#46a758", "#3e63dd", "#00a2c7", "#ad7f58", "#60646c", "#e93d82", "#8f1f4b", "#1d6f42", "#0b5f73", "#b45309", "#5b2a86", "#7a8c1f", "#1e3a8a"];
+let ptPaletteFor = null; // allenatore di cui si sta scegliendo il colore
 const coachList = () => Object.entries(state.pt.coaches || {}).map(([id, c]) => ({ id, name: c.name || "Allenatore", color: c.color || COACH_COLORS[0] }))
   .sort((a, b) => a.name.localeCompare(b.name, "it"));
 const coachById = (id) => coachList().find((c) => c.id === id) || null;
@@ -5220,22 +5229,21 @@ function tlLessonCard(t) {
 
 // Finestra "Allenatori Playtomic": nome come su Playtomic e colore delle sue lezioni
 function openPtDialog() {
+  ptPaletteFor = null;
   $("pt-name").value = "";
   renderPtDialog();
   $("pt-dialog").showModal();
 }
 function renderPtDialog() {
-  const rows = coachList().map((co) => {
+  const rows = coachList().flatMap((co) => {
     const r = el("div", "pt-coach");
     r.style.setProperty("--squad", co.color);
     const sw = el("button", "pt-color");
     sw.type = "button";
     sw.title = "Cambia colore";
-    sw.setAttribute("aria-label", `Colore di ${co.name}: tocca per cambiarlo`);
-    sw.addEventListener("click", () => {
-      const next = COACH_COLORS[(COACH_COLORS.indexOf(co.color) + 1) % COACH_COLORS.length];
-      run(() => setDoc(ptRef, { coaches: { [co.id]: { color: next } } }, { merge: true }));
-    });
+    sw.setAttribute("aria-label", `Colore di ${co.name}: tocca per sceglierne un altro`);
+    sw.setAttribute("aria-expanded", String(ptPaletteFor === co.id));
+    sw.addEventListener("click", () => { ptPaletteFor = ptPaletteFor === co.id ? null : co.id; renderPtDialog(); });
     const n = el("span", "pt-coach-name", co.name);
     const nLessons = allTrainings().filter((t) => t.lesson && t.coachId === co.id && t.date >= todayStr).length;
     const meta = el("span", "pt-coach-n", nLessons ? `${nLessons} lezion${nLessons === 1 ? "e" : "i"} in programma` : "");
@@ -5248,7 +5256,29 @@ function renderPtDialog() {
       if (sure) run(() => updateDoc(ptRef, { [`coaches.${co.id}`]: deleteField() }));
     }, "sm");
     r.append(sw, n, meta, del);
-    return r;
+    if (ptPaletteFor !== co.id) return [r];
+    const pal = el("div", "pt-palette");
+    pal.setAttribute("role", "radiogroup");
+    pal.setAttribute("aria-label", `Colore di ${co.name}`);
+    const usedBy = takenColors(co.id);
+    COACH_COLORS.forEach((c, i) => {
+      const b = el("button", "pt-swatch" + (c === co.color ? " on" : ""));
+      b.type = "button";
+      b.style.setProperty("--squad", c);
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(c === co.color));
+      const who = c !== co.color && usedBy.get(c);
+      b.setAttribute("aria-label", `Colore ${i + 1}` + (who ? ` (già di ${who})` : ""));
+      b.title = who ? `Già usato da ${who}` : "";
+      if (usedBy.has(c) && c !== co.color) { b.classList.add("used"); b.disabled = true; }
+      b.addEventListener("click", () => {
+        ptPaletteFor = null;
+        if (c !== co.color) run(() => setDoc(ptRef, { coaches: { [co.id]: { color: c } } }, { merge: true }));
+        renderPtDialog();
+      });
+      pal.append(b);
+    });
+    return [r, pal];
   });
   if (!rows.length) rows.push(el("p", "muted", "Nessun allenatore: aggiungi il primo qui sotto."));
   $("pt-coaches").replaceChildren(...rows);
@@ -5270,7 +5300,7 @@ $("pt-form").addEventListener("submit", async (e) => {
   const name = $("pt-name").value.trim().replace(/\s+/g, " ");
   if (!name) { $("pt-name").focus(); return; }
   if (coachList().some((c) => c.name.toLowerCase() === name.toLowerCase())) { toast(`${name} è già nella lista`); return; }
-  const used = new Set(coachList().map((c) => c.color));
+  const used = takenColors();
   const color = COACH_COLORS.find((c) => !used.has(c)) || COACH_COLORS[coachList().length % COACH_COLORS.length];
   const id = `c${Date.now().toString(36)}`;
   if (await run(() => setDoc(ptRef, { coaches: { [id]: { name, color } } }, { merge: true }))) {
@@ -5951,14 +5981,17 @@ function openSquadDialog(id = null) {
   $("squad-title").textContent = sq ? "Modifica squadra" : "Nuova squadra";
   $("squad-delete").hidden = !sq;
   f.elements.name.value = sq ? sq.name : "";
-  const used = new Set(squadList().map((s) => s.color));
-  const color = sq ? sq.color : SQUAD_COLORS.find((c) => !used.has(c)) || SQUAD_COLORS[0];
+  const taken = takenColors(sq ? sq.id : "");
+  const color = sq ? sq.color : SQUAD_COLORS.find((c) => !taken.has(c)) || SQUAD_COLORS[0];
   $("squad-colors").replaceChildren(...SQUAD_COLORS.map((c, i) => {
     const l = el("label", "swatch");
     l.style.setProperty("--squad", c);
     const r = el("input");
     r.type = "radio"; r.name = "color"; r.value = c; r.checked = c === color;
-    r.setAttribute("aria-label", `Colore ${i + 1}`);
+    const who = c !== color && taken.get(c); // già di un'altra squadra o di un allenatore: non si può scegliere
+    r.disabled = !!who;
+    if (who) { l.classList.add("used"); l.title = `Già usato da ${who}`; }
+    r.setAttribute("aria-label", `Colore ${i + 1}` + (who ? ` (già di ${who})` : ""));
     l.append(r);
     return l;
   }));
