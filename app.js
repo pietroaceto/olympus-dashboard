@@ -3095,6 +3095,20 @@ document.addEventListener("click", (e) => {
   const c = e.target.closest("[data-close]");
   if (c) c.closest("dialog").close();
 });
+// Tocco o clic fuori dalla finestra (sullo sfondo scurito): si chiude, come con Annulla.
+// Deve iniziare e finire fuori: trascinando o selezionando del testo dentro non si chiude per sbaglio.
+let downOutside = null;
+const outsideOf = (d, e) => {
+  if (!(d instanceof HTMLDialogElement) || !d.open) return false;
+  const r = d.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+};
+document.addEventListener("pointerdown", (e) => { downOutside = outsideOf(e.target, e) ? e.target : null; });
+document.addEventListener("click", (e) => {
+  const d = e.target;
+  if (d === downOutside && outsideOf(d, e)) d.close();
+  downOutside = null;
+});
 
 let editingPlayerId = null;
 $("add-player").addEventListener("click", () => openPlayerDialog());
