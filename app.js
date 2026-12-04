@@ -1979,6 +1979,10 @@ function renderTimeline(dates) {
       col.append(isTraining(m) ? tlTrainingCard(m) : tlCard(m));
     });
     if (!list.length) col.append(el("div", "tl-none", "Nessuna partita"));
+    // doppio clic su una parte vuota della colonna: nuova partita in quel giorno
+    const isEmptySpot = (t) => t === col || t.classList.contains("tl-none") || t.classList.contains("tl-now");
+    col.addEventListener("mousedown", (e) => { if (e.detail > 1 && isEmptySpot(e.target)) e.preventDefault(); }); // niente testo selezionato
+    col.addEventListener("dblclick", (e) => { if (isEmptySpot(e.target)) openMatchDialog(date); });
     g.append(col);
   });
   $("days").replaceChildren(g);
