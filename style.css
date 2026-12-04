@@ -1433,9 +1433,24 @@ select:not([multiple]) { -webkit-appearance: none; appearance: none; padding-rig
 :root[data-theme="dark"] .tl-train.ghost .tl-tr-names > .muted { color: color-mix(in oklab, var(--squad, var(--info)) 60%, #fff); }
 .tr-chip.unknown, .tl-tr-nm.unknown { background: transparent; border: 1px dashed var(--warn, var(--outline)); color: var(--on-surface-var); font-style: italic; }
 .tl-tr-nm.unknown::before { background: var(--warn); }
-.tl-match.tl-lesson { background: var(--surface); border-color: color-mix(in srgb, var(--squad, var(--info)) 45%, var(--outline-var));
-  border-left: 3px solid var(--squad, var(--info)); }
-.tl-lesson .tl-type-tr { background: var(--squad, var(--info)); color: #fff; padding: 0 4px; border-radius: 4px; }
+/* tabellone: le lezioni sono righe compatte dentro un blocco tenue, senza bordo né ombra,
+   così le partite (da organizzare) restano le schede che si notano per prime */
+.tl-les-grp { display: flex; flex-direction: column; padding: 2px; border-radius: 10px;
+  background: color-mix(in srgb, var(--on-surface) 4%, transparent); }
+.tl-match.tl-lesson, .tl-match.tl-lesson:hover { background: transparent; border: 0; box-shadow: none; padding: 4px 5px 5px; border-radius: 8px; gap: 2px; }
+.tl-match.tl-lesson:hover { background: color-mix(in srgb, var(--on-surface) 5%, transparent); }
+.tl-match.tl-lesson.drop-ok { box-shadow: 0 0 0 2px var(--ok); }
+.tl-match.tl-lesson.drop-no { box-shadow: 0 0 0 2px var(--error); }
+.tl-lesson + .tl-lesson { border-top: 1px solid var(--outline-var); border-radius: 0; }
+.tl-lesson .tl-time { font-weight: 600; font-size: .8125rem; color: var(--on-surface-var); }
+.tl-coach { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 3px; box-sizing: border-box;
+  border-radius: 9px; background: var(--squad, var(--info)); color: #fff; font-size: .625rem; font-weight: 700; letter-spacing: .02em; }
+.tl-les-kind { font-weight: 500; }
+.tl-les-names { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.tl-lesson .tl-slot { height: 18px; font-size: .75rem; }
+.tl-lesson .tl-slot.muted { color: var(--on-surface-var); font-style: italic; }
+.tl-lesson .tl-slot.unknown { color: var(--warn-text, var(--warn)); font-style: italic; }
+.tl-unk { flex: none; font-size: 13px; width: 13px; margin-left: -3px; }
 @media (max-width: 760px) {
   .training-card.lesson { background: var(--surface); box-shadow: var(--e1); border-color: color-mix(in srgb, var(--squad, var(--info)) 35%, transparent); border-left: 4px solid var(--squad, var(--info)); }
 }

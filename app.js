@@ -2158,12 +2158,20 @@ function renderTimeline(dates) {
     // oggi: una linea "adesso" tra le partite già iniziate e le prossime
     const nowAt = date === todayStr ? list.findIndex((m) => m.time > nowHM) : -1;
     ["available", "unavailable"].forEach((st) => { if (isAvailOpen(date, st)) col.append(tlAvailList(date, st)); });
+    let lesGrp = null; // lezioni una dopo l'altra: un solo blocco di righe compatte
     list.forEach((m, k) => {
       if (k === nowAt && k > 0) {
         const n = el("div", "tl-now");
         n.title = `Adesso, ${nowHM}`;
         col.append(n);
+        lesGrp = null;
       }
+      if (isTraining(m) && m.lesson) {
+        if (!lesGrp) { lesGrp = el("div", "tl-les-grp"); col.append(lesGrp); }
+        lesGrp.append(tlTrainingCard(m));
+        return;
+      }
+      lesGrp = null;
       col.append(isTraining(m) ? tlTrainingCard(m) : tlCard(m));
     });
     if (!list.length) col.append(el("div", "tl-none", "Nessuna partita"));
@@ -5287,6 +5295,11 @@ function lessonCard(t) {
   return c;
 }
 
+// Iniziali dell'allenatore (Marco Marinetti -> MM): sono pochi, il colore e le iniziali bastano
+const coachInitials = (name) => (name || "").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?";
+
+// Lezione nel tabellone: riga compatta (orario, allenatore, tipo) e sotto chi si allena.
+// Niente bordo colorato: le partite, che sono da organizzare, restano le più visibili
 function tlLessonCard(t) {
   const co = coachById(t.coachId);
   const ps = trainingPlayers(t);
@@ -5295,19 +5308,30 @@ function tlLessonCard(t) {
   c.tabIndex = 0;
   c.setAttribute("role", "button");
   c.setAttribute("aria-label", `${timeRange(t)}, ${lessonLabel(t).toLowerCase()}${co ? " con " + co.name : ""}`);
-  c.title = `${lessonLabel(t)}${co ? " · " + co.name : ""}${t.court ? " · " + t.court : ""}\nDa Playtomic: clic per vedere o sistemare chi si allena`;
+  c.title = `${timeRange(t)} · ${lessonLabel(t)}${co ? " · " + co.name : ""}${t.court ? " · " + t.court : ""}\nDa Playtomic: clic per vedere o sistemare chi si allena`;
   const head = el("div", "tl-mh");
-  head.append(el("span", "tl-time", t.time), el("span", "tl-type tl-type-tr", lessonLabel(t, true))); // dura sempre un'ora: basta l'inizio
+  const av = el("span", "tl-coach", co ? coachInitials(co.name) : "?");
+  av.title = co ? co.name : "Allenatore non indicato";
+  // tipo per esteso; solo "Individuale" nelle colonne strette diventa "Indiv." (Doppia e Tripla ci stanno sempre)
+  const kindName = capFirst(lessonLabel(t).replace(/^Lezione ?/, "") || "Lezione");
+  const kind = el("span", "tl-type tl-les-kind");
+  kind.append(el("span", "tl-type-l", kindName), el("span", "tl-type-s", kindName === "Individuale" ? "Indiv." : kindName));
+  head.append(el("span", "tl-time", t.time), av, kind); // dura sempre un'ora: basta l'inizio
   c.append(head);
-  c.append(el("div", "tl-tr-sq", co ? co.name : "Allenatore"));
-  const names = el("div", "tl-tr-names");
+  const names = el("div", "tl-les-names");
   ps.forEach((p) => {
-    const n = el("span", `tl-tr-nm sex-${p.sesso}`, shortName(p));
-    n.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}`;
-    names.append(n);
+    const r = el("div", `tl-slot sex-${p.sesso}`);
+    r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}`;
+    r.append(el("span", "tl-dot"), el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`), el("span", "tl-lv", fmtLevel(p.livello)));
+    names.append(r);
   });
-  lessonUnknown(t).forEach((nm) => { const n = el("span", "tl-tr-nm unknown", nm); n.title = "Non trovato tra i giocatori"; names.append(n); });
-  if (!names.children.length) names.append(el("span", "muted", "Nessuno"));
+  lessonUnknown(t).forEach((nm) => {
+    const r = el("div", "tl-slot unknown");
+    r.title = `"${nm}" non è tra i giocatori: clic sulla lezione per sistemarlo`;
+    r.append(icon("help", "tl-unk"), el("span", "tl-nm", nm));
+    names.append(r);
+  });
+  if (!names.children.length) names.append(el("div", "tl-slot muted", "Nessuno"));
   c.append(names);
   const open = () => openTrainingDialog(t.date, t);
   c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
