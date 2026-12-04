@@ -1844,9 +1844,19 @@ async function contactedNotAvailable(m, pid) {
     await u.commit();
   });
 }
-const notHereBtn = (m, pid, cls = "") => {
-  const b = iconBtn("event_busy", "Non c'è: mettilo negli indisponibili del giorno", () => contactedNotAvailable(m, pid), `sm no-btn${cls ? " " + cls : ""}`);
-  return b;
+// Contattato che risponde "ci sono": entra nella partita (stesse regole del trascinamento)
+async function contactedConfirm(m, pid) {
+  const p = state.players.get(pid);
+  if (await dropOnMatch({ pid, from: { kind: "contacted", matchId: m.id } }, m)) toast(`${fullName(p)} in partita alle ${m.time}`, 2500);
+}
+// i due pulsanti dei contattati: V verde piena = in partita, calendario barrato rosso = non c'è (negli indisponibili del giorno)
+const contactBtns = (m, pid, cls = "") => {
+  const s = cls ? " " + cls : "";
+  // "non c'è" prima, "ci sta" ultimo: la risposta più frequente resta sotto il pollice, sul bordo destro
+  return [
+    iconBtn("event_busy", "Non c'è: mettilo negli indisponibili del giorno", () => contactedNotAvailable(m, pid), `sm no-btn${s}`),
+    iconBtn("check", "Ci sta: mettilo in partita", () => contactedConfirm(m, pid), `sm yes-btn${s}`),
+  ];
 };
 
 // Togliere dal giorno cancella la disponibilità e toglie il giocatore dalle partite di quel giorno
@@ -2272,7 +2282,7 @@ function tlCard(m) {
     r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}` + (pending ? " · contattato, in attesa di risposta" : "") + " (trascinalo per spostarlo)";
     r.append(pending ? icon("call", "tl-pend") : el("span", "tl-dot"),
       el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`), el("span", "tl-lv", fmtLevel(p.livello)));
-    if (pending) r.append(notHereBtn(m, pid, "tl-no"));
+    if (pending) { const bx = el("span", "tl-ct-btns"); bx.append(...contactBtns(m, pid)); r.append(bx); }
     r.draggable = true;
     r.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, r, pid, from); });
     r.addEventListener("dragend", endDrag);
@@ -2889,9 +2899,7 @@ function contactedBox(m, ex = false) {
   if (!items.length) body.append(el("div", "empty", isMobile() ? "Tocca + per aggiungere" : "Trascina qui i giocatori contattati"));
   items.forEach((p) => body.append(playerChip(p, { kind: "contacted", matchId: m.id }, {
     onClick: () => openPlayerDialog(p.id),
-    extra: [notHereBtn(m, p.id)],
-    onRemove: () => removeFromContacted(m, p.id),
-    removeTitle: "Togli dai contattati",
+    extra: contactBtns(m, p.id),
   })));
   box.append(head, body);
 
