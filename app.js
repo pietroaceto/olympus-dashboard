@@ -233,6 +233,10 @@ const state = {
   filterDay: "",               // "" oppure indice 0–5 (lun–sab)
   filterMin: "",
   filterMax: "",
+  filterSex: "",               // "" | "M" | "F"
+  filterSide: "",              // "" | "S" | "D" (chi gioca da entrambi i lati va bene per tutti e due)
+  filterIdle: "",              // "" | giorni minimi dall'ultima partita (14, 28)
+  sortBy: "",                  // "" nome | lv-desc | lv-asc | games | last-old | last-new
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
   partners: {},                // "idA_idB" -> {g, rn, rsum, w1}: la coppia ha giocato insieme (w1 = vittorie)
   levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
@@ -636,11 +640,43 @@ for (let l = 0; l <= 7; l += 0.5) {
 $("filter-day").addEventListener("change", (e) => { state.filterDay = e.target.value; renderPlayers(); });
 $("filter-min").addEventListener("change", (e) => { state.filterMin = e.target.value; renderPlayers(); });
 $("filter-max").addEventListener("change", (e) => { state.filterMax = e.target.value; renderPlayers(); });
+$("filter-sort").addEventListener("change", (e) => { state.sortBy = e.target.value; renderPlayers(); });
+// pannello dei filtri: si apre e chiude con l'icona accanto alla ricerca
+$("filter-toggle").addEventListener("click", () => {
+  const open = $("filter-panel").hidden;
+  $("filter-panel").hidden = !open;
+  $("filter-toggle").setAttribute("aria-expanded", String(open));
+  $("filter-toggle").classList.toggle("on", open);
+});
+// Sesso, lato, "non gioca da": scelte a pulsanti
+const SEG_KEYS = { sex: "filterSex", side: "filterSide", idle: "filterIdle" };
+document.querySelectorAll("#filter-panel .fp-seg").forEach((g) => g.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]");
+  if (!b) return;
+  state[SEG_KEYS[g.dataset.filter]] = b.dataset.v;
+  renderPlayers();
+}));
 $("filter-reset").addEventListener("click", () => {
-  state.filterDay = state.filterMin = state.filterMax = "";
-  $("filter-day").value = $("filter-min").value = $("filter-max").value = "";
+  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.sortBy = state.filterSquad = "";
+  $("filter-day").value = $("filter-min").value = $("filter-max").value = $("filter-sort").value = "";
   renderPlayers();
 });
+// quanti filtri sono attivi (il numero sull'icona: si vede anche a pannello chiuso)
+function activeFilterCount() {
+  return [state.filterDay, state.filterMin || state.filterMax, state.filterSex, state.filterSide, state.filterIdle, state.filterSquad].filter((v) => v !== "").length;
+}
+function renderFilterState() {
+  document.querySelectorAll("#filter-panel .fp-seg").forEach((g) => {
+    const v = state[SEG_KEYS[g.dataset.filter]];
+    g.querySelectorAll("button[data-v]").forEach((b) => { b.classList.toggle("on", b.dataset.v === v); b.setAttribute("aria-pressed", String(b.dataset.v === v)); });
+  });
+  const n = activeFilterCount();
+  $("filter-count").hidden = !n;
+  $("filter-count").textContent = String(n);
+  $("filter-toggle").classList.toggle("active", n > 0 || state.sortBy !== "");
+  $("filter-toggle").title = n ? `Filtri e ordine (${n} attiv${n === 1 ? "o" : "i"})` : "Filtri e ordine";
+  $("filter-reset").hidden = !n && !state.sortBy;
+}
 
 /* ------------------------------------------------------------------ *
  *  Vista espansa di un giorno: finestra grande quasi quanto la pagina.
@@ -2870,6 +2906,20 @@ function zone(date, status, label, ex = false) {
   return z;
 }
 
+// "Ordina per": valore crescente (chi non ha il dato, es. mai giocato o senza livello, va in fondo)
+function sortValue(p) {
+  const h = playerHistory(p.id);
+  const last = h && h.last ? daysFrom(h.last, todayStr) : null;
+  const lv = hasLevel(p) ? Number(p.livello) : null;
+  switch (state.sortBy) {
+    case "lv-desc": return lv === null ? 1e9 : -lv;
+    case "lv-asc": return lv === null ? 1e9 : lv;
+    case "games": return -(h ? h.n : 0);
+    case "last-old": return last === null ? 1e9 : -last;
+    case "last-new": return last === null ? 1e9 : last;
+    default: return 0;
+  }
+}
 function renderPlayers() {
   const list = $("players-list");
   const banner = $("filter-banner");
@@ -2893,12 +2943,19 @@ function renderPlayers() {
   if (state.filterDay !== "") arr = arr.filter((p) => playsOnDay(p, Number(state.filterDay)));
   if (state.filterMin !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) >= Number(state.filterMin));
   if (state.filterMax !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) <= Number(state.filterMax));
+  if (state.filterSex) arr = arr.filter((p) => p.sesso === state.filterSex);
+  if (state.filterSide) arr = arr.filter((p) => p.lato === state.filterSide || p.lato === "X");
+  if (state.filterIdle) {
+    // chi ha già giocato ma non da almeno N giorni (chi non ha mai giocato non è "da richiamare")
+    const minDays = Number(state.filterIdle);
+    arr = arr.filter((p) => { const h = playerHistory(p.id); return h && h.last && daysFrom(h.last, todayStr) >= minDays; });
+  }
   if (state.search) arr = arr.filter((p) => `${p.nome} ${p.cognome}`.toLowerCase().includes(state.search));
   renderSquadBar();
   const sq = squadById(state.filterSquad);
   if (state.filterSquad && !sq) state.filterSquad = "";
   if (sq) arr = arr.filter((p) => sq.members.includes(p.id));
-  $("filter-reset").hidden = state.filterDay === "" && state.filterMin === "" && state.filterMax === "";
+  renderFilterState();
 
   // consigli: affinità con chi è già in partita (dai voti di equilibrio)
   const aff = new Map();
@@ -2915,6 +2972,10 @@ function renderPlayers() {
       if (fa !== fb) return fb - fa; // prima i più affini
       const ra = getAvail(sel.date, a.id) ? 0 : 1, rb = getAvail(sel.date, b.id) ? 0 : 1;
       if (ra !== rb) return ra - rb; // poi chi ha già risposto
+    }
+    else if (state.sortBy) {
+      const d = sortValue(a) - sortValue(b);
+      if (d) return d;
     }
     return byName(a, b);
   });

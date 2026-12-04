@@ -323,6 +323,7 @@ button.slot-empty::after { display: none; }
  *  Elementi collassabili
  * ------------------------------------------------------------------ */
 .col-head { cursor: pointer; user-select: none; }
+.col-head:not([data-collapse]) { cursor: default; } /* Giocatori: sempre aperto */
 .chev { display: inline-flex; }
 .chev::before { content: "expand_more"; font-family: "Material Symbols Outlined"; font-size: 20px; line-height: 1;
   font-feature-settings: "liga"; color: var(--on-surface-var); transition: transform .15s; }
@@ -390,6 +391,29 @@ label.check-label.off { opacity: .5; cursor: default; }
 .search input { padding-left: 40px; border-radius: 28px; background: var(--surface-2); border-color: transparent; height: 44px; }
 .search input:hover { border-color: transparent; background: var(--surface-3); }
 .search input:focus { border-color: var(--primary); }
+/* ricerca + icona dei filtri sulla stessa riga */
+.search-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.search-row .search { flex: 1; min-width: 0; margin-bottom: 0; }
+button.filter-toggle { position: relative; width: 44px; height: 44px; flex: none; border-radius: 22px; overflow: visible; }
+.filter-toggle.active { color: var(--primary); }
+.filter-toggle.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+.filter-count { position: absolute; top: -2px; right: -2px; box-shadow: 0 0 0 2px var(--surface); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--primary); color: var(--on-primary); font-size: .6875rem; font-weight: 700; line-height: 18px; text-align: center; }
+.filter-count[hidden] { display: none; }
+/* pannello dei filtri */
+.filter-panel { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; padding: 10px 10px 8px; border-radius: var(--r-md); background: var(--surface-1);
+  border: 1px solid var(--outline-var); }
+.filter-panel[hidden] { display: none; }
+.fp-row { display: flex; align-items: center; gap: 8px; }
+.fp-label { width: 84px; flex: none; font-size: .75rem; color: var(--on-surface-var); }
+.fp-seg { display: flex; flex: 1; margin: 0; min-width: 0; }
+.fp-seg button { flex: 1; height: 30px; padding: 0 6px; min-width: 0; }
+.filter-panel .filters { margin-bottom: 0; }
+.filter-panel .squad-bar { margin: 2px 0 0; }
+label.fp-sort { margin: 0; font-size: .6875rem; }
+label.fp-sort select { padding: 6px; font-size: .8125rem; }
+.fp-reset { align-self: flex-start; height: 32px; padding: 0 10px 0 6px; gap: 4px; font-size: .8125rem; }
+.fp-reset .material-symbols-outlined { font-size: 18px; margin: 0; }
 .filters { display: flex; gap: 6px; align-items: end; margin-bottom: 10px; }
 .filters label { margin: 0; flex: 1; font-size: .6875rem; }
 .filters select { padding: 6px 6px; font-size: .8125rem; }
@@ -1324,3 +1348,8 @@ label.squad-check input { width: 18px; height: 18px; margin: 0; accent-color: va
   .squad-bar { padding: 0 4px; }
   dialog.training-dialog .tr-list { max-height: 38vh; }
 }
+
+/* Menu a tendina: freccia disegnata da noi, staccata dal bordo (quella del sistema tocca il riquadro) */
+select:not([multiple]) { -webkit-appearance: none; appearance: none; padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%233f4947' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; background-size: 18px; }
+[data-theme="dark"] select:not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23bfc9c5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); }

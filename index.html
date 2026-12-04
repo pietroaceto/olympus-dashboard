@@ -103,26 +103,59 @@
             <section id="level-review" class="level-review" hidden aria-label="Livelli da rivedere"></section>
             <section id="callback" class="level-review callback" hidden aria-label="Da richiamare"></section>
           </div>
-          <h2 class="col-head" data-collapse="panel:players"><span class="chev"></span> Giocatori <span id="players-count" class="muted"></span></h2>
+          <h2 class="col-head">Giocatori <span id="players-count" class="muted"></span></h2>
           <div id="filter-banner" class="banner" hidden></div>
-          <div class="search">
-            <span class="material-symbols-outlined">search</span>
-            <input id="player-search" type="search" placeholder="Cerca giocatore…">
+          <div class="search-row">
+            <div class="search">
+              <span class="material-symbols-outlined">search</span>
+              <input id="player-search" type="search" placeholder="Cerca giocatore…">
+            </div>
+            <button id="filter-toggle" class="icon-btn filter-toggle" type="button" aria-expanded="false" aria-controls="filter-panel" title="Filtri e ordine">
+              <span class="material-symbols-outlined">tune</span><span id="filter-count" class="filter-count" hidden></span>
+            </button>
           </div>
-          <div class="filters">
-            <label>Giorno
-              <select id="filter-day"><option value="">Tutti</option></select>
+          <!-- filtri dell'elenco: si aprono con l'icona accanto alla ricerca -->
+          <div id="filter-panel" class="filter-panel" hidden>
+            <div class="fp-row"><span class="fp-label">Sesso</span>
+              <div class="seg fp-seg" data-filter="sex" role="group" aria-label="Sesso">
+                <button type="button" data-v="">Tutti</button><button type="button" data-v="M">Uomini</button><button type="button" data-v="F">Donne</button>
+              </div>
+            </div>
+            <div class="fp-row"><span class="fp-label">Lato</span>
+              <div class="seg fp-seg" data-filter="side" role="group" aria-label="Lato">
+                <button type="button" data-v="">Tutti</button><button type="button" data-v="S">SX</button><button type="button" data-v="D">DX</button>
+              </div>
+            </div>
+            <div class="fp-row"><span class="fp-label">Non gioca da</span>
+              <div class="seg fp-seg" data-filter="idle" role="group" aria-label="Non gioca da">
+                <button type="button" data-v="">Tutti</button><button type="button" data-v="14">2+ sett.</button><button type="button" data-v="28">4+ sett.</button>
+              </div>
+            </div>
+            <div class="filters">
+              <label>Giorno
+                <select id="filter-day"><option value="">Tutti</option></select>
+              </label>
+              <label>Livello da
+                <select id="filter-min"><option value="">–</option></select>
+              </label>
+              <label>a
+                <select id="filter-max"><option value="">–</option></select>
+              </label>
+            </div>
+            <label class="fp-sort">Ordina per
+              <select id="filter-sort">
+                <option value="">Nome (A–Z)</option>
+                <option value="lv-desc">Livello, dal più alto</option>
+                <option value="lv-asc">Livello, dal più basso</option>
+                <option value="games">Partite giocate, dalle più</option>
+                <option value="last-old">Ultima partita, la più lontana</option>
+                <option value="last-new">Ultima partita, la più recente</option>
+              </select>
             </label>
-            <label>Livello da
-              <select id="filter-min"><option value="">–</option></select>
-            </label>
-            <label>a
-              <select id="filter-max"><option value="">–</option></select>
-            </label>
-            <button id="filter-reset" class="icon-btn sm" title="Togli i filtri" aria-label="Togli i filtri" hidden><span class="material-symbols-outlined">filter_alt_off</span></button>
+            <!-- squadre (per gli allenamenti): toccandone una si vedono solo i suoi componenti -->
+            <div id="squad-bar" class="squad-bar"></div>
+            <button id="filter-reset" class="text-btn fp-reset" type="button" hidden><span class="material-symbols-outlined">filter_alt_off</span>Togli i filtri</button>
           </div>
-          <!-- squadre (per gli allenamenti): toccandone una si vedono solo i suoi componenti -->
-          <div id="squad-bar" class="squad-bar"></div>
           <div id="players-list"></div>
           <p class="hint">Trascina un giocatore su una partita o su “liberi” di un giorno. Trascinalo qui per toglierlo. Clicca il nome di un giorno per la vista espansa.</p>
         </aside>
