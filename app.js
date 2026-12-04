@@ -2446,9 +2446,24 @@ function matchCard(m, ex = false, detail = false) {
   matchDropTarget(card, m);
   return card;
 }
+// PC: pannello di destra chiudibile, così la settimana prende tutta la larghezza (a ogni apertura dell'app è di nuovo aperto)
+function setSideHidden(hidden) {
+  document.body.classList.toggle("side-hidden", hidden);
+  const b = $("side-toggle");
+  b.querySelector(".material-symbols-outlined").textContent = hidden ? "right_panel_open" : "right_panel_close";
+  b.setAttribute("aria-pressed", String(hidden));
+  const label = hidden ? "Mostra il pannello a destra" : "Nascondi il pannello a destra (la settimana prende tutta la larghezza)";
+  b.setAttribute("aria-label", label);
+  b.title = label;
+}
+$("side-toggle").addEventListener("click", () => setSideHidden(!document.body.classList.contains("side-hidden")));
+setSideHidden(false);
+
 function selectMatch(id) {
   state.selectedMatchId = state.selectedMatchId === id ? null : id;
   state.panelDay = null;
+  // il dettaglio della partita sta nel pannello: se era chiuso si riapre
+  if (state.selectedMatchId && !isMobile() && document.body.classList.contains("side-hidden")) setSideHidden(false);
   render();
 }
 // clic su un punto non cliccabile (sfondo, celle vuote, intestazioni): la partita selezionata si deseleziona.
