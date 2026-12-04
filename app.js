@@ -2445,14 +2445,7 @@ function matchCard(m, ex = false, detail = false) {
     b.append(document.createTextNode(text));
     return b;
   };
-  const more = iconBtn("more_vert", "Altre azioni", () => openMenu(more, [
-    { icon: "edit", label: "Modifica partita", onClick: () => openMatchDialog(m.date, m) },
-    { icon: "sticky_note_2", label: m.nota ? "Modifica nota" : "Aggiungi nota", onClick: () => openNoteDialog(m) },
-    { icon: "content_copy", label: "Copia per WhatsApp", onClick: () => copyMatch(m) },
-    ...(hasTeams(m) ? [{ icon: "group_off", label: "Togli le coppie", onClick: () => clearTeams(m) }]
-      : m.players.length === 4 ? [{ icon: "call_split", label: "Dividi in coppie", onClick: () => splitTeams(m) }] : []),
-    { icon: "delete", label: "Elimina partita", danger: true, onClick: () => deleteMatch(m) },
-  ]), "more");
+
   // la freccia apre/chiude; orario e badge selezionano la partita (filtro del pannello giocatori)
   const selected = m.id === state.selectedMatchId;
   const pick = el("button", "match-select");
@@ -2467,14 +2460,23 @@ function matchCard(m, ex = false, detail = false) {
   if (m.rating) pick.append(badge("rt", "star", String(m.rating), "Voto di equilibrio"));
   head.append(chevBtn(card, key, def, `Apri/chiudi la partita delle ${m.time}`), pick);
   // nota: nella settimana solo l'icona (testo al passaggio del mouse), clic = apri
-  if (m.nota) {
-    const unread = noteUnread(m);
-    const nb = iconBtn("sticky_note_2", "", () => openNoteDialog(m), "note-btn" + (unread ? " unread" : ""));
-    nb.title = `${unread ? "Nota nuova" : "Nota"} · ${noteAuthor(m)}\n${m.nota}`;
-    nb.setAttribute("aria-label", unread ? "Nota nuova della partita: apri" : "Nota della partita: apri");
-    head.append(nb);
-  }
-  head.append(more);
+  // azioni a vista (niente menu ⋮), da sinistra: copia, nota, elimina, modifica.
+  // Nelle colonne strette della settimana al PC solo la nota, se c'è: il resto è nel pannello della partita (clic sulla scheda).
+  const wide = detail || ex || isMobile();
+  const unread = m.nota && noteUnread(m);
+  const nb = iconBtn("sticky_note_2", "", () => openNoteDialog(m), "note-btn" + (m.nota ? " has-note" : "") + (unread ? " unread" : ""));
+  nb.title = m.nota ? `${unread ? "Nota nuova" : "Nota"} · ${noteAuthor(m)}\n${m.nota}` : "Aggiungi una nota";
+  nb.setAttribute("aria-label", m.nota ? (unread ? "Nota nuova della partita: apri" : "Nota della partita: apri") : "Aggiungi una nota alla partita");
+  if (wide) {
+    const acts = el("div", "match-acts");
+    acts.append(
+      iconBtn("content_copy", "Copia il messaggio per WhatsApp", () => copyMatch(m), "act-copy"),
+      nb,
+      iconBtn("delete", `Elimina la partita delle ${m.time}`, () => deleteMatch(m), "del-btn"),
+      iconBtn("edit", "Modifica orario e tipo", () => openMatchDialog(m.date, m), "act-edit"),
+    );
+    head.append(acts);
+  } else if (m.nota) head.append(nb);
 
   // corpo: slot dei giocatori e lista dei contattati
   const body = el("div", "match-body col-body");
@@ -2612,6 +2614,13 @@ function teamsBox(m) {
     if (i === 1) teams.append(el("span", "sr-only", "contro"));
     teams.append(teamBlock(m, tm, slots[tm]));
   });
+  // era nel menu ⋮: ora sotto le coppie, come "Dividi in coppie" sotto l'elenco
+  const b = el("button", "split-btn unsplit");
+  b.type = "button";
+  b.append(icon("group_off"), document.createTextNode("Togli le coppie"));
+  b.title = "Torna all'elenco dei giocatori (si può annullare)";
+  b.addEventListener("click", (e) => { e.stopPropagation(); clearTeams(m); });
+  teams.append(b);
   return teams;
 }
 
@@ -2661,6 +2670,8 @@ function teamBlock(m, t, freeSlots) {
   const ids = teamIds(m, t);
   // etichetta a lato: lettera, livello medio, vittoria, precedenti insieme (dettagli nel suggerimento)
   const tag = el("div", "team-tag");
+  // due gruppi: pollici e dati della coppia (al PC uno sotto l'altro, al telefono affiancati per stare in due righe)
+  const votesBox = el("div", "team-votes"), infoBox = el("div", "team-info"), extra = el("div", "team-extra");
   const info = [`Coppia ${t}`];
   // a partita giocata: la coppia si è trovata bene? (pollice su / giù, sopra la lettera)
   const votable = m.date <= todayStr && ids.length === 2;
@@ -2670,32 +2681,35 @@ function teamBlock(m, t, freeSlots) {
       const b = iconBtn(ic, `Coppia ${t}: ${lab.toLowerCase()}`, (e) => { e.stopPropagation(); voteTeam(m, t, v); }, `team-vote ${v > 0 ? "up" : "down"}`);
       b.classList.toggle("on", myVote === v);
       b.setAttribute("aria-pressed", String(myVote === v));
-      tag.append(b);
+      votesBox.append(b);
     });
   }
-  tag.append(el("span", "team-letter", t));
+  infoBox.append(el("span", "team-letter", t));
   const lv = teamLevel(ids);
-  if (lv !== null) { tag.append(el("span", "team-lv", lv.toFixed(1))); info.push(`livello medio ${lv.toFixed(1)}`); }
+  if (lv !== null) { infoBox.append(el("span", "team-lv", lv.toFixed(1))); info.push(`livello medio ${lv.toFixed(1)}`); }
   if (matchWinner(m) === t) {
     box.classList.add("won");
-    tag.append(icon("emoji_events", "team-win"));
+    extra.append(icon("emoji_events", "team-win"));
     info.push("ha vinto");
   }
   if (ids.length === 2) {
     const x = otherStats(m).partners[coupleKey(ids)];
     if (x && x.g) {
-      tag.append(el("span", "team-rec", `×${x.g}`));
+      extra.append(el("span", "team-rec", `×${x.g}`));
       info.push(`già insieme ${x.g} volt${x.g === 1 ? "a" : "e"}` + (x.w1 ? `, ${x.w1} vint${x.w1 === 1 ? "a" : "e"}` : "") +
         (x.up || x.dn ? `, trovati bene ${x.up || 0} · male ${x.dn || 0}` : ""));
     }
   }
   if (ids.length === 2 && isFav(ids[0], ids[1])) {
-    tag.append(icon("favorite", "team-fav"));
+    extra.append(icon("favorite", "team-fav"));
     info.push("compagni preferiti");
   }
+  if (extra.children.length) infoBox.append(extra);
+  if (votesBox.children.length) tag.append(votesBox);
+  tag.append(infoBox);
   tag.title = info.join(" · ");
   tag.append(el("span", "sr-only", info.join(", ")));
-  [...tag.children].slice(0, -1).filter((c) => c.tagName !== "BUTTON").forEach((c) => c.setAttribute("aria-hidden", "true"));
+  infoBox.setAttribute("aria-hidden", "true");
   const list = el("div", "team-list");
   box.append(tag, list);
   ids.forEach((pid) => {
@@ -3512,11 +3526,19 @@ function openMatchDialog(date, m = null) {
   $("match-delete").hidden = !m;
   fillTimeSlots(m ? m.time : null);
   if (m) f.elements.type.value = m.type;
+  // lettura da messaggio: solo per una partita nuova, chiusa all'apertura
+  mmParse = null;
+  $("mm-open").hidden = !!m;
+  $("mm-box").hidden = true;
+  $("mm-text").value = "";
+  $("mm-result").hidden = true;
+  $("match-save").textContent = "Salva";
   $("match-dialog").showModal();
 }
 
 $("match-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (mmParse && !editingMatch) { await applyMatchMessage(); return; }
   const fd = new FormData(e.target);
   const time = normTime(fd.get("time"));
   const type = fd.get("type");
@@ -3556,6 +3578,222 @@ $("match-form").addEventListener("submit", async (e) => {
   }
   $("match-dialog").close();
 });
+
+/* ------------------------------------------------------------------ *
+ *  Partita da un messaggio incollato
+ *  Va bene il messaggio che l'app copia per WhatsApp ("🟢 PARTITA APERTA",
+ *  "📅 Giovedì 3 dicembre 2026", "🕙 Ore 19:30", "👥 Partita mista", "🎾 Nome
+ *  Cognome", "🆚"…) ma anche uno scritto a mano: giorno e ora, poi un nome per riga.
+ *  Se in quel giorno e a quell'ora c'è già una partita (o una dello stesso giorno con
+ *  almeno due dei giocatori del messaggio) si aggiorna: entra chi manca, esce chi
+ *  non è più nel messaggio. Altrimenti se ne crea una nuova con quei giocatori.
+ * ------------------------------------------------------------------ */
+let mmParse = null;          // risultato della lettura (null = finestra normale)
+let mmKeep = new Set();      // giocatori che il messaggio toglierebbe ma si è scelto di tenere
+
+function parseMatchMessage(text) {
+  const raw = String(text).replace(/[​-‏⁠-⁤﻿­]/g, "").replace(/\r/g, "");
+  const monthNames = Object.keys(MONTHS_RE).join("|");
+  const headRe = new RegExp(`\\b([01]?\\d|2[0-3])[:.][0-5]\\d\\b|\\b(oggi|domani|dopodomani|ore)\\b|\\b(lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\\b|\\b\\d{1,2}\\s+(${monthNames})\\b|\\b\\d{1,2}\\/\\d{1,2}\\b`);
+  let type = null;
+  const head = [], groups = [[]];
+  raw.split("\n").forEach((line) => {
+    if (/🆚/u.test(line) || /^\W*(vs\.?|contro)\W*$/i.test(line)) { groups.push([]); return; }
+    // via emoji, elenchi puntati e formattazione di WhatsApp (*grassetto*, _corsivo_)
+    const l = line.replace(/[*_~]/g, "").replace(/^[^\p{L}\p{N}]+/u, "").replace(/[^\p{L}\p{N}.)]+$/u, "").trim();
+    if (!l) return;
+    const n = normText(l);
+    if (/\bpartita (aperta|chiusa|completa)\b/.test(n) || /\bcerchiamo\b|\bmanca(no)?\b|\bposti? liber/.test(n)) return;
+    const tm = n.match(/\b(mist[ao]|maschile|femminile)\b/);
+    if (tm && !headRe.test(n) && n.split(" ").length <= 3) { type = tm[1].startsWith("mist") ? "X" : tm[1] === "maschile" ? "M" : "F"; return; }
+    if (tm) type = tm[1].startsWith("mist") ? "X" : tm[1] === "maschile" ? "M" : "F";
+    if (headRe.test(n) && !groups.some((g) => g.length)) head.push(l.replace(/\b(partita|mist[ao]|maschile|femminile)\b/gi, " "));
+    else groups[groups.length - 1].push(l);
+  });
+  const names = groups.flat();
+  const r = parseTrainingMessage([head.join(" "), ...names].filter(Boolean).join("\n"));
+  r.type = type;
+  // coppie: due nomi prima di "🆚" e due dopo
+  r.teams = null;
+  if (groups.length === 2 && groups[0].length && groups[1].length) {
+    const a = parseTrainingMessage(groups[0].join("\n")).matched, b = parseTrainingMessage(groups[1].join("\n")).matched;
+    if (a.length === 2 && b.length === 2) r.teams = { A: a, B: b };
+  }
+  return r;
+}
+
+// Cosa succederebbe salvando: partita trovata (o nuova), chi entra, chi esce, chi non può entrare
+function matchMessagePlan() {
+  const r = mmParse;
+  const date = matchDate;
+  const time = normTime(timeInput.value);
+  const type = $("match-form").elements.type.value;
+  const wanted = [...new Set(r.matched)];
+  const games = allMatches().filter((m) => m.date === date);
+  let target = time ? games.find((m) => m.time === time) : null;
+  if (!target && wanted.length >= 2) target = games.find((m) => m.players.filter((id) => wanted.includes(id)).length >= 2) || null;
+  const removed = target ? target.players.filter((id) => !wanted.includes(id)) : [];
+  const out = removed.filter((id) => !mmKeep.has(id));
+  const base = target ? target.players.filter((id) => !out.includes(id)) : [];
+  const virt = { id: target ? target.id : "__nuova", date, time: target ? target.time : time, type, players: [...base], contacted: [] };
+  const added = [], refused = [];
+  let baseBad = "";
+  const need = TYPES[type].need, cnt = sexCount(base);
+  if (cnt.M > need.M || cnt.F > need.F) baseBad = `Chi resta in partita non è compatibile con una partita ${TYPES[type].label.toLowerCase()}`;
+  wanted.filter((id) => !base.includes(id)).forEach((id) => {
+    const c = time ? checkJoin(id, virt) : { ok: true };
+    if (c.ok) { virt.players.push(id); added.push(id); } else refused.push({ id, reason: c.reason });
+  });
+  const already = target ? wanted.filter((id) => base.includes(id)) : [];
+  return { target, date, time, type, added, removed, out, refused, already, final: virt.players, baseBad };
+}
+
+function readMatchMessage() {
+  const text = $("mm-text").value;
+  if (!text.trim()) { toast("Incolla prima il messaggio della partita"); return; }
+  const r = parseMatchMessage(text);
+  mmParse = r;
+  mmKeep = new Set();
+  if (r.date) { matchDate = r.date; $("match-dialog-date").textContent = fmtLong.format(parse(r.date)); }
+  if (r.time) { timeInput.value = r.time; timeInput.classList.remove("invalid"); }
+  // tipo: dal messaggio, se no quello della partita trovata, se no dai giocatori (tutte donne = femminile…)
+  const f = $("match-form").elements;
+  if (r.type) f.type.value = r.type;
+  else {
+    const found = matchMessagePlan().target;
+    if (found) f.type.value = found.type;
+    else {
+      const c = sexCount(r.matched);
+      f.type.value = c.F && !c.M ? "F" : c.F && c.M ? "X" : "M";
+    }
+  }
+  // gli indecisi tra due giocatori o sconosciuti: chi esce si tiene finché non si è scelto
+  if (r.ambiguous.length || r.unknown.length) {
+    const p = matchMessagePlan();
+    p.removed.forEach((id) => mmKeep.add(id));
+  }
+  renderMatchMessage();
+}
+
+function renderMatchMessage() {
+  const box = $("mm-result");
+  if (!mmParse) { box.hidden = true; return; }
+  const p = matchMessagePlan();
+  const r = mmParse;
+  const name = (id) => fullName(state.players.get(id));
+  const parts = [];
+  const sum = el("p", "tr-parse-sum");
+  if (p.target) {
+    sum.append(icon("sync"), document.createTextNode(`C'è già: ${dayLabel(p.date).toLowerCase()} alle ${p.target.time}, ${p.target.players.length}/4. Salvando si aggiorna.`));
+  } else {
+    sum.append(icon("add_circle"), document.createTextNode(`Partita nuova: ${dayLabel(p.date).toLowerCase()}${p.time ? ` alle ${p.time}` : ""}, ${p.final.length}/4.`));
+  }
+  parts.push(sum);
+  if (!r.date) parts.push(el("p", "mm-note", "Il giorno non è nel messaggio: resta quello della finestra."));
+  if (p.target && p.time && p.target.time !== p.time) parts.push(el("p", "mm-note", `Riconosciuta dai giocatori: l'orario resta ${p.target.time}.`));
+  if (p.baseBad) parts.push(el("p", "mm-note warn", p.baseBad));
+  const row = (label, ids, cls, onClick, title) => {
+    if (!ids.length) return;
+    const rw = el("div", "tr-parse-row");
+    rw.append(el("span", "tr-parse-tok", label));
+    ids.forEach((x) => {
+      const id = typeof x === "string" ? x : x.id;
+      const b = el("button", `tr-pick ${typeof cls === "function" ? cls(id) : cls}`, name(id));
+      b.type = "button";
+      if (typeof x !== "string") b.title = `${x.reason} (tocca per leggerlo)`;
+      else if (title) b.title = title(id);
+      if (onClick) b.addEventListener("click", () => onClick(id)); else b.disabled = true;
+      rw.append(b);
+    });
+    parts.push(rw);
+  };
+  row("Entrano:", p.added, "in");
+  row("Già dentro:", p.already, "same");
+  row("Escono:", p.removed, (id) => (mmKeep.has(id) ? "keep" : "out"), (id) => { mmKeep.has(id) ? mmKeep.delete(id) : mmKeep.add(id); renderMatchMessage(); },
+    (id) => (mmKeep.has(id) ? "Resta in partita: tocca per toglierlo" : "Esce dalla partita: tocca per tenerlo"));
+  row("Non entrano:", p.refused, "unknown", (id) => { const x = p.refused.find((y) => y.id === id); toast(`${fullName(state.players.get(id))}: ${x.reason.charAt(0).toLowerCase()}${x.reason.slice(1)}`, 4000); });
+  r.ambiguous.forEach((a) => {
+    const rw = el("div", "tr-parse-row");
+    rw.append(el("span", "tr-parse-tok", `"${a.token}" è:`));
+    a.cands.forEach((id) => {
+      const b = el("button", "tr-pick", name(id));
+      b.type = "button";
+      b.addEventListener("click", () => {
+        r.matched.push(id);
+        r.ambiguous = r.ambiguous.filter((x) => x !== a);
+        if (!r.ambiguous.length && !r.unknown.length) mmKeep = new Set();
+        renderMatchMessage();
+      });
+      rw.append(b);
+    });
+    parts.push(rw);
+  });
+  if (r.unknown.length) {
+    const rw = el("div", "tr-parse-row");
+    rw.append(el("span", "tr-parse-tok", "Non trovati:"));
+    r.unknown.forEach((tok) => { const b = el("button", "tr-pick unknown", tok); b.type = "button"; b.disabled = true; rw.append(b); });
+    parts.push(rw);
+  }
+  if (!r.matched.length && !r.ambiguous.length) parts.push(el("p", "mm-note", "Nessun giocatore riconosciuto nel messaggio."));
+  box.replaceChildren(...parts);
+  box.hidden = false;
+  $("match-save").textContent = p.target ? "Aggiorna partita" : "Crea partita";
+  $("match-dialog-title").textContent = p.target ? "Aggiorna partita" : "Nuova partita";
+}
+
+async function applyMatchMessage() {
+  const p = matchMessagePlan();
+  if (!p.time) { timeInput.classList.add("invalid"); toast("Orario non valido: scrivilo come 18:30"); return; }
+  if (p.baseBad) { toast(p.baseBad); return; }
+  if (mmParse.ambiguous.length) { toast("Scegli prima chi è chi tra i nomi uguali"); return; }
+  setMatchTime(p.time);
+  const r = mmParse;
+  const b = writeBatch(db);
+  // chi entra: segnato disponibile quel giorno, come quando lo si trascina in partita
+  p.added.forEach((pid) => { const cur = rawAvail(p.date, pid); if (!cur || cur.status !== "available") bSetAvail(b, p.date, pid, "available", "keep"); });
+  const teamsOk = r.teams && [...r.teams.A, ...r.teams.B].every((id) => p.final.includes(id)) && p.final.length === 4;
+  let ref;
+  if (p.target) {
+    const m = p.target;
+    const before = { players: [...m.players], type: m.type, teams: { ...(m.teams || {}) }, contacted: [...m.contacted] };
+    const upd = { players: p.final, type: p.type, contacted: m.contacted.filter((id) => !p.final.includes(id)) };
+    if (teamsOk) upd.teams = Object.fromEntries([...r.teams.A.map((id) => [id, "A"]), ...r.teams.B.map((id) => [id, "B"])]);
+    else p.out.forEach((id) => { upd[`teams.${id}`] = deleteField(); });
+    b.update(matchRef(m.id), upd);
+    if (!(await run(() => b.commit()))) return;
+    $("match-dialog").close();
+    const bits = [p.added.length && `${p.added.length} entra${p.added.length === 1 ? "" : "no"}`, p.out.length && `${p.out.length} esc${p.out.length === 1 ? "e" : "ono"}`].filter(Boolean);
+    undoToast(`Partita delle ${m.time} aggiornata${bits.length ? `: ${bits.join(", ")}` : ", nessun cambio"}`,
+      () => updateDoc(matchRef(m.id), before));
+    ref = { id: m.id };
+  } else {
+    ref = doc(collection(db, "matches"));
+    const data = { date: p.date, time: p.time, type: p.type, players: p.final, contacted: [], createdAt: serverTimestamp(), createdBy: auth.currentUser.email };
+    if (teamsOk) data.teams = Object.fromEntries([...r.teams.A.map((id) => [id, "A"]), ...r.teams.B.map((id) => [id, "B"])]);
+    b.set(ref, data);
+    if (!(await run(() => b.commit()))) return;
+    $("match-dialog").close();
+    toast(`Partita creata: ${dayLabel(p.date).toLowerCase()} alle ${p.time}, ${p.final.length}/4${p.refused.length ? ` (${p.refused.length} non entra${p.refused.length === 1 ? "" : "no"})` : ""}`, 4000);
+  }
+  if (p.refused.length && p.target) toast(`${p.refused.map((x) => fullName(state.players.get(x.id))).join(", ")}: ${p.refused[0].reason.toLowerCase()}`, 5000);
+  openMatchWeek({ id: ref.id, date: p.date }); // anche in un'altra settimana: il tabellone ci va e la seleziona
+}
+
+$("mm-open").addEventListener("click", () => {
+  $("mm-open").hidden = true;
+  $("mm-box").hidden = false;
+  $("mm-text").focus();
+});
+$("mm-paste").addEventListener("click", async () => {
+  try {
+    const txt = await navigator.clipboard.readText();
+    if (txt) { $("mm-text").value = txt; readMatchMessage(); }
+  } catch { toast("Non riesco a leggere gli appunti: incolla il messaggio nel riquadro (tieni premuto › Incolla)"); }
+});
+$("mm-read").addEventListener("click", () => readMatchMessage());
+// cambiando orario o tipo a mano si ricalcola (può diventare un'altra partita)
+timeInput.addEventListener("input", () => { if (mmParse) renderMatchMessage(); });
+$("match-form").elements.type.addEventListener("change", () => { if (mmParse) renderMatchMessage(); });
 
 // Seleziona la partita appena creata e la porta in vista. Se Firestore non l'ha ancora
 // consegnata, la selezione avviene all'arrivo dei dati (vedi subscribeWeek).

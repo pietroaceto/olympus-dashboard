@@ -278,6 +278,16 @@
     <form id="match-form">
       <h2 id="match-dialog-title">Nuova partita</h2>
       <p id="match-dialog-date" class="muted"></p>
+      <!-- da un messaggio incollato (anche quello che l'app copia per WhatsApp): crea la partita o aggiorna quella che esiste già -->
+      <button type="button" id="mm-open" class="text-btn mm-open"><span class="material-symbols-outlined">content_paste</span>Da un messaggio</button>
+      <div id="mm-box" class="tr-msg" hidden>
+        <textarea id="mm-text" rows="5" placeholder="Incolla qui il messaggio della partita, per esempio:&#10;Giovedì 3 dicembre ore 19:30, partita mista&#10;🎾 Mario Rossi&#10;🎾 Bianchi"></textarea>
+        <div class="tr-msg-actions">
+          <button type="button" id="mm-paste" class="text-btn"><span class="material-symbols-outlined">content_paste</span>Incolla</button>
+          <button type="button" id="mm-read" class="tonal"><span class="material-symbols-outlined">auto_fix_high</span>Leggi messaggio</button>
+        </div>
+      </div>
+      <div id="mm-result" class="tr-unknown mm-result" hidden></div>
       <div class="row2">
         <label>Orario
           <span id="time-field" class="combo">
@@ -297,7 +307,7 @@
         <button type="button" id="match-delete" class="text-btn danger" hidden>Elimina</button>
         <span class="spacer"></span>
         <button type="button" class="text-btn" data-close>Annulla</button>
-        <button type="submit" class="primary">Salva</button>
+        <button type="submit" id="match-save" class="primary">Salva</button>
       </div>
     </form>
   </dialog>
