@@ -4413,9 +4413,9 @@ $("fab").addEventListener("click", () => {
 });
 setTab(state.tab);
 
-/* Menu ⋮ in alto: le azioni che sul computer sono nella barra */
+/* Menu ⋮ in alto: collaboratori, WhatsApp, pulizia ed esci (cose che si usano di rado), al PC e al telefono */
 $("more-btn").addEventListener("click", () => openMenu($("more-btn"), [
-  { icon: "account_circle", label: auth.currentUser?.email || "Account", onClick: () => {} },
+  { icon: "account_circle", label: [state.collab[auth.currentUser?.uid]?.name, auth.currentUser?.email].filter(Boolean).join(" · ") || "Account", onClick: () => {} },
   { icon: "group", label: "Collaboratori", onClick: () => $("collab-btn").click() },
   { icon: "chat", label: "Come aprire WhatsApp", onClick: () => openWaModeMenu($("more-btn")) },
   { icon: "cleaning_services", label: "Pulizia dati vecchi", onClick: () => $("cleanup").click() },

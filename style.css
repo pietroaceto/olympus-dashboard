@@ -118,6 +118,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; min-height: calc(1.5em + 22px); text-align: left; }
 input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .row2 > label { min-width: 0; }
+/* collaboratori, pulizia ed esci si usano di rado: stanno nel menu ⋮ in alto (i pulsanti restano nascosti, il menu li richiama) */
+#collab-btn, #cleanup, #logout { display: none; }
 input[type=checkbox] { width: 18px; height: 18px; padding: 0; accent-color: var(--primary); cursor: pointer; }
 label { display: block; font-size: .75rem; color: var(--on-surface-var); margin-bottom: 12px; }
 label > input, label > select, label > textarea { margin-top: 4px; }
