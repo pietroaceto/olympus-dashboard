@@ -1,52 +1,29 @@
 /* ==================================================================
  *  Tema chiaro / scuro
- *  - Automatico: chiaro dall'alba al tramonto, scuro di notte (orari del
- *    sole calcolati per l'Italia centrale, senza chiedere la posizione).
+ *  - Automatico: segue l'impostazione del sistema (telefono o computer),
+ *    anche quando il sistema cambia da solo tra chiaro e scuro.
  *  - Il pulsante sole/luna sceglie a mano il tema opposto; la scelta vale
- *    fino al prossimo cambio di luce (alba o tramonto), poi torna automatico.
+ *    finché il sistema non cambia tema, poi torna automatico.
  *  Caricato nel <head> prima della pagina, così non si vede il "lampo" chiaro.
  * ================================================================== */
 (function () {
-  const LAT = 42.5, LON = 12.5; // Italia centrale: tra nord e sud la differenza è di pochi minuti
-  const KEY = "padel-theme-override"; // {theme: "light" | "dark", until: ms}
-  const rad = Math.PI / 180;
+  const KEY = "padel-theme-override"; // {theme: "light" | "dark", sys: tema del sistema quando è stata fatta la scelta}
+  const mq = matchMedia("(prefers-color-scheme: dark)");
+  const system = () => (mq.matches ? "dark" : "light");
 
-  // Alba e tramonto (algoritmo NOAA semplificato) per il giorno di "d", in ms
-  function sunTimes(d) {
-    const y = d.getFullYear(), m = d.getMonth(), day = d.getDate();
-    const start = Date.UTC(y, m, day);
-    const doy = Math.round((start - Date.UTC(y, 0, 0)) / 864e5);
-    const g = (2 * Math.PI / 365) * (doy - 1);
-    const eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
-    const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) -
-      0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
-    const cosHa = Math.cos(90.833 * rad) / (Math.cos(LAT * rad) * Math.cos(decl)) - Math.tan(LAT * rad) * Math.tan(decl);
-    const ha = Math.acos(Math.max(-1, Math.min(1, cosHa))) / rad;
-    return { rise: start + (720 - 4 * (LON + ha) - eq) * 60000, set: start + (720 - 4 * (LON - ha) - eq) * 60000 };
-  }
-  // Tema automatico adesso e prossimo cambio di luce
-  function auto(now = Date.now()) {
-    const today = sunTimes(new Date(now));
-    if (now < today.rise) return { theme: "dark", next: today.rise, nextKind: "alba" };
-    if (now < today.set) return { theme: "light", next: today.set, nextKind: "tramonto" };
-    const tomorrow = sunTimes(new Date(now + 864e5));
-    return { theme: "dark", next: tomorrow.rise, nextKind: "alba" };
-  }
   function readOverride() {
     try {
       const o = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (o && (o.theme === "light" || o.theme === "dark") && o.until > Date.now()) return o;
+      // valida solo se il sistema è ancora sul tema di quando è stata fatta (le vecchie scelte "fino all'alba" decadono)
+      if (o && (o.theme === "light" || o.theme === "dark") && o.sys === system()) return o;
       localStorage.removeItem(KEY);
     } catch { /* memoria non disponibile: solo automatico */ }
     return null;
   }
-  const at = (kind) => (kind === "alba" ? "all'alba" : "al tramonto");
-  const hhmm = (ms) => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
 
-  let timer = null;
   function apply() {
-    const a = auto(), o = readOverride();
-    const theme = o ? o.theme : a.theme;
+    const o = readOverride();
+    const theme = o ? o.theme : system();
     const root = document.documentElement;
     root.dataset.theme = theme;
     root.dataset.themeMode = o ? "manual" : "auto";
@@ -62,20 +39,17 @@
       const label = toDark ? "Passa al tema scuro" : "Passa al tema chiaro";
       btn.setAttribute("aria-label", label);
       btn.title = `${label}\n` + (o
-        ? `Scelto a mano fino ${at(a.nextKind)} delle ${hhmm(a.next)}, poi torna automatico`
-        : `Automatico: ${theme === "light" ? "chiaro" : "scuro"} fino ${at(a.nextKind)} delle ${hhmm(a.next)}`);
+        ? "Scelto a mano: torna automatico quando il sistema cambia tema"
+        : `Automatico: ${theme === "light" ? "chiaro" : "scuro"} come il sistema`);
       btn.classList.toggle("manual", !!o);
     }
-    clearTimeout(timer);
-    timer = setTimeout(apply, Math.min(a.next - Date.now() + 1000, 6 * 3600e3)); // al prossimo cambio di luce
   }
   function toggle() {
-    const a = auto();
     const cur = document.documentElement.dataset.theme;
     const want = cur === "dark" ? "light" : "dark";
     try {
-      if (want === a.theme) localStorage.removeItem(KEY); // tornare a quello automatico = niente scelta a mano
-      else localStorage.setItem(KEY, JSON.stringify({ theme: want, until: a.next }));
+      if (want === system()) localStorage.removeItem(KEY); // tornare a quello del sistema = niente scelta a mano
+      else localStorage.setItem(KEY, JSON.stringify({ theme: want, sys: system() }));
     } catch { /* memoria non disponibile */ }
     document.documentElement.classList.add("theme-anim");
     apply();
@@ -87,9 +61,11 @@
     apply(); // logo e pulsante esistono solo ora
     document.getElementById("theme-btn")?.addEventListener("click", toggle);
   });
-  // al ritorno sull'app (telefono in tasca, scheda in secondo piano) si ricontrolla l'ora
+  // il sistema cambia tema (a mano o da solo, es. scuro la sera): si segue subito
+  mq.addEventListener("change", apply);
+  // al ritorno sull'app (telefono in tasca, scheda in secondo piano) si ricontrolla
   document.addEventListener("visibilitychange", () => { if (!document.hidden) apply(); });
-  window.padelTheme = { toggle, apply, sunTimes };
+  window.padelTheme = { toggle, apply };
 
   // App aperta dall'icona sulla schermata Home (non dal browser): serve per la lineetta in basso dell'iPhone
   if (navigator.standalone || matchMedia("(display-mode: standalone)").matches) document.documentElement.classList.add("standalone");
