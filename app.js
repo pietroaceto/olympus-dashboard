@@ -229,7 +229,7 @@ const allMatches = () => [...state.matches, ...state.upcoming.filter((u) => !sta
 /* ------------------------------------------------------------------ *
  *  Allenamenti e squadre: dati
  *  Gli allenamenti sono documenti della raccolta "matches" con kind: "training"
- *  ({date, time, end, squadId, place, players}); arrivano con le partite e si
+ *  ({date, time, end, squadId, slotId, players}); arrivano con le partite e si
  *  tengono a parte, così non entrano mai nei conti delle partite.
  *  Le squadre stanno in notes/teams: {teams: {id: {name, color, members}}}.
  * ------------------------------------------------------------------ */
@@ -274,7 +274,7 @@ function slotGhostsOn(date) {
   return squadList().flatMap((sq) => sq.slots
     .filter((s) => s.dow === dow && !sq.skip.includes(`${date}|${s.id}`) && !slotTaken(sq, s, date))
     .map((s) => ({ ghost: true, id: `ghost:${sq.id}:${s.id}:${date}`, kind: "training", date, time: s.time, end: s.end || "",
-      squadId: sq.id, slotId: s.id, place: "", players: [] })));
+      squadId: sq.id, slotId: s.id, players: [] })));
 }
 // lo slot fisso a cui corrisponde un giorno e un orario (per il messaggio incollato)
 function slotFor(date, time, squadId = "") {
@@ -4618,8 +4618,7 @@ function tlTrainingCard(t) {
     head.append(flags);
   }
   c.append(head);
-  const what = [sq ? sq.name : "", t.place || ""].filter(Boolean).join(" · ");
-  if (what) c.append(el("div", "tl-tr-sq", what));
+  if (sq) c.append(el("div", "tl-tr-sq", sq.name));
   const names = el("div", "tl-tr-names");
   ps.forEach((p) => {
     const n = el("span", `tl-tr-nm sex-${p.sesso}`, shortName(p));
@@ -4647,8 +4646,7 @@ function trainingCard(t) {
   head.append(icon("sports", "tr-ic"), el("strong", "tr-time", timeRange(t)), el("span", "tr-tag", "Allenamento"),
     el("span", "tr-n", t.ghost ? "orario fisso" : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`));
   c.append(head);
-  const what = [sq ? sq.name : "", t.place || ""].filter(Boolean).join(" · ");
-  if (what) c.append(el("div", "tr-sq", what));
+  if (sq) c.append(el("div", "tr-sq", sq.name));
   const names = el("div", "tr-names");
   ps.forEach((p) => {
     const n = el("span", `tr-chip sex-${p.sesso}`);
@@ -4683,7 +4681,7 @@ function trainingDropTarget(card, t) {
     const p = state.players.get(d.pid);
     const ok = await run(() => t.ghost
       ? addDoc(collection(db, "matches"), { kind: "training", date: t.date, time: t.time, end: t.end || "", squadId: t.squadId, slotId: t.slotId,
-        place: "", players: [d.pid], contacted: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: auth.currentUser.email })
+        players: [d.pid], contacted: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: auth.currentUser.email })
       : updateDoc(matchRef(t.id), { players: arrayUnion(d.pid) }));
     if (ok && p) toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} all'allenamento delle ${t.time}`, 2500);
   });
@@ -4731,7 +4729,6 @@ function openTrainingDialog(date, t = null, preset = null) {
   trForm.elements.date.value = src ? src.date : date || state.mobileDay || todayStr;
   trForm.elements.time.value = src ? src.time : "";
   trForm.elements.end.value = src ? src.end || "" : "";
-  trForm.elements.place.value = t ? t.place || "" : "";
   trForm.elements.squad.value = src && squadById(src.squadId) ? src.squadId : (!t && state.filterSquad ? state.filterSquad : "");
   $("tr-search").value = "";
   let mode = "squad";
@@ -4929,7 +4926,6 @@ function readTrainingMessage() {
   if (r.time) trForm.elements.time.value = r.time;
   if (r.end) trForm.elements.end.value = r.end;
   if (r.squadId) trForm.elements.squad.value = r.squadId;
-  if (r.place) trForm.elements.place.value = r.place;
   trSel = new Set(r.matched);
   // giorno e ora di un orario fisso: squadra e fine da lì; se l'allenamento esiste già si aggiunge a quello
   const date = trForm.elements.date.value, time = normTime(trForm.elements.time.value);
@@ -4968,7 +4964,7 @@ trForm.addEventListener("submit", async (e) => {
   if (!trSel.size) { toast("Scegli almeno un giocatore che si allena"); return; }
   const hit = f.squad.value ? slotFor(date, time, f.squad.value) : null;
   const data = {
-    kind: "training", date, time, end: end || "", squadId: f.squad.value || "", slotId: hit ? hit.slot.id : "", place: f.place.value.trim(),
+    kind: "training", date, time, end: end || "", squadId: f.squad.value || "", slotId: hit ? hit.slot.id : "",
     players: [...trSel], updatedAt: serverTimestamp(),
   };
   let t = editingTraining;
@@ -5007,7 +5003,7 @@ $("training-delete").addEventListener("click", async () => {
  *             • Aquino"
  *  Giorno: oggi/domani, giorno della settimana, "1 dicembre", "1/12".
  *  Orario: 19:30, 19.30, "ore 19", "19-20:30". Il testo che resta sulla riga
- *  del titolo è la squadra (se ne esiste una con quel nome) o il luogo.
+ *  del titolo è la squadra, se ne esiste una con quel nome (il resto si ignora).
  *  Giocatori: uno per riga (anche separati da virgola), per cognome, nome,
  *  nome e cognome o nickname; si tollera una lettera sbagliata.
  * ------------------------------------------------------------------ */
@@ -5032,7 +5028,7 @@ function levenshtein(a, b) {
 function parseTrainingMessage(text, squadId = "") {
   const clean = String(text).replace(/[​-‏⁠-⁤﻿­]/g, "").replace(/\r/g, "");
   const lines = clean.split("\n").map((l) => l.replace(/^[\s•·*\-–—>]+/, "").trim()).filter(Boolean);
-  const out = { date: null, time: null, end: "", squadId: "", place: "", matched: [], ambiguous: [], unknown: [] };
+  const out = { date: null, time: null, end: "", squadId: "", matched: [], ambiguous: [], unknown: [] };
   const today = parse(todayStr);
   const isHeader = (l) => {
     const n = normText(l);
@@ -5090,11 +5086,11 @@ function parseTrainingMessage(text, squadId = "") {
   cut(/\b\d{1,2}(\/\d{1,2}(\/\d{2,4})?)?\b/g);
   const label = rest.replace(/[,;:.!·•|–—-]+/g, " ").replace(/\s+/g, " ").trim();
 
-  // squadra o luogo
+  // squadra
   if (label) {
     const nl = normText(label);
     const sq = squadList().find((s) => { const ns = normText(s.name); return ns && (nl === ns || nl.includes(ns) || ns.includes(nl)); });
-    if (sq) out.squadId = sq.id; else out.place = label;
+    if (sq) out.squadId = sq.id; // altro testo sulla riga del titolo (es. il luogo) si ignora
   }
   const squad = squadById(out.squadId || squadId);
 
