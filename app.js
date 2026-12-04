@@ -255,6 +255,7 @@ const state = {
   loaded: {},                  // {notes, todos, collab, notifs}: dati già arrivati da Firestore
   dragging: null,              // {pid, from:{kind:'panel'|'avail'|'match'|'contacted', ...}}
   squads: {},                  // notes/teams: id -> {name, color, members:[ids]} (squadre degli allenamenti)
+  pt: { coaches: {}, sync: null }, // notes/playtomic: allenatori delle lezioni e ultima importazione
   filterSquad: "",             // elenco giocatori: solo i componenti di questa squadra
   weekTr: [],                  // allenamenti della settimana mostrata (documenti "matches" con kind: "training")
   upTr: [],                    // allenamenti da oggi in poi
@@ -545,6 +546,7 @@ const todoRef = doc(db, "notes", "todo");
 const collabRef = doc(db, "notes", "collaborators");
 const notifRef = doc(db, "notes", "notifications");
 const squadsRef = doc(db, "notes", "teams"); // squadre degli allenamenti (non le coppie A/B delle partite)
+const ptRef = doc(db, "notes", "playtomic");   // allenatori Playtomic {coaches: {id: {name, color}}, sync: {...}}
 let notifFirstLoad = true;
 
 function subscribeMisc() {
@@ -607,6 +609,12 @@ function subscribeMisc() {
       if ($("squad-dialog").open) renderSquadMembers();
       if ($("training-dialog").open) { fillSquadSelect(); renderTrainingList(); }
       if ($("player-dialog").open) renderPlayerSquads();
+    }, onErr),
+    onSnapshot(ptRef, (snap) => {
+      const x = snap.exists() ? snap.data() : {};
+      state.pt = { coaches: x.coaches || {}, sync: x.sync || null };
+      render();
+      if ($("pt-dialog").open) renderPtDialog();
     }, onErr),
     onSnapshot(todoRef, (snap) => {
       state.todos = snap.exists() ? (snap.data().items || []) : [];
@@ -4763,6 +4771,7 @@ setTab(state.tab);
 $("more-btn").addEventListener("click", () => openMenu($("more-btn"), [
   { icon: "account_circle", label: [state.collab[auth.currentUser?.uid]?.name, auth.currentUser?.email].filter(Boolean).join(" · ") || "Account", onClick: () => {} },
   { icon: "group", label: "Collaboratori", onClick: () => $("collab-btn").click() },
+  { icon: "sports_tennis", label: "Allenatori Playtomic", onClick: () => openPtDialog() },
   { icon: "chat", label: "Come aprire WhatsApp", onClick: () => openWaModeMenu($("more-btn")) },
   { icon: "cleaning_services", label: "Pulizia dati vecchi", onClick: () => $("cleanup").click() },
   { icon: "logout", label: "Esci", onClick: () => signOut(auth) },
@@ -5008,6 +5017,7 @@ const timeRange = (t) => (t.end ? `${t.time}–${t.end}` : t.time);
 
 // PC: scheda dell'allenamento nel tabellone (diversa dalle partite: niente posti, l'elenco di chi si allena)
 function tlTrainingCard(t) {
+  if (t.lesson) return tlLessonCard(t);
   const sq = squadById(t.squadId);
   const ps = trainingPlayers(t);
   const c = el("div", "tl-match tl-train" + (t.ghost ? " ghost" : ""));
@@ -5044,6 +5054,7 @@ function tlTrainingCard(t) {
 
 // Telefono e vista del giorno: scheda dell'allenamento tra le partite
 function trainingCard(t) {
+  if (t.lesson) return lessonCard(t);
   const sq = squadById(t.squadId);
   const ps = trainingPlayers(t);
   const c = el("div", "training-card" + (t.ghost ? " ghost" : ""));
@@ -5069,6 +5080,264 @@ function trainingCard(t) {
   trainingDropTarget(c, t);
   return c;
 }
+
+/* ------------------------------------------------------------------ *
+ *  Lezioni da Playtomic
+ *  Documenti "matches" con kind: "training" e lesson: true, {coachId, court,
+ *  ptNames (chi si allena come scritto su Playtomic), ptUnknown (nomi non trovati)}.
+ *  Contano come allenamenti (chi è a lezione risulta occupato), ma si vedono
+ *  diverse: colore dell'allenatore, "Lezione doppia", icona della lezione.
+ *  Arrivano da Playtomic Manager con importPlaytomic (più sotto).
+ * ------------------------------------------------------------------ */
+const COACH_COLORS = ["#e5484d", "#0090ff", "#f76b15", "#8e4ec6", "#12a594", "#d6409f", "#e2a336", "#46a758"];
+const coachList = () => Object.entries(state.pt.coaches || {}).map(([id, c]) => ({ id, name: c.name || "Allenatore", color: c.color || COACH_COLORS[0] }))
+  .sort((a, b) => a.name.localeCompare(b.name, "it"));
+const coachById = (id) => coachList().find((c) => c.id === id) || null;
+const lessonSize = (t) => Math.max(t.ptSize || 0, (t.ptNames || []).length, t.players.length);
+function lessonLabel(t, short = false) {
+  const n = lessonSize(t);
+  const kind = { 1: "individuale", 2: "doppia", 3: "tripla" }[n];
+  if (short) return kind ? { 1: "Ind.", 2: "Dop.", 3: "Tri." }[n] : "Lez.";
+  return kind ? `Lezione ${kind}` : "Lezione";
+}
+const lessonUnknown = (t) => (t.ptUnknown || []).filter(Boolean);
+
+function lessonCard(t) {
+  const co = coachById(t.coachId);
+  const ps = trainingPlayers(t);
+  const c = el("div", "training-card lesson");
+  if (co) c.style.setProperty("--squad", co.color);
+  c.tabIndex = 0;
+  c.setAttribute("role", "button");
+  const head = el("div", "tr-head");
+  head.append(icon("school", "tr-ic"), el("strong", "tr-time", timeRange(t)), el("span", "tr-tag lesson-tag", lessonLabel(t)));
+  c.append(head);
+  c.append(el("div", "tr-sq", [co ? co.name : "Allenatore", t.court].filter(Boolean).join(" · ")));
+  const names = el("div", "tr-names");
+  ps.forEach((p) => {
+    const n = el("span", `tr-chip sex-${p.sesso}`);
+    n.append(el("span", "", `${p.cognome} ${p.nome}`), el("span", "tr-lv", fmtLevel(p.livello)));
+    names.append(n);
+  });
+  lessonUnknown(t).forEach((nm) => {
+    const n = el("span", "tr-chip unknown", nm);
+    n.title = "Nome di Playtomic non trovato tra i giocatori: tocca per sceglierlo";
+    names.append(n);
+  });
+  if (!names.children.length) names.append(el("span", "muted", "Nessun allievo"));
+  c.append(names);
+  c.title = "Lezione da Playtomic: tocca per vedere o sistemare chi si allena";
+  const open = () => openTrainingDialog(t.date, t);
+  c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
+  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
+  trainingDropTarget(c, t);
+  return c;
+}
+
+function tlLessonCard(t) {
+  const co = coachById(t.coachId);
+  const ps = trainingPlayers(t);
+  const c = el("div", "tl-match tl-train tl-lesson");
+  if (co) c.style.setProperty("--squad", co.color);
+  c.tabIndex = 0;
+  c.setAttribute("role", "button");
+  c.setAttribute("aria-label", `${timeRange(t)}, ${lessonLabel(t).toLowerCase()}${co ? " con " + co.name : ""}`);
+  c.title = `${lessonLabel(t)}${co ? " · " + co.name : ""}${t.court ? " · " + t.court : ""}\nDa Playtomic: clic per vedere o sistemare chi si allena`;
+  const head = el("div", "tl-mh");
+  head.append(el("span", "tl-time", t.time), el("span", "tl-type tl-type-tr", lessonLabel(t, true))); // dura sempre un'ora: basta l'inizio
+  c.append(head);
+  c.append(el("div", "tl-tr-sq", co ? co.name : "Allenatore"));
+  const names = el("div", "tl-tr-names");
+  ps.forEach((p) => {
+    const n = el("span", `tl-tr-nm sex-${p.sesso}`, shortName(p));
+    n.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}`;
+    names.append(n);
+  });
+  lessonUnknown(t).forEach((nm) => { const n = el("span", "tl-tr-nm unknown", nm); n.title = "Non trovato tra i giocatori"; names.append(n); });
+  if (!names.children.length) names.append(el("span", "muted", "Nessuno"));
+  c.append(names);
+  const open = () => openTrainingDialog(t.date, t);
+  c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
+  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
+  trainingDropTarget(c, t);
+  return c;
+}
+
+// Finestra "Allenatori Playtomic": nome come su Playtomic e colore delle sue lezioni
+function openPtDialog() {
+  $("pt-name").value = "";
+  renderPtDialog();
+  $("pt-dialog").showModal();
+}
+function renderPtDialog() {
+  const rows = coachList().map((co) => {
+    const r = el("div", "pt-coach");
+    r.style.setProperty("--squad", co.color);
+    const sw = el("button", "pt-color");
+    sw.type = "button";
+    sw.title = "Cambia colore";
+    sw.setAttribute("aria-label", `Colore di ${co.name}: tocca per cambiarlo`);
+    sw.addEventListener("click", () => {
+      const next = COACH_COLORS[(COACH_COLORS.indexOf(co.color) + 1) % COACH_COLORS.length];
+      run(() => setDoc(ptRef, { coaches: { [co.id]: { color: next } } }, { merge: true }));
+    });
+    const n = el("span", "pt-coach-name", co.name);
+    const nLessons = allTrainings().filter((t) => t.lesson && t.coachId === co.id && t.date >= todayStr).length;
+    const meta = el("span", "pt-coach-n", nLessons ? `${nLessons} lezion${nLessons === 1 ? "e" : "i"} in programma` : "");
+    const del = iconBtn("close", `Togli ${co.name}`, async () => {
+      const sure = await confirmDialog({
+        title: `Togliere ${co.name}?`,
+        text: "Le sue prenotazioni non saranno più lette come lezioni. Quelle già nel planning restano.",
+        okLabel: "Togli", icon: "person_remove", danger: true,
+      });
+      if (sure) run(() => updateDoc(ptRef, { [`coaches.${co.id}`]: deleteField() }));
+    }, "sm");
+    r.append(sw, n, meta, del);
+    return r;
+  });
+  if (!rows.length) rows.push(el("p", "muted", "Nessun allenatore: aggiungi il primo qui sotto."));
+  $("pt-coaches").replaceChildren(...rows);
+  // ultima importazione da Playtomic
+  const s = state.pt.sync;
+  const st = $("pt-status");
+  st.className = "pt-status" + (s && !s.ok ? " err" : "");
+  st.hidden = !s;
+  if (s) {
+    const at = new Date(s.at);
+    const when = `${dayLabel(fmt(at)).toLowerCase()} alle ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    st.textContent = s.ok
+      ? `Ultima importazione ${when}: ${s.lessons || 0} lezion${s.lessons === 1 ? "e" : "i"}` + (s.unknown ? ` · ${s.unknown} nom${s.unknown === 1 ? "e" : "i"} da sistemare` : "")
+      : `Ultima importazione ${when} non riuscita: ${s.msg || "errore sconosciuto"}`;
+  }
+}
+$("pt-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("pt-name").value.trim().replace(/\s+/g, " ");
+  if (!name) { $("pt-name").focus(); return; }
+  if (coachList().some((c) => c.name.toLowerCase() === name.toLowerCase())) { toast(`${name} è già nella lista`); return; }
+  const used = new Set(coachList().map((c) => c.color));
+  const color = COACH_COLORS.find((c) => !used.has(c)) || COACH_COLORS[coachList().length % COACH_COLORS.length];
+  const id = `c${Date.now().toString(36)}`;
+  if (await run(() => setDoc(ptRef, { coaches: { [id]: { name, color } } }, { merge: true }))) {
+    $("pt-name").value = "";
+    toast(`${name} aggiunto agli allenatori`, 2500);
+  }
+});
+
+/* Importazione delle prenotazioni lette da Playtomic Manager.
+ * payload: {from, to, bookings: [{id, start, end, duration, court, sport, owner, players: [nomi in ordine], notes, canceled}]}
+ * (start/end in UTC). Sono lezioni le prenotazioni di padel da 60 minuti a nome di un allenatore della lista
+ * (proprietario, altrimenti primo partecipante): chi si allena sono gli altri partecipanti più i nomi nelle note.
+ * Nel periodo importato si creano, aggiornano e tolgono le lezioni; i giocatori sistemati a mano restano
+ * finché su Playtomic non cambiano i nomi. */
+const ptNorm = (s) => normText(s).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+function ptLocal(iso) {
+  const d = new Date(/[zZ]$|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+// l'allenatore di un nome di Playtomic: stesso nome, oppure solo il cognome / nome e cognome contenuti
+function ptCoachOf(name) {
+  const w = ptNorm(name).split(" ").filter(Boolean);
+  if (!w.length) return null;
+  return coachList().find((co) => {
+    const cw = ptNorm(co.name).split(" ").filter(Boolean);
+    return cw.length && (w.every((x) => cw.includes(x)) || cw.every((x) => w.includes(x)));
+  }) || null;
+}
+// nomi nelle note: "Giulia in 2", "Lez giuli", "Rossi, Bianchi" -> nomi e (se c'è) quanti sono
+function ptNoteNames(notes) {
+  let size = 0;
+  let s = String(notes || "").replace(/(?<!\p{L})(?:in|x)\s*([1-4])(?!\d)/giu, (_, n) => { size = Number(n); return " , "; });
+  s = s.replace(/(?<!\p{L})(lez|lezione|lezioni|lesson|individuale|doppia|tripla|allenamento)(?!\p{L})\.?/giu, " ");
+  const names = s.split(/[,;\/+\n]|\s+e\s+|\s+con\s+/i)
+    .map((x) => x.replace(/[^\p{L}' ]/gu, " ").replace(/\s+/g, " ").trim())
+    .filter((x) => /\p{L}{2}/u.test(x));
+  return { names, size };
+}
+function ptTrainees(bk, coach) {
+  const parts = (bk.players || []).filter((n) => n && ptCoachOf(n)?.id !== coach.id);
+  const notes = ptNoteNames(bk.notes);
+  // un nome nelle note già tra i partecipanti ("Giulia" con "Giulia Brunelli") non si conta due volte
+  const partWords = parts.map((n) => ptNorm(n).split(" "));
+  const extra = notes.names.filter((n) => {
+    const w = ptNorm(n).split(" ");
+    return !partWords.some((pw) => w.every((x) => pw.some((y) => y.startsWith(x))));
+  });
+  const names = [], seen = new Set();
+  [...parts, ...extra].forEach((n) => { const k = ptNorm(n); if (k && !seen.has(k)) { seen.add(k); names.push(n); } });
+  const ids = [], unknown = [];
+  names.forEach((n) => {
+    const r = parseTrainingMessage(n);
+    if (r.matched.length === 1 && !r.ambiguous.length && !r.unknown.length) { if (!ids.includes(r.matched[0])) ids.push(r.matched[0]); }
+    else unknown.push(n);
+  });
+  return { names, ids, unknown, size: Math.min(4, Math.max(notes.size, names.length)) };
+}
+async function importPlaytomic(payload) {
+  const from = String(payload?.from || ""), to = String(payload?.to || "");
+  if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || !Array.isArray(payload.bookings)) throw new Error("dati di Playtomic non validi");
+  if (!coachList().length) throw new Error("nessun allenatore nella lista");
+  const existing = new Map(allTrainings().filter((t) => t.lesson && t.ptBookingId).map((t) => [t.ptBookingId, t]));
+  const found = new Set();
+  const stats = { lessons: 0, created: 0, updated: 0, removed: 0, unknown: 0 };
+  const b = writeBatch(db);
+  payload.bookings.forEach((bk) => {
+    if (!bk?.id || bk.canceled || !bk.start) return;
+    if (bk.sport && String(bk.sport).toUpperCase() !== "PADEL") return;
+    if (/calcio|calcetto|tennis/i.test(bk.court || "")) return;
+    const dur = bk.duration || (bk.end ? (new Date(bk.end + (/[zZ]$/.test(bk.end) ? "" : "Z")) - new Date(bk.start + (/[zZ]$/.test(bk.start) ? "" : "Z"))) / 60000 : 0);
+    if (Number(dur) !== 60) return;
+    const coach = ptCoachOf(bk.owner) || ptCoachOf((bk.players || [])[0]);
+    if (!coach) return;
+    const { date, time } = ptLocal(bk.start);
+    const end = hhmm(Math.floor((toMin(time) + 60) / 60) % 24, (toMin(time) + 60) % 60);
+    const tr = ptTrainees(bk, coach);
+    const id = String(bk.id);
+    found.add(id);
+    stats.lessons++;
+    stats.unknown += tr.unknown.length;
+    const ptKey = `${tr.names.map(ptNorm).sort().join("|")}#${tr.size}`;
+    const base = { kind: "training", lesson: true, coachId: coach.id, ptBookingId: id, court: String(bk.court || "").replace(/^\d+\.\s*/, ""),
+      date, time, end, ptNames: tr.names, ptSize: tr.size, ptKey, squadId: "", slotId: "" };
+    const old = existing.get(id);
+    if (!old) {
+      b.set(matchRef(`pt_${id}`), { ...base, players: tr.ids, ptUnknown: tr.unknown, contacted: [],
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: "Playtomic" });
+      stats.created++;
+      return;
+    }
+    const same = old.ptKey === ptKey;
+    if (same && ["coachId", "court", "date", "time", "end"].every((k) => old[k] === base[k])) return; // niente di nuovo
+    b.update(matchRef(old.id), { ...base, ...(same ? {} : { players: tr.ids, ptUnknown: tr.unknown }), updatedAt: serverTimestamp() });
+    stats.updated++;
+  });
+  // tolte da Playtomic (o non più lezioni): via dal planning, ma solo nel periodo letto e per gli allenatori in lista
+  const lo = from > todayStr ? from : todayStr;
+  existing.forEach((t, id) => {
+    if (found.has(id) || t.date < lo || t.date > to || !coachById(t.coachId)) return;
+    b.delete(matchRef(t.id));
+    stats.removed++;
+  });
+  b.set(ptRef, { sync: { at: Date.now(), ok: true, from, to, ...stats, msg: "" } }, { merge: true });
+  await b.commit();
+  return stats;
+}
+$("pt-import-go").addEventListener("click", async () => {
+  const box = $("pt-import");
+  let payload;
+  try { payload = JSON.parse(box.value); } catch { toast("Il testo da importare non è valido"); return; }
+  try {
+    const s = await importPlaytomic(payload);
+    box.value = "";
+    toast(`Playtomic: ${s.lessons} lezion${s.lessons === 1 ? "e" : "i"} · ${s.created} nuove, ${s.updated} cambiate, ${s.removed} tolte`, 4000);
+  } catch (err) {
+    console.error(err);
+    await setDoc(ptRef, { sync: { at: Date.now(), ok: false, msg: String(err.message || err) } }, { merge: true }).catch(() => {});
+    toast(`Importazione non riuscita: ${err.message || err}`);
+  }
+});
 
 // Trascinare un giocatore su un allenamento lo aggiunge (da partite, contattati o disponibilità resta dov'è)
 function trainingDropTarget(card, t) {
@@ -5132,6 +5401,36 @@ function openTrainingDialog(date, t = null, preset = null) {
   $("training-title").textContent = t ? "Modifica allenamento" : "Nuovo allenamento";
   $("training-delete").hidden = !t;
   $("training-skip").hidden = !trGhost;
+  // lezione da Playtomic: giorno e ora vengono da lì, qui si sistema solo chi si allena
+  const lesson = !!(t && t.lesson);
+  trForm.classList.toggle("is-lesson", lesson);
+  $("tr-mode").hidden = lesson;
+  $("tr-squad-field").hidden = lesson;
+  ["date", "time", "end"].forEach((k) => { trForm.elements[k].disabled = lesson; });
+  if (lesson) {
+    const co = coachById(t.coachId);
+    $("training-title").textContent = `${lessonLabel(t)}${co ? " · " + co.name : ""}`;
+    const box = $("tr-lesson");
+    const p1 = el("p", "tr-parse-sum");
+    p1.append(icon("sports_tennis"), document.createTextNode(`Da Playtomic${t.court ? ", " + t.court : ""}. Giorno e ora si cambiano lì.`));
+    const parts = [p1];
+    if ((t.ptNames || []).length) parts.push(el("p", "tr-lesson-names", `Su Playtomic: ${t.ptNames.join(", ")}`));
+    const unk = lessonUnknown(t);
+    if (unk.length) {
+      const rw = el("div", "tr-parse-row");
+      rw.append(el("span", "tr-parse-tok", "Non trovati:"));
+      unk.forEach((nm) => {
+        const b = el("button", "tr-pick unknown", nm);
+        b.type = "button";
+        b.title = "Cercalo nell'elenco qui sotto e spuntalo";
+        b.addEventListener("click", () => { $("tr-search").value = nm.split(" ").pop(); renderTrainingList(); $("tr-search").focus(); });
+        rw.append(b);
+      });
+      parts.push(rw);
+    }
+    box.replaceChildren(...parts);
+  }
+  $("tr-lesson").hidden = !lesson;
   fillSquadSelect();
   const src = t || preset;
   trForm.elements.date.value = src ? src.date : date || state.mobileDay || todayStr;
@@ -5363,6 +5662,13 @@ function readTrainingMessage() {
 trForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = trForm.elements;
+  if (editingTraining?.lesson) {
+    // i nomi non trovati, una volta spuntati tutti gli allievi, non si segnalano più
+    const lt = editingTraining;
+    const ok = await run(() => updateDoc(matchRef(lt.id), { players: [...trSel], ptUnknown: trSel.size >= lessonSize(lt) ? [] : lessonUnknown(lt), updatedAt: serverTimestamp() }));
+    if (ok) $("training-dialog").close();
+    return;
+  }
   const date = f.date.value;
   const time = normTime(f.time.value);
   const end = f.end.value.trim() ? normTime(f.end.value) : "";

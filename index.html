@@ -328,9 +328,10 @@
         </div>
       </div>
       <div id="tr-unknown" class="tr-unknown" hidden></div>
+      <div id="tr-lesson" class="tr-lesson" hidden></div>
       <div class="row2">
         <label>Giorno <input name="date" type="date" required></label>
-        <label>Squadra <select name="squad"></select></label>
+        <label id="tr-squad-field">Squadra <select name="squad"></select></label>
       </div>
       <div class="row2">
         <label>Inizio <input name="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" required></label>
@@ -379,6 +380,30 @@
         <span class="spacer"></span>
         <button type="button" class="text-btn" data-close>Annulla</button>
         <button type="submit" class="primary">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG ALLENATORI PLAYTOMIC: di chi sono le lezioni (prenotazioni da un'ora a loro nome) e il loro colore -->
+  <dialog id="pt-dialog" class="training-dialog">
+    <form id="pt-form">
+      <h2>Allenatori Playtomic</h2>
+      <p class="muted pt-help">Le prenotazioni da <strong>un'ora</strong> a nome di questi allenatori sono lezioni: chi si allena sono gli altri partecipanti e i nomi scritti nelle note (1 individuale, 2 doppia, 3 tripla). Scrivi il nome come compare su Playtomic; ognuno ha il suo colore nel planning.</p>
+      <div id="pt-coaches" class="pt-coaches"></div>
+      <div class="pt-add">
+        <input id="pt-name" maxlength="60" autocomplete="off" placeholder="Nome dell'allenatore su Playtomic">
+        <button type="submit" class="tonal"><span class="material-symbols-outlined">add</span>Aggiungi</button>
+      </div>
+      <p id="pt-status" class="pt-status"></p>
+      <details class="pt-import">
+        <summary>Importa da Playtomic</summary>
+        <p class="muted">Incolla le prenotazioni lette da Playtomic Manager: le lezioni del periodo si aggiornano da sole.</p>
+        <textarea id="pt-import" rows="3" spellcheck="false" autocomplete="off" placeholder='{"from": "…", "to": "…", "bookings": […]}'></textarea>
+        <button type="button" id="pt-import-go" class="tonal"><span class="material-symbols-outlined">sync</span>Importa lezioni</button>
+      </details>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="primary" data-close>Fatto</button>
       </div>
     </form>
   </dialog>
