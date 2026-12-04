@@ -875,11 +875,17 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   .panel > h2.col-head { pointer-events: none; padding: 0 4px; font-size: 1.25rem; font-weight: 500; }
   .panel > h2 .chev-btn, .panel .hint { display: none; }
   #players-list { max-height: none; overflow: visible; gap: 6px; }
-  .pcard { padding: 10px 10px 10px 12px; border-radius: 14px; background: var(--surface); }
-  .pcard-name { font-size: .9375rem; }
-  .pcard .wa { width: 36px; height: 36px; }
+  /* scheda giocatore: nome ben leggibile (17 come il testo di iOS), riga sotto a 13, tutte alte uguali */
+  #players-list { padding-bottom: 88px; } /* l'ultima scheda non resta sotto il pulsante "Giocatore" */
+  .pcard { padding: 12px 12px 12px 14px; border-radius: 14px; background: var(--surface); }
+  .pcard-top { gap: 8px; min-height: 28px; }
+  .pcard-name { font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; }
+  .pcard .wa { width: 36px; height: 36px; margin: -4px 0; } /* resta comodo da toccare ma non allunga la scheda */
   .pcard .wa svg { width: 22px; height: 22px; }
-  .pcard-meta { font-size: .75rem; margin-top: 2px; }
+  .pcard-top .chip-level, .pcard-top .side { font-size: .75rem; }
+  .pcard-meta { font-size: .8125rem; margin-top: 4px; gap: 4px 10px; align-items: center; }
+  .pcard-meta .sex .material-symbols-outlined { font-size: 16px; margin: 0; vertical-align: -3px; }
+  .pcard-note { font-size: .8125rem; margin-top: 2px; white-space: normal; }
 
   /* campi e pulsanti più comodi da toccare */
   input, select, textarea { font-size: 16px; } /* evita lo zoom automatico su iPhone */

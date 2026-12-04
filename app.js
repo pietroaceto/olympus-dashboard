@@ -3175,7 +3175,10 @@ function playerCard(p, sel, nMatches, aff = 0, rec = null) {
   if (side) top.append(side);
   top.append(el("span", "chip-level", fmtLevel(p.livello)));
   const meta = el("div", "pcard-meta");
-  meta.append(Object.assign(el("span", "sex", p.sesso === "M" ? "♂" : "♀"), { title: p.sesso === "M" ? "Uomo" : "Donna" }));
+  // icona e non il simbolo ♂/♀: su iPhone il simbolo usa un altro carattere e scende sotto la riga
+  const sx = Object.assign(el("span", "sex"), { title: p.sesso === "M" ? "Uomo" : "Donna" });
+  sx.append(icon(p.sesso === "M" ? "male" : "female"));
+  meta.append(sx);
   if (hasHabit(p)) meta.append(el("span", "habit", habitSummary(p)));
   if (sel) {
     const a = getAvail(sel.date, p.id);
