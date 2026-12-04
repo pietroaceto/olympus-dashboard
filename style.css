@@ -63,8 +63,8 @@ body { margin: 0; font: 14px/1.43 Roboto, system-ui, "Segoe UI", sans-serif; let
 [hidden] { display: none !important; }
 h1 { font-size: 1.375rem; font-weight: 400; margin: 0; display: flex; align-items: center; gap: 8px; }
 h2 { font-size: 1rem; font-weight: 500; margin: 0 0 8px; }
-/* logo: simbolo + scritta "Padel Planner" con il font e i colori del marchio */
-.logo { width: 40px; height: 40px; display: block; margin-right: -4px; }
+/* logo: simbolo + scritta "Olympus Planner" con il font e i colori del marchio */
+.logo { width: 40px; height: 40px; display: block; object-fit: contain; margin-right: 4px; }
 .wordmark { font-family: Montserrat, "Segoe UI", system-ui, sans-serif; font-size: 1.45rem; letter-spacing: -.5px; white-space: nowrap; }
 .wordmark b { font-weight: 800; color: var(--brand-dark); }
 .wordmark span { font-weight: 500; color: var(--brand); }

@@ -53,7 +53,7 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = theme === "dark" ? "#2c302f" : "#006a60";
     document.querySelectorAll("img.logo").forEach((img) => {
-      img.src = theme === "dark" ? "logo/padel-plan-simbolo-verde-scuro.svg" : "logo/padel-plan-simbolo-verde.svg";
+      img.src = theme === "dark" ? "logo/olympus-simbolo-verde-scuro.svg" : "logo/olympus-simbolo-verde.svg";
     });
     const btn = document.getElementById("theme-btn");
     if (btn) {

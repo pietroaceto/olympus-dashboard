@@ -1,4 +1,4 @@
-# Padel Planner (Firebase + Firestore)
+# Olympus Planner (Firebase + Firestore)
 
 Web app per organizzare le partite di padel di un centro sportivo.
 HTML/CSS/JS puro, nessuna build.

@@ -47,7 +47,7 @@ Terminologia in uso: Partita, Giocatore, Disponibili / Indisponibili, Contattati
 
 ## Brand Commitments
 
-Nome attuale "Padel Planner", con logo e simbolo in `logo/` e icone in `icons/`. Non sono stati indicati come vincolanti: si possono rivedere.
+Nome attuale "Olympus Planner" (prima "Padel Planner"), con logo e simbolo in `logo/` e icone in `icons/`. Non sono stati indicati come vincolanti: si possono rivedere.
 
 ## Evidence on Hand
 

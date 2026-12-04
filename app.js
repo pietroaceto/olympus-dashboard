@@ -3767,7 +3767,7 @@ function mentionsIn(text) {
   return out;
 }
 
-const NOTIFY_TEXT = (c) => `Ciao ${c.name}, hai nuove consegne su Padel Planner!`;
+const NOTIFY_TEXT = (c) => `Ciao ${c.name}, hai nuove consegne su Olympus Planner!`;
 
 function notifyCollab(uid) {
   const c = state.collab[uid];
