@@ -1179,6 +1179,15 @@ select.fav-add { margin: 0; }
   .tl-ct-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tl-ct-toggle.open .tl-ct-chev { transform: rotate(90deg); }
   .tl-ct-list { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; padding-left: 8px; }
+  /* senza contattati: riga sottile e tenue, che diventa il punto dove riportarli */
+  .tl-ct { border-radius: 5px; }
+  .tl-ct.drop-ok { box-shadow: 0 0 0 2px var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+  .tl-ct.drop-no { box-shadow: 0 0 0 2px var(--error); }
+  button.tl-ct-none { width: 100%; height: 18px; margin-top: 5px; padding: 0 6px 0 4px; gap: 5px; justify-content: flex-start; border-radius: 4px;
+    border: 1px dashed var(--outline-var); background: transparent; color: var(--on-surface-var); font-size: .6875rem; font-weight: 500; letter-spacing: 0; }
+  button.tl-ct-none .material-symbols-outlined { margin: 0; font-size: 12px; width: 12px; flex: none; }
+  button.tl-ct-none:hover { color: var(--on-info-container); border-color: currentColor; }
+  .tl-ct.drop-ok button.tl-ct-none { border-color: transparent; color: var(--on-surface); }
   button.tl-slot.empty { height: 20px; padding: 0; background: transparent; color: var(--on-surface-var); font-weight: 400; font-style: italic;
     font-size: .75rem; letter-spacing: 0; justify-content: flex-start; }
   button.tl-slot.empty .tl-dot { background: transparent; border: 1px dashed currentColor; }
@@ -1480,3 +1489,10 @@ button.icon-btn.no-btn:hover { background: color-mix(in srgb, var(--error) 12%, 
   .contacted .chip { min-height: 48px; padding-right: 4px; }
   .contacted .chip .icon-btn.sm:is(.yes-btn, .no-btn) { width: 40px; height: 40px; }
 }
+/* in partita ma arrivato dai contattati: si può rimettere in attesa di risposta */
+button.icon-btn.back-ct-btn { color: var(--info); }
+button.icon-btn.back-ct-btn:hover { background: color-mix(in srgb, var(--info) 12%, transparent); }
+/* su PC si rimette tra i contattati trascinandolo: il pulsante c'è solo al telefono */
+@media (min-width: 761px) { button.icon-btn.back-ct-btn { display: none; } }
+/* al telefono la riga "nessun contattato" non serve: si riporta tra i contattati dal pulsante sulla scheda */
+@media (max-width: 760px) { button.tl-ct-none { display: none; } }

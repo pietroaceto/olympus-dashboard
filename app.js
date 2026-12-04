@@ -795,10 +795,11 @@ function checkJoin(pid, m, excludeMatchId = null) {
 }
 
 // Un giocatore può essere aggiunto ai contattati della partita m?
-function checkContact(pid, m) {
+// fromMatchId: da dove arriva (se è già in questa partita, tornare tra i suoi contattati va bene)
+function checkContact(pid, m, fromMatchId = null) {
   const p = state.players.get(pid);
   if (!p) return { ok: false, reason: "Giocatore non trovato" };
-  if (m.players.includes(pid)) return { ok: false, reason: "È già in questa partita", same: true };
+  if (m.players.includes(pid)) return fromMatchId === m.id ? { ok: true } : { ok: false, reason: "È già in questa partita", same: true };
   if (m.contacted.includes(pid)) return { ok: false, reason: "È già tra i contattati", same: true };
   if (TYPES[m.type].need[p.sesso] === 0) {
     const who = p.sesso === "M" ? "uomini" : "donne";
@@ -1719,7 +1720,10 @@ async function dropOnMatch(d, m, team = null) {
   const cur = rawAvail(m.date, pid);
   if (!cur || cur.status !== "available") bSetAvail(b, m.date, pid, "available", "keep");
   // se era tra i contattati di questa partita, ora è un giocatore confermato
-  b.update(matchRef(m.id), { players: arrayUnion(pid), contacted: arrayRemove(pid), [`teams.${pid}`]: t || deleteField() });
+  // chi arriva dai contattati di questa stessa partita resta segnato: si può rimettere tra i contattati
+  const fromCt = from.kind === "contacted" && from.matchId === m.id;
+  b.update(matchRef(m.id), { players: arrayUnion(pid), contacted: arrayRemove(pid), [`teams.${pid}`]: t || deleteField(),
+    ctConfirmed: fromCt ? arrayUnion(pid) : arrayRemove(pid) });
   const ok = await run(() => b.commit());
   const tr = trainingOf(m.date, pid);
   if (ok && tr) {
@@ -1737,6 +1741,8 @@ async function dropOnMatch(d, m, team = null) {
 // Lista dei contattati di una partita: non cambia la disponibilità del giocatore
 async function dropOnContacted(d, m) {
   const { pid, from } = d;
+  // dalla partita ai suoi stessi contattati: messo in partita per errore, torna in attesa di risposta
+  if (from.kind === "match" && from.matchId === m.id) return backToContacted(m, pid);
   const chk = checkContact(pid, m);
   if (!chk.ok) { if (!chk.same) toast(chk.reason); return false; }
   const b = writeBatch(db);
@@ -1809,7 +1815,7 @@ const tolto = (p) => (p && p.sesso === "F" ? "tolta" : "tolto");
 
 async function removeFromMatch(m, pid) {
   const p = state.players.get(pid);
-  if (!(await run(() => updateDoc(matchRef(m.id), { players: arrayRemove(pid) })))) return;
+  if (!(await run(() => updateDoc(matchRef(m.id), { players: arrayRemove(pid), ctConfirmed: arrayRemove(pid) })))) return;
   undoToast(`${fullName(p)} ${tolto(p)} dalla partita delle ${m.time}`, async () => {
     const cur = matchById(m.id);
     if (!cur) throw new Error("la partita non c'è più");
@@ -1847,8 +1853,28 @@ async function contactedNotAvailable(m, pid) {
 // Contattato che risponde "ci sono": entra nella partita (stesse regole del trascinamento)
 async function contactedConfirm(m, pid) {
   const p = state.players.get(pid);
-  if (await dropOnMatch({ pid, from: { kind: "contacted", matchId: m.id } }, m)) toast(`${fullName(p)} in partita alle ${m.time}`, 2500);
+  if (!(await dropOnMatch({ pid, from: { kind: "contacted", matchId: m.id } }, m))) return;
+  undoToast(`${fullName(p)} in partita alle ${m.time}`, async () => { await backToContacted(m, pid, true); });
 }
+// Messo in partita per errore: esce dalla partita (e dalla coppia) e torna tra i contattati, in attesa di risposta
+const wasContacted = (m, pid) => (m.ctConfirmed || []).includes(pid);
+async function backToContacted(m, pid, quiet = false) {
+  const p = state.players.get(pid);
+  const team = teamOf(m, pid);
+  const upd = { players: arrayRemove(pid), contacted: arrayUnion(pid), ctConfirmed: arrayRemove(pid), [`teams.${pid}`]: deleteField() };
+  if (quiet) { await updateDoc(matchRef(m.id), upd); return true; } // annullamento: gli errori li mostra già l'avviso
+  if (!(await run(() => updateDoc(matchRef(m.id), upd)))) return false;
+  undoToast(`${fullName(p)} di nuovo tra i contattati delle ${m.time}`, async () => {
+    const cur = matchById(m.id);
+    if (!cur) throw new Error("la partita non c'è più");
+    if (cur.players.length >= 4) throw new Error("nel frattempo la partita è stata completata");
+    await updateDoc(matchRef(m.id), { players: arrayUnion(pid), contacted: arrayRemove(pid), ctConfirmed: arrayUnion(pid),
+      ...(team ? { [`teams.${pid}`]: team } : {}) });
+  });
+  return true;
+}
+const backToCtBtn = (m, pid, cls = "") =>
+  iconBtn("phone_callback", "Rimettilo tra i contattati (messo in partita per errore)", () => backToContacted(m, pid), `sm back-ct-btn${cls ? " " + cls : ""}`);
 // i due pulsanti dei contattati: V verde piena = in partita, calendario barrato rosso = non c'è (negli indisponibili del giorno)
 const contactBtns = (m, pid, cls = "") => {
   const s = cls ? " " + cls : "";
@@ -2314,7 +2340,9 @@ function tlCard(m) {
     for (let k = m.players.length; k < 4; k++) slots.append(emptyRow()); // i posti restano liberi finché nessuno conferma
   }
   c.append(slots);
-  // contattati (in attesa di risposta): sotto i posti, chiusi in una riga che si apre con la freccia
+  // contattati (in attesa di risposta): sotto i posti, chiusi in una riga che si apre con la freccia.
+  // Tutta la zona accetta il trascinamento: un giocatore della partita torna tra i contattati
+  const ctZone = el("div", "tl-ct");
   if (!full && m.contacted.length) {
     // aperta di default; se si svuota e poi torna qualcuno, si riapre anche se era stata chiusa a mano
     if (contactedSeen.get(m.id) === 0) state.contactedOpen.delete(m.id);
@@ -2330,12 +2358,41 @@ function tlCard(m) {
       state.contactedOpen.set(m.id, !open);
       render();
     });
-    c.append(tg);
+    ctZone.append(tg);
     if (open) {
       const ct = el("div", "tl-ct-list");
       m.contacted.forEach((id) => ct.append(row(id, asContact, true)));
-      c.append(ct);
+      ctZone.append(ct);
     }
+  } else if (!full || m.players.some((id) => wasContacted(m, id))) {
+    // nessun contattato: una riga sottile, che resta il punto dove riportarli trascinandoli
+    const none = el("button", "tl-ct-none");
+    none.type = "button";
+    none.title = "Nessun contattato: trascina qui un giocatore per segnarlo come contattato";
+    none.append(icon("call", "tl-pend"), el("span", "tl-ct-txt", "0 contattati"));
+    none.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "contacted", matchId: m.id }); });
+    ctZone.append(none);
+  }
+  if (ctZone.childNodes.length) {
+    ctZone.addEventListener("dragover", (e) => {
+      const d = state.dragging;
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      c.classList.remove("drop-ok", "drop-no");
+      const chk = checkContact(d.pid, m, d.from.kind === "match" ? d.from.matchId : null);
+      ctZone.classList.toggle("drop-ok", chk.ok);
+      ctZone.classList.toggle("drop-no", !chk.ok && !chk.same);
+    });
+    ctZone.addEventListener("dragleave", (e) => { if (!ctZone.contains(e.relatedTarget)) ctZone.classList.remove("drop-ok", "drop-no"); });
+    ctZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const d = state.dragging;
+      clearDropClasses();
+      if (d) dropOnContacted(d, m);
+    });
+    c.append(ctZone);
   }
   contactedSeen.set(m.id, m.contacted.length);
   c.addEventListener("click", () => selectMatch(m.id));
@@ -2709,7 +2766,7 @@ function matchChip(p, m, extra = []) {
     onClick: () => openPlayerDialog(p.id),
     onRemove: () => removeFromMatch(m, p.id),
     removeTitle: "Togli dalla partita",
-    extra,
+    extra: wasContacted(m, p.id) ? [...extra, backToCtBtn(m, p.id)] : extra,
   });
 }
 
@@ -2910,7 +2967,7 @@ function contactedBox(m, ex = false) {
     if (!d) return;
     e.preventDefault();
     e.stopPropagation();
-    const chk = checkContact(d.pid, m);
+    const chk = checkContact(d.pid, m, d.from.kind === "match" ? d.from.matchId : null);
     box.classList.toggle("drop-ok", chk.ok);
     box.classList.toggle("drop-no", !chk.ok && !chk.same);
   });
