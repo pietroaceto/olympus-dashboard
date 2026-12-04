@@ -1880,7 +1880,7 @@ const contactBtns = (m, pid, cls = "") => {
   const s = cls ? " " + cls : "";
   // "non c'è" prima, "ci sta" ultimo: la risposta più frequente resta sotto il pollice, sul bordo destro
   return [
-    iconBtn("event_busy", "Non c'è: mettilo negli indisponibili del giorno", () => contactedNotAvailable(m, pid), `sm no-btn${s}`),
+    iconBtn("person_off", "Non c'è: mettilo negli indisponibili del giorno", () => contactedNotAvailable(m, pid), `sm no-btn${s}`),
     iconBtn("check", "Ci sta: mettilo in partita", () => contactedConfirm(m, pid), `sm yes-btn${s}`),
   ];
 };

@@ -13,7 +13,6 @@
   --error: #ba1a1a; --error-container: #ffdad6;
   --male: #3b6fd8; --female: #c2378a;
   --ok: #2e7d32; --ok-container: #dcefdc; --warn: #b26a00; --warn-container: #ffe7c2;
-  --answer-yes: #2b8a4e; --on-answer-yes: #fff; /* "ci sta" dei contattati: pieno, l'icona bianca resta leggibile */
   --info: #00639b; --info-container: #d6ecff;
   /* testo sopra i contenitori colorati, colori di stato e accenti */
   --on-ok-container: #13461a; --on-warn-container: #5c3a00; --on-info-container: #003352; --on-error-container: #690005;
@@ -41,7 +40,6 @@
   --error: #ffb4ab; --error-container: #5c3936; --on-error: #690005; --on-error-container: #ffdad6;
   --male: #8fb2ff; --female: #ff8fc6;
   --ok: #8fd694; --ok-container: #34503a; --on-ok-container: #c0efc2;
-  --answer-yes: #3a9a5c; --on-answer-yes: #fff;
   --warn: #ffb95c; --warn-container: #594a32; --on-warn-container: #ffddb3; --warn-text: #ffb95c;
   --info: #93ccff; --info-container: #304a5e; --on-info-container: #cde5ff;
   --up: #8fd694;
@@ -1474,20 +1472,30 @@ label.swatch.used input { cursor: not-allowed; }
 .pt-import p { margin: 8px 0; font-size: .8125rem; }
 .pt-import textarea { width: 100%; box-sizing: border-box; font: .75rem/1.4 ui-monospace, monospace; resize: vertical; }
 .pt-import button { margin-top: 8px; }
-/* Contattati: due risposte con peso diverso.
-   "Ci sta" è l'azione principale: cerchio verde pieno, ultimo a destra (sotto il pollice).
-   "Non c'è" è secondaria e si può annullare: solo contorno e icona rossi, niente riempimento. */
-button.icon-btn.yes-btn { background: var(--answer-yes); color: var(--on-answer-yes); }
-button.icon-btn.yes-btn:hover { background: color-mix(in srgb, var(--answer-yes) 86%, #000); }
-button.icon-btn.no-btn { background: transparent; color: var(--error); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--error) 55%, transparent); }
-button.icon-btn.no-btn:hover { background: color-mix(in srgb, var(--error) 12%, transparent); }
-:is(button.icon-btn.yes-btn, button.icon-btn.no-btn):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.contacted .chip .icon-btn.no-btn { margin-left: 10px; } /* staccato da lato e livello: due gruppi, dati e risposte */
-.contacted .chip .icon-btn.yes-btn { margin-left: 6px; }
-.contacted .chip .icon-btn.sm:is(.yes-btn, .no-btn) .material-symbols-outlined { font-size: 20px; font-variation-settings: "wght" 500; }
+/* Contattati: "non c'è" e "ci sta" sono icone semplici come la ✕ e le altre azioni,
+   riconoscibili solo dal colore del simbolo; il cerchio colorato compare al passaggio.
+   "Non c'è" usa la stessa persona barrata degli indisponibili. */
+button.icon-btn.yes-btn { background: transparent; color: var(--ok); }
+button.icon-btn.no-btn { background: transparent; color: var(--error); }
+@media (hover: hover) {
+  button.icon-btn.yes-btn:hover { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+  button.icon-btn.no-btn:hover { background: color-mix(in srgb, var(--error) 14%, transparent); }
+}
+:is(button.icon-btn.yes-btn, button.icon-btn.no-btn):active { background: color-mix(in srgb, currentColor 18%, transparent); }
+:is(button.icon-btn.yes-btn, button.icon-btn.no-btn):focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+:is(button.icon-btn.yes-btn, button.icon-btn.no-btn) .material-symbols-outlined { font-variation-settings: "wght" 500; }
+.contacted .chip .icon-btn.no-btn { margin-left: 8px; } /* staccato da lato e livello: due gruppi, dati e risposte */
+.contacted .chip .icon-btn.yes-btn { margin-left: 0; }
+@media (min-width: 761px) {
+  /* PC: stessa misura della ✕ dei giocatori in partita */
+  .contacted .chip:has(.yes-btn) { min-height: 32px; padding-right: 2px; }
+  .contacted .chip .icon-btn.sm:is(.yes-btn, .no-btn) { width: 28px; height: 28px; }
+  .contacted .chip .icon-btn.sm:is(.yes-btn, .no-btn) .material-symbols-outlined { font-size: 18px; }
+}
 @media (max-width: 760px) {
   .contacted .chip { min-height: 48px; padding-right: 4px; }
   .contacted .chip .icon-btn.sm:is(.yes-btn, .no-btn) { width: 40px; height: 40px; }
+  .contacted .chip .icon-btn.sm:is(.yes-btn, .no-btn) .material-symbols-outlined { font-size: 22px; }
 }
 /* in partita ma arrivato dai contattati: si può rimettere in attesa di risposta */
 button.icon-btn.back-ct-btn { color: var(--info); }
