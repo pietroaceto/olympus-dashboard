@@ -3243,8 +3243,10 @@ document.addEventListener("click", (e) => {
 let editingPlayerId = null;
 $("add-player").addEventListener("click", () => openPlayerDialog());
 
-function openPlayerDialog(pid = null) {
+let onPlayerCreated = null; // chi ha aperto "Nuovo giocatore" e vuole sapere l'id (es. nome di Playtomic non trovato)
+function openPlayerDialog(pid = null, prefill = null, onCreated = null) {
   editingPlayerId = pid;
+  onPlayerCreated = onCreated;
   const f = $("player-form");
   f.reset();
   const p = pid ? state.players.get(pid) : null;
@@ -3260,6 +3262,9 @@ function openPlayerDialog(pid = null) {
     f.elements.note.value = p.note || "";
     f.elements.lato.value = p.lato || "";
     f.elements.adatta.checked = !!p.adatta;
+  } else if (prefill) {
+    f.elements.nome.value = prefill.nome || "";
+    f.elements.cognome.value = prefill.cognome || "";
   }
   syncAdatta();
   renderAvailRows(p);
@@ -3445,6 +3450,8 @@ $("player-form").addEventListener("submit", async (e) => {
   const pid = editingPlayerId || newRef?.id;
   if (pid && !(await syncPlayerSquads(pid, readPlayerSquads()))) return;
   $("player-dialog").close();
+  if (newRef && onPlayerCreated) onPlayerCreated(newRef.id);
+  onPlayerCreated = null;
 });
 
 $("player-delete").addEventListener("click", async () => {
@@ -5102,6 +5109,54 @@ function lessonLabel(t, short = false) {
 }
 const lessonUnknown = (t) => (t.ptUnknown || []).filter(Boolean);
 
+// Nome di Playtomic che non è tra i giocatori: si crea il giocatore (nome e cognome già scritti)
+// e lo si mette subito nella lezione al posto del nome non trovato
+const capWords = (s) => s.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+// Nome di Playtomic sistemato: il giocatore entra nella lezione e il nome esce dai "non trovati"
+async function assignLessonName(t, nm, pid, rowEl) {
+  trSel.add(pid);
+  renderTrainingList();
+  rowEl?.remove();
+  const ok = await run(() => updateDoc(matchRef(t.id), { players: arrayUnion(pid), ptUnknown: arrayRemove(nm), updatedAt: serverTimestamp() }));
+  if (!ok) return false;
+  t.ptUnknown = lessonUnknown(t).filter((x) => x !== nm);
+  if (!t.ptUnknown.length) $("tr-lesson").querySelector(".tr-unk-list")?.remove();
+  return true;
+}
+function newPlayerFromLesson(t, nm, rowEl) {
+  const w = capWords(nm.trim().replace(/\s+/g, " ")).split(" ");
+  const prefill = { nome: w[0] || "", cognome: w.slice(1).join(" ") };
+  openPlayerDialog(null, prefill, async (pid) => {
+    if (!(await assignLessonName(t, nm, pid, rowEl))) return;
+    const p = state.players.get(pid);
+    toast(`${p ? `${p.nome} ${p.cognome}` : nm} creato e aggiunto alla lezione`, 2500);
+  });
+  const f = $("player-form");
+  (prefill.cognome ? f.elements.sesso : f.elements.cognome).focus();
+}
+// Giocatori simili a un nome non trovato: stesso nome o cognome, inizio del nome ("giuli" -> Giulia),
+// una lettera sbagliata. I più somiglianti per primi, al massimo 4.
+const PT_FILLER = new Set(["amico", "amica", "di", "del", "della", "lez", "lezione", "con", "e", "in"]);
+function ptSuggest(nm, t) {
+  const words = ptNorm(nm).split(" ").filter((w) => w.length >= 2 && !PT_FILLER.has(w));
+  if (!words.length) return [];
+  const taken = new Set(t.players);
+  return [...state.players.values()].filter((p) => !taken.has(p.id)).map((p) => {
+    const parts = [ptNorm(p.nome), ptNorm(p.cognome), ptNorm(p.nickname || "")].filter(Boolean).flatMap((x) => [x, ...x.split(" ")]);
+    let score = 0;
+    words.forEach((w) => {
+      let best = 0;
+      parts.forEach((x) => {
+        if (x === w) best = Math.max(best, 3);
+        else if (w.length >= 3 && x.startsWith(w)) best = Math.max(best, 2);
+        else if (w.length >= 4 && levenshtein(w, x) <= (w.length >= 7 ? 2 : 1)) best = Math.max(best, 1);
+      });
+      score += best;
+    });
+    return { p, score };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.p.cognome.localeCompare(b.p.cognome, "it")).slice(0, 4).map((x) => x.p);
+}
+
 function lessonCard(t) {
   const co = coachById(t.coachId);
   const ps = trainingPlayers(t);
@@ -5121,7 +5176,7 @@ function lessonCard(t) {
   });
   lessonUnknown(t).forEach((nm) => {
     const n = el("span", "tr-chip unknown", nm);
-    n.title = "Nome di Playtomic non trovato tra i giocatori: tocca per sceglierlo";
+    n.title = "Nome di Playtomic non trovato tra i giocatori: tocca per sceglierlo o crearlo";
     names.append(n);
   });
   if (!names.children.length) names.append(el("span", "muted", "Nessun allievo"));
@@ -5417,16 +5472,34 @@ function openTrainingDialog(date, t = null, preset = null) {
     if ((t.ptNames || []).length) parts.push(el("p", "tr-lesson-names", `Su Playtomic: ${t.ptNames.join(", ")}`));
     const unk = lessonUnknown(t);
     if (unk.length) {
-      const rw = el("div", "tr-parse-row");
-      rw.append(el("span", "tr-parse-tok", "Non trovati:"));
+      const wrap = el("div", "tr-unk-list");
+      wrap.append(el("span", "tr-parse-tok", "Non trovati:"));
       unk.forEach((nm) => {
+        const row = el("div", "tr-parse-row tr-unk-row");
+        const g = el("span", "tr-unk");
         const b = el("button", "tr-pick unknown", nm);
         b.type = "button";
         b.title = "Cercalo nell'elenco qui sotto e spuntalo";
         b.addEventListener("click", () => { $("tr-search").value = nm.split(" ").pop(); renderTrainingList(); $("tr-search").focus(); });
-        rw.append(b);
+        const add = iconBtn("person_add", `Crea ${nm} come nuovo giocatore`, () => newPlayerFromLesson(t, nm, row), "sm tr-unk-add");
+        add.title = "Non c'è: crealo come nuovo giocatore";
+        g.append(b, add);
+        row.append(g);
+        // giocatori già nel database che potrebbero essere lui/lei (nome incompleto o scritto diverso)
+        const sug = ptSuggest(nm, t);
+        if (sug.length) {
+          row.append(el("span", "tr-unk-maybe", "Forse:"));
+          sug.forEach((p) => {
+            const c = el("button", `tr-pick tr-sug sex-${p.sesso}`, `${p.cognome} ${p.nome}`);
+            c.type = "button";
+            c.title = `È ${p.nome} ${p.cognome}: mettilo nella lezione al posto di "${nm}"`;
+            c.addEventListener("click", () => assignLessonName(t, nm, p.id, row));
+            row.append(c);
+          });
+        }
+        wrap.append(row);
       });
-      parts.push(rw);
+      parts.push(wrap);
     }
     box.replaceChildren(...parts);
   }

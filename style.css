@@ -1287,6 +1287,15 @@ dialog.training-dialog .seg .material-symbols-outlined { font-size: 18px; margin
 .tr-parse-tok { color: var(--on-surface-var); }
 button.tr-pick { height: 28px; padding: 0 10px; border-radius: 14px; font-size: .8125rem; background: var(--secondary-container); color: var(--on-secondary-container); }
 button.tr-pick.unknown { background: var(--warn-container); color: var(--on-warn-container); }
+.tr-unk { display: inline-flex; align-items: center; gap: 2px; }
+.tr-unk-list { display: grid; gap: 8px; }
+.tr-unk-row { gap: 6px; }
+.tr-unk-maybe { font-size: .75rem; color: var(--on-surface-var); margin-left: 4px; }
+button.tr-pick.tr-sug { background: transparent; border: 1px solid var(--outline); color: var(--on-surface); }
+button.tr-pick.tr-sug:hover { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
+.tr-unk button.tr-pick.unknown { border-radius: 14px 4px 4px 14px; }
+.tr-unk .tr-unk-add { width: 32px; height: 28px; border-radius: 4px 14px 14px 4px; background: var(--warn-container); color: var(--on-warn-container); }
+.tr-unk .tr-unk-add .material-symbols-outlined { font-size: 18px; }
 /* partita da messaggio */
 button.mm-open { align-self: flex-start; margin: -4px 0 8px -8px; height: 36px; }
 .mm-result { margin-top: -4px; }
