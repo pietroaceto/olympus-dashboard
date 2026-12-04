@@ -415,13 +415,22 @@ let unsubPlayers = null;
 let unsubNotes = null;
 let unsubWeek = [];
 let unsubMisc = [];
+// In alto: il nome del collaboratore collegato (dalla finestra Collaboratori); la mail se non ha ancora un nome
+function renderUserName() {
+  const u = auth.currentUser;
+  if (!u) return;
+  const name = (state.collab[u.uid]?.name || "").trim();
+  const box = $("user-email");
+  box.textContent = name || u.email;
+  box.title = `${u.email}\nImpostazioni: come aprire WhatsApp`;
+}
 const onErr = (err) => { console.error(err); toast("Errore di lettura dati: " + explain(err), 9000); };
 
 onAuthStateChanged(auth, (user) => {
   $("login").hidden = !!user;
   $("app").hidden = !user;
   if (user) {
-    $("user-email").textContent = user.email;
+    renderUserName();
     subscribePlayers();
     subscribeNotes();
     subscribeMisc();
@@ -501,6 +510,7 @@ function subscribeMisc() {
     onSnapshot(collabRef, (snap) => {
       state.collab = snap.exists() ? (snap.data().people || {}) : {};
       state.loaded.collab = true;
+      renderUserName();
       renderTodos();
       renderBell();
       renderMentions();
