@@ -137,7 +137,12 @@
       <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">sticky_note_2</span></span><span>Note</span></button>
       <button type="button" data-tab="todo"><span class="nav-ic"><span class="material-symbols-outlined">checklist</span><span id="nav-todo-badge" class="nav-badge" hidden></span></span><span>Da fare</span></button>
     </nav>
-    <button id="fab-tr" class="fab-tr m-only" type="button" title="Nuovo allenamento"><span class="material-symbols-outlined">sports</span><span>Allenamento</span></button>
+    <!-- telefono, scheda Oggi: il + apre la scelta tra partita e allenamento -->
+    <div id="fab-scrim" class="fab-scrim m-only" hidden></div>
+    <div id="fab-menu" class="fab-menu m-only" role="menu" hidden>
+      <button type="button" role="menuitem" data-act="training"><span>Allenamento</span><span class="material-symbols-outlined ic-dumbbell">exercise</span></button>
+      <button type="button" role="menuitem" data-act="match"><span>Partita</span><span class="material-symbols-outlined">groups</span></button>
+    </div>
     <button id="fab" class="fab m-only" type="button"><span class="material-symbols-outlined">add</span><span id="fab-label">Partita</span></button>
   </div>
 

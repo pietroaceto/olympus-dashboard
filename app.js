@@ -55,7 +55,8 @@ const fmtLong = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeri
 
 // Icona Material Symbols (il nome è la "ligatura", es. "edit", "close")
 function icon(name, cls = "") {
-  const i = el("span", `material-symbols-outlined${cls ? " " + cls : ""}`, name);
+  // il manubrio degli allenamenti: l'icona "exercise" è in diagonale, si mette in orizzontale e piena
+  const i = el("span", `material-symbols-outlined${cls ? " " + cls : ""}${name === "exercise" ? " ic-dumbbell" : ""}`, name);
   i.setAttribute("aria-hidden", "true");
   return i;
 }
@@ -1934,7 +1935,7 @@ function dayColumn(date, ex = false) {
     add.addEventListener("click", (e) => { e.stopPropagation(); openMatchDialog(date); });
     const addTr = el("button", "tonal");
     addTr.type = "button";
-    addTr.append(icon("sports"), el("span", "", "Allenamento"));
+    addTr.append(icon("exercise"), el("span", "", "Allenamento"));
     addTr.addEventListener("click", (e) => { e.stopPropagation(); openTrainingDialog(date); });
     btns.append(addTr, add, iconBtn("close", "Chiudi (Esc)", () => dayDialog.close()));
   } else {
@@ -1949,9 +1950,9 @@ function dayColumn(date, ex = false) {
         render();
       } });
     }
-    menuItems.push({ icon: "sports", label: "Nuovo allenamento", onClick: () => openTrainingDialog(date) });
+    menuItems.push({ icon: "exercise", label: "Nuovo allenamento", onClick: () => openTrainingDialog(date) });
     const more = iconBtn("more_vert", "Altre azioni del giorno", () => openMenu(more, menuItems));
-    btns.append(more, iconBtn("sports", "Nuovo allenamento", () => openTrainingDialog(date), "add-match add-tr"),
+    btns.append(more, iconBtn("exercise", "Nuovo allenamento", () => openTrainingDialog(date), "add-match add-tr"),
       iconBtn("add", "Nuova partita", () => openMatchDialog(date), "add-match"));
   }
   head.append(title, btns);
@@ -2073,7 +2074,7 @@ function tlDayHead(date, list) {
   name.title = "Apri la vista del giorno";
   name.append(el("span", "wd", fmtWeekday.format(d)), el("span", "dd", String(d.getDate())));
   name.addEventListener("click", () => openDay(date));
-  top.append(name, iconBtn("sports", "Nuovo allenamento", () => openTrainingDialog(date), "sm tl-add tl-add-tr"),
+  top.append(name, iconBtn("exercise", "Nuovo allenamento", () => openTrainingDialog(date), "sm tl-add tl-add-tr"),
     iconBtn("add", "Nuova partita", () => openMatchDialog(date), "sm tl-add"));
   const meta = el("div", "tl-meta");
   // "N liberi" / "N indisp.": la freccia apre l'elenco in cima alla colonna del giorno; ci si trascina sopra un giocatore
@@ -4355,9 +4356,28 @@ function setTab(t) {
   document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   const fab = { week: ["add", "Partita"], players: ["person_add", "Giocatore"] }[t];
   $("fab").hidden = !fab;
-  $("fab-tr").hidden = t !== "week";
+  // nella scheda Oggi il pulsante è solo un + rotondo: apre la scelta tra partita e allenamento
+  $("fab").classList.toggle("round", t === "week");
+  $("fab").setAttribute("aria-label", t === "week" ? "Nuova partita o allenamento" : fab ? `Nuovo ${fab[1].toLowerCase()}` : "");
+  $("fab").setAttribute("aria-haspopup", t === "week" ? "menu" : "false");
+  setFabMenu(false);
   if (fab) { $("fab").querySelector(".material-symbols-outlined").textContent = fab[0]; $("fab-label").textContent = fab[1]; }
 }
+function setFabMenu(open) {
+  $("fab-menu").hidden = !open;
+  $("fab-scrim").hidden = !open;
+  $("fab").classList.toggle("open", open);
+  $("fab").setAttribute("aria-expanded", String(open));
+}
+$("fab-scrim").addEventListener("click", () => setFabMenu(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("fab-menu").hidden) setFabMenu(false); });
+$("fab-menu").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  setFabMenu(false);
+  const day = state.mobileDay || weekDates()[0];
+  if (b.dataset.act === "training") openTrainingDialog(state.mobileDay || todayStr); else openMatchDialog(day);
+});
 // al telefono scorre solo il contenuto (.layout), non la pagina: si torna in cima lì
 function scrollMainTop(smooth) {
   const opts = { top: 0, behavior: smooth ? "smooth" : "auto" };
@@ -4373,9 +4393,8 @@ document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.addEventLis
   setTab(b.dataset.tab);
   scrollMainTop(false);
 }));
-$("fab-tr").addEventListener("click", () => openTrainingDialog(state.mobileDay || todayStr));
 $("fab").addEventListener("click", () => {
-  if (state.tab === "week") openMatchDialog(state.mobileDay || weekDates()[0]);
+  if (state.tab === "week") setFabMenu($("fab-menu").hidden);
   else if (state.tab === "players") openPlayerDialog();
 });
 setTab(state.tab);
@@ -4672,7 +4691,7 @@ function trainingCard(t) {
   c.tabIndex = 0;
   c.setAttribute("role", "button");
   const head = el("div", "tr-head");
-  head.append(icon("sports", "tr-ic"), el("strong", "tr-time", timeRange(t)), el("span", "tr-tag", "Allenamento"),
+  head.append(icon("exercise", "tr-ic"), el("strong", "tr-time", timeRange(t)), el("span", "tr-tag", "Allenamento"),
     el("span", "tr-n", t.ghost ? "orario fisso" : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`));
   c.append(head);
   if (sq) c.append(el("div", "tr-sq", sq.name));
@@ -4729,7 +4748,7 @@ function trainingStatRow(pid) {
   }
   if (next) parts.push(`prossimo ${dayLabel(next.date).toLowerCase()} alle ${next.time}`);
   const r = el("div", "stat-row");
-  r.append(icon("sports"), el("span", "stat-label", "Allenamenti"), el("span", "stat-val", parts.join(" · ")));
+  r.append(icon("exercise"), el("span", "stat-label", "Allenamenti"), el("span", "stat-val", parts.join(" · ")));
   r.title = "Gli allenamenti si contano a parte: non cambiano le statistiche delle partite";
   return r;
 }

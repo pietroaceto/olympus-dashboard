@@ -1279,18 +1279,28 @@ label.squad-check input { width: 18px; height: 18px; margin: 0; accent-color: va
   .day-head .btns .add-tr { background: transparent; color: var(--on-surface-var); }
 }
 
-/* telefono: secondo pulsante flottante per l'allenamento, sopra "Partita" */
-.fab-tr { display: none; }
+/* manubrio degli allenamenti: "exercise" ruotata in orizzontale e piena (si legge meglio anche piccola) */
+.material-symbols-outlined.ic-dumbbell { transform: rotate(45deg); font-variation-settings: "FILL" 1; }
+/* telefono: il + della scheda Oggi apre la scelta tra partita e allenamento */
+.fab-menu, .fab-scrim { display: none; }
 @media (max-width: 760px) {
   .training-card { background: color-mix(in srgb, var(--squad, var(--info)) 10%, var(--surface)); padding: 10px 10px 12px 12px; border-radius: 16px;
     box-shadow: var(--e1); border-color: transparent; border-left: 4px solid var(--squad, var(--info)); }
   .tr-time { font-size: 1rem; }
-  .fab-tr { display: inline-flex; align-items: center; gap: 8px; position: fixed; right: 16px; bottom: calc(84px + 56px + 12px + env(safe-area-inset-bottom)); z-index: 6;
-    height: 44px; padding: 0 16px 0 12px; border-radius: 14px; background: var(--surface-3); color: var(--on-surface); box-shadow: var(--e2); font-size: .875rem; }
-  .fab-tr[hidden] { display: none; }
-  /* nella scheda Oggi i pulsanti flottanti sono due: più spazio in fondo, così l'ultima scheda resta scopribile */
-  body[data-tab="week"] #app:not([hidden]) > .layout { padding-bottom: calc(210px + env(safe-area-inset-bottom)); }
-  .fab-tr .material-symbols-outlined { margin: 0; font-size: 20px; }
+  .fab.round { width: 56px; padding: 0; justify-content: center; border-radius: 16px; }
+  .fab.round #fab-label { display: none; }
+  .fab.round .material-symbols-outlined { transition: transform .18s ease-out; }
+  .fab.round.open .material-symbols-outlined { transform: rotate(45deg); }
+  .fab-scrim { display: block; position: fixed; inset: 0; z-index: 5; background: color-mix(in srgb, var(--scrim, #000) 28%, transparent); }
+  .fab-menu { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; position: fixed; right: 16px; z-index: 6;
+    bottom: calc(84px + 56px + 14px + env(safe-area-inset-bottom)); }
+  .fab-scrim[hidden], .fab-menu[hidden] { display: none; }
+  .fab-menu button { height: 44px; padding: 0 12px 0 16px; gap: 10px; border-radius: 14px; font-size: .9375rem; font-weight: 500; letter-spacing: 0;
+    background: var(--surface); color: var(--on-surface); box-shadow: var(--e2); animation: fab-in .16s ease-out both; }
+  .fab-menu button:nth-child(1) { animation-delay: .03s; }
+  .fab-menu .material-symbols-outlined { margin: 0; font-size: 22px; color: var(--primary); }
+  @keyframes fab-in { from { opacity: 0; transform: translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { .fab-menu button { animation: none; } .fab.round .material-symbols-outlined { transition: none; } }
   .squad-bar { padding: 0 4px; }
   dialog.training-dialog .tr-list { max-height: 38vh; }
 }
