@@ -114,6 +114,10 @@ input, select, textarea { font: inherit; color: var(--on-surface); padding: 10px
   border: 1px solid var(--outline); border-radius: var(--r-xs); background: transparent; transition: border-color .15s, box-shadow .15s; }
 input:hover, select:hover, textarea:hover { border-color: var(--on-surface); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+/* giorno: su iPhone il campo data ha una larghezza e un'altezza sue (sborda dalla colonna e non si allinea agli altri) */
+input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; min-height: calc(1.5em + 22px); text-align: left; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.row2 > label { min-width: 0; }
 input[type=checkbox] { width: 18px; height: 18px; padding: 0; accent-color: var(--primary); cursor: pointer; }
 label { display: block; font-size: .75rem; color: var(--on-surface-var); margin-bottom: 12px; }
 label > input, label > select, label > textarea { margin-top: 4px; }
@@ -849,6 +853,7 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   dialog:not(.day-dialog)::before { content: ""; display: block; width: 32px; height: 4px; border-radius: 2px; background: var(--outline-var); margin: -12px auto 12px; }
   @keyframes sheet-in { from { transform: translateY(40px); opacity: .4; } }
   .row2 { gap: 8px; }
+  .row2 input, .row2 select { height: 46px; min-height: 0; } /* campi affiancati tutti alti uguali (data e menu hanno altezze loro) */
   .actions button { height: 44px; }
 
   /* barra di navigazione in basso (Material 3) */
@@ -1204,7 +1209,7 @@ html { touch-action: manipulation; }
 .training-card.ghost.drop-ok, .tl-match.tl-train.ghost.drop-ok { border-style: solid; box-shadow: 0 0 0 2px var(--ok); }
 
 /* finestra dell'allenamento e della squadra */
-dialog.training-dialog { width: min(520px, 94vw); }
+@media (min-width: 761px) { dialog.training-dialog { width: min(520px, 94vw); } } /* al telefono resta un foglio dal basso largo quanto lo schermo */
 dialog.training-dialog .seg { display: flex; width: 100%; }
 dialog.training-dialog .seg button { flex: 1; gap: 6px; height: 36px; }
 dialog.training-dialog .seg .material-symbols-outlined { font-size: 18px; margin: 0; }

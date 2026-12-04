@@ -4858,7 +4858,7 @@ function renderTrainingList() {
   });
   if (!rows.length) {
     rows.push(el("p", "hint", q ? "Nessun giocatore trovato." : sq ? `${sq.name} non ha ancora componenti: aggiungili dalla scheda Giocatori › Squadre, o cerca qui sopra.`
-      : "Scegli una squadra per vedere i suoi giocatori, oppure cerca qui sopra."));
+      : "Scegli una squadra per vedere i suoi giocatori, oppure cerca qui sopra (anche chi non è in una squadra)."));
   }
   list.replaceChildren(...rows);
   updateTrainingCount();
