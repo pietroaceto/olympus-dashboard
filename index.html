@@ -294,10 +294,12 @@
           <span class="material-symbols-outlined">search</span>
           <input id="tr-search" type="search" placeholder="Cerca un giocatore (anche fuori squadra)…" autocomplete="off">
         </div>
+        <button type="button" id="tr-last" class="text-btn tr-last" hidden><span class="material-symbols-outlined">history</span><span>Come l'ultima volta</span></button>
         <div id="tr-list" class="tr-list"></div>
       </fieldset>
       <div class="actions">
         <button type="button" id="training-delete" class="text-btn danger" hidden>Elimina</button>
+        <button type="button" id="training-skip" class="text-btn" hidden>Salta questa settimana</button>
         <span class="spacer"></span>
         <button type="button" class="text-btn" data-close>Annulla</button>
         <button type="submit" class="primary">Salva</button>
@@ -311,6 +313,11 @@
       <h2 id="squad-title">Nuova squadra</h2>
       <label>Nome <input name="name" required maxlength="40" autocomplete="off" placeholder="Es. Emporio Carta"></label>
       <div class="squad-colors-row"><span class="muted">Colore</span><div id="squad-colors" class="squad-colors"></div></div>
+      <fieldset class="squad-slots">
+        <legend>Allenamenti fissi</legend>
+        <div id="squad-slots"></div>
+        <button type="button" id="squad-slot-add" class="text-btn"><span class="material-symbols-outlined">add</span>Aggiungi orario</button>
+      </fieldset>
       <fieldset class="tr-players">
         <legend>Componenti <span id="squad-count" class="muted"></span></legend>
         <div class="search">

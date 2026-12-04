@@ -259,7 +259,30 @@ function trainingsOn(date) { return allTrainings().filter((t) => t.date === date
 const SQUAD_COLORS = ["#0090ff", "#8e4ec6", "#12a594", "#f76b15", "#d6409f", "#46a758", "#e2a336", "#e5484d"];
 function squadById(id) {
   const s = id && state.squads[id];
-  return s ? { id, name: s.name || "Squadra", color: s.color || SQUAD_COLORS[0], members: s.members || [] } : null;
+  return s ? { id, name: s.name || "Squadra", color: s.color || SQUAD_COLORS[0], members: s.members || [],
+    slots: s.slots || [], skip: s.skip || [] } : null;
+}
+// Orari fissi delle squadre: {id, dow (0 = lunedì), time, end}. Nel planning diventano slot vuoti
+// "fantasma" (non salvati); l'allenamento vero nasce quando si aggiunge il primo giocatore.
+const DOW_NAMES = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
+const dowOf = (date) => (parse(date).getDay() + 6) % 7;
+const slotTaken = (sq, slot, date) => allTrainings().some((t) => t.date === date &&
+  (t.slotId === slot.id || (t.squadId === sq.id && t.time === slot.time)));
+function slotGhostsOn(date) {
+  if (date < todayStr) return [];
+  const dow = dowOf(date);
+  return squadList().flatMap((sq) => sq.slots
+    .filter((s) => s.dow === dow && !sq.skip.includes(`${date}|${s.id}`) && !slotTaken(sq, s, date))
+    .map((s) => ({ ghost: true, id: `ghost:${sq.id}:${s.id}:${date}`, kind: "training", date, time: s.time, end: s.end || "",
+      squadId: sq.id, slotId: s.id, place: "", players: [] })));
+}
+// lo slot fisso a cui corrisponde un giorno e un orario (per il messaggio incollato)
+function slotFor(date, time, squadId = "") {
+  if (!date) return null;
+  const dow = dowOf(date);
+  const hits = squadList().filter((sq) => !squadId || sq.id === squadId).flatMap((sq) => sq.slots
+    .filter((s) => s.dow === dow && (!time || s.time === time)).map((s) => ({ sq, slot: s })));
+  return hits.length === 1 ? hits[0] : null;
 }
 const squadList = () => Object.keys(state.squads).map(squadById).sort((a, b) => a.name.localeCompare(b.name, "it"));
 function squadDot(id, cls = "") {
@@ -1927,7 +1950,7 @@ function dayColumn(date, ex = false) {
   const body = el("div", "day-body" + (ex ? "" : " col-body"));
   const box = el("div", "matches");
   // partite e allenamenti insieme, in ordine di orario
-  const items = [...matches, ...trainingsOn(date)].sort((a, b) => a.time.localeCompare(b.time));
+  const items = [...matches, ...trainingsOn(date), ...slotGhostsOn(date)].sort((a, b) => a.time.localeCompare(b.time));
   if (!items.length) box.append(el("div", "empty", "Nessuna partita"));
   items.forEach((m) => box.append(isTraining(m) ? trainingCard(m) : matchCard(m, ex)));
   // nella vista espansa al PC disponibili e indisponibili stanno nel pannello a destra;
@@ -1955,7 +1978,7 @@ function dayColumn(date, ex = false) {
 function renderTimeline(dates) {
   const g = el("div", "tl-grid");
   dates.forEach((date) => g.append(tlDayHead(date, state.matches.filter((m) => m.date === date))));
-  if (!state.matches.length && !state.weekTr.length) {
+  if (!state.matches.length && !state.weekTr.length && !dates.some((d) => slotGhostsOn(d).length)) {
     g.append(el("div", "tl-empty", "Nessuna partita in questa settimana: crea la prima con + sul giorno."));
     $("days").replaceChildren(g);
     return;
@@ -1965,7 +1988,7 @@ function renderTimeline(dates) {
   dates.forEach((date) => {
     const col = el("div", "tl-col" + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : ""));
     // partite e allenamenti insieme, in ordine di orario
-    const list = [...state.matches.filter((m) => m.date === date), ...state.weekTr.filter((t) => t.date === date)]
+    const list = [...state.matches.filter((m) => m.date === date), ...state.weekTr.filter((t) => t.date === date), ...slotGhostsOn(date)]
       .sort((a, b) => a.time.localeCompare(b.time));
     // oggi: una linea "adesso" tra le partite già iniziate e le prossime
     const nowAt = date === todayStr ? list.findIndex((m) => m.time > nowHM) : -1;
@@ -4579,18 +4602,21 @@ const timeRange = (t) => (t.end ? `${t.time}–${t.end}` : t.time);
 function tlTrainingCard(t) {
   const sq = squadById(t.squadId);
   const ps = trainingPlayers(t);
-  const c = el("div", "tl-match tl-train");
+  const c = el("div", "tl-match tl-train" + (t.ghost ? " ghost" : ""));
   if (sq) c.style.setProperty("--squad", sq.color);
   c.tabIndex = 0;
   c.setAttribute("role", "button");
-  c.setAttribute("aria-label", `${timeRange(t)}, allenamento${sq ? " " + sq.name : ""}, ${ps.length} giocatori`);
-  c.title = "Clic per modificare l'allenamento (trascina qui un giocatore per aggiungerlo)";
+  c.setAttribute("aria-label", `${timeRange(t)}, allenamento${sq ? " " + sq.name : ""}, ${t.ghost ? "orario fisso, ancora senza giocatori" : `${ps.length} giocatori`}`);
+  c.title = t.ghost ? "Allenamento fisso della squadra: clic per scegliere chi si allena (o trascina qui un giocatore)"
+    : "Clic per modificare l'allenamento (trascina qui un giocatore per aggiungerlo)";
   const head = el("div", "tl-mh");
   head.append(el("span", "tl-time", timeRange(t)), el("span", "tl-type tl-type-tr", "All."));
-  const flags = el("span", "tl-flags");
-  flags.append(el("span", "tl-tr-n", String(ps.length)));
-  flags.lastChild.title = `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`;
-  head.append(flags);
+  if (!t.ghost) {
+    const flags = el("span", "tl-flags");
+    flags.append(el("span", "tl-tr-n", String(ps.length)));
+    flags.lastChild.title = `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`;
+    head.append(flags);
+  }
   c.append(head);
   const what = [sq ? sq.name : "", t.place || ""].filter(Boolean).join(" · ");
   if (what) c.append(el("div", "tl-tr-sq", what));
@@ -4600,9 +4626,9 @@ function tlTrainingCard(t) {
     n.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}`;
     names.append(n);
   });
-  if (!ps.length) names.append(el("span", "muted", "Nessuno"));
+  if (!ps.length) names.append(el("span", "muted", t.ghost ? "Chi si allena?" : "Nessuno"));
   c.append(names);
-  const open = () => openTrainingDialog(t.date, t);
+  const open = () => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t));
   c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
   c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
   trainingDropTarget(c, t);
@@ -4613,13 +4639,13 @@ function tlTrainingCard(t) {
 function trainingCard(t) {
   const sq = squadById(t.squadId);
   const ps = trainingPlayers(t);
-  const c = el("div", "training-card");
+  const c = el("div", "training-card" + (t.ghost ? " ghost" : ""));
   if (sq) c.style.setProperty("--squad", sq.color);
   c.tabIndex = 0;
   c.setAttribute("role", "button");
   const head = el("div", "tr-head");
   head.append(icon("sports", "tr-ic"), el("strong", "tr-time", timeRange(t)), el("span", "tr-tag", "Allenamento"),
-    el("span", "tr-n", `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`));
+    el("span", "tr-n", t.ghost ? "orario fisso" : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`));
   c.append(head);
   const what = [sq ? sq.name : "", t.place || ""].filter(Boolean).join(" · ");
   if (what) c.append(el("div", "tr-sq", what));
@@ -4629,10 +4655,11 @@ function trainingCard(t) {
     n.append(el("span", "", `${p.cognome} ${p.nome}`), el("span", "tr-lv", fmtLevel(p.livello)));
     names.append(n);
   });
-  if (!ps.length) names.append(el("span", "muted", "Nessun giocatore"));
+  if (!ps.length) names.append(el("span", "muted", t.ghost ? "Tocca per scegliere chi si allena" : "Nessun giocatore"));
   c.append(names);
-  c.addEventListener("click", (e) => { e.stopPropagation(); openTrainingDialog(t.date, t); });
-  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); openTrainingDialog(t.date, t); } });
+  const open = () => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t));
+  c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
+  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
   trainingDropTarget(c, t);
   return c;
 }
@@ -4654,7 +4681,10 @@ function trainingDropTarget(card, t) {
     clearDropClasses();
     if (!d || t.players.includes(d.pid)) return;
     const p = state.players.get(d.pid);
-    const ok = await run(() => updateDoc(matchRef(t.id), { players: arrayUnion(d.pid) }));
+    const ok = await run(() => t.ghost
+      ? addDoc(collection(db, "matches"), { kind: "training", date: t.date, time: t.time, end: t.end || "", squadId: t.squadId, slotId: t.slotId,
+        place: "", players: [d.pid], contacted: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: auth.currentUser.email })
+      : updateDoc(matchRef(t.id), { players: arrayUnion(d.pid) }));
     if (ok && p) toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} all'allenamento delle ${t.time}`, 2500);
   });
 }
@@ -4683,25 +4713,30 @@ function trainingStatRow(pid) {
 let editingTraining = null;
 let trSel = new Set();      // giocatori spuntati
 let trParse = null;         // risultato dell'ultimo messaggio letto (nomi non riconosciuti o dubbi)
+let trGhost = null;         // slot fisso vuoto da cui si è aperta la finestra (per "Salta questa settimana")
 const trForm = $("training-form");
 
-function openTrainingDialog(date, t = null) {
+// preset: slot fisso vuoto (squadra e orario già scelti, nessuno spuntato)
+function openTrainingDialog(date, t = null, preset = null) {
   editingTraining = t;
+  trGhost = !t && preset && preset.ghost ? preset : null;
   trForm.reset();
   trSel = new Set(t ? t.players : []);
   trParse = null;
   $("training-title").textContent = t ? "Modifica allenamento" : "Nuovo allenamento";
   $("training-delete").hidden = !t;
+  $("training-skip").hidden = !trGhost;
   fillSquadSelect();
-  trForm.elements.date.value = t ? t.date : date || state.mobileDay || todayStr;
-  trForm.elements.time.value = t ? t.time : "";
-  trForm.elements.end.value = t ? t.end || "" : "";
+  const src = t || preset;
+  trForm.elements.date.value = src ? src.date : date || state.mobileDay || todayStr;
+  trForm.elements.time.value = src ? src.time : "";
+  trForm.elements.end.value = src ? src.end || "" : "";
   trForm.elements.place.value = t ? t.place || "" : "";
-  trForm.elements.squad.value = t && squadById(t.squadId) ? t.squadId : (!t && state.filterSquad ? state.filterSquad : "");
+  trForm.elements.squad.value = src && squadById(src.squadId) ? src.squadId : (!t && state.filterSquad ? state.filterSquad : "");
   $("tr-search").value = "";
   let mode = "squad";
   try { mode = localStorage.getItem("padel-tr-mode") || "squad"; } catch { /* ignora */ }
-  setTrainingMode(t ? "squad" : mode);
+  setTrainingMode(src ? "squad" : mode);
   renderTrainingParse();
   renderTrainingList();
   $("training-dialog").showModal();
@@ -4782,7 +4817,51 @@ function renderTrainingList() {
   }
   list.replaceChildren(...rows);
   updateTrainingCount();
+  renderLastButton();
 }
+
+// "Come l'ultima volta": l'allenamento precedente della stessa squadra (meglio se dello stesso orario fisso)
+function lastTrainingFor() {
+  const f = trForm.elements;
+  const squadId = f.squad.value, date = f.date.value, time = normTime(f.time.value);
+  if (!squadId || !date) return null;
+  const prev = allTrainings().filter((t) => t.squadId === squadId && t.date < date && t.id !== editingTraining?.id && t.players.length)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+  const dow = dowOf(date);
+  return prev.find((t) => dowOf(t.date) === dow && (!time || t.time === time)) || prev[0] || null;
+}
+function renderLastButton() {
+  const b = $("tr-last");
+  const t = lastTrainingFor();
+  const add = t ? t.players.filter((id) => state.players.has(id) && !trSel.has(id)) : [];
+  b.hidden = !add.length;
+  if (!t) return;
+  b.querySelector("span:last-child").textContent = `Come l'ultima volta · ${dayLabel(t.date).toLowerCase()} (${t.players.length})`;
+  b.title = `Spunta chi si è allenato ${dayLabel(t.date).toLowerCase()} alle ${t.time}`;
+}
+$("tr-last").addEventListener("click", () => {
+  const t = lastTrainingFor();
+  if (!t) return;
+  t.players.forEach((id) => { if (state.players.has(id)) trSel.add(id); });
+  renderTrainingList();
+});
+
+$("training-skip").addEventListener("click", async () => {
+  const g = trGhost;
+  if (!g) return;
+  const sq = squadById(g.squadId);
+  const ok = await editSquads((teams) => {
+    const x = { ...teams };
+    if (!x[g.squadId]) return x;
+    const skip = (x[g.squadId].skip || []).filter((k) => k.slice(0, 10) >= todayStr);
+    x[g.squadId] = { ...x[g.squadId], skip: [...new Set([...skip, `${g.date}|${g.slotId}`])] };
+    return x;
+  });
+  if (ok) {
+    $("training-dialog").close();
+    toast(`Niente allenamento ${sq ? sq.name + " " : ""}${dayLabel(g.date).toLowerCase()} alle ${g.time}`, 3000);
+  }
+});
 function updateTrainingCount() {
   const n = trSel.size;
   $("tr-count").textContent = n ? `· ${n} selezionat${n === 1 ? "o" : "i"}` : "";
@@ -4852,6 +4931,25 @@ function readTrainingMessage() {
   if (r.squadId) trForm.elements.squad.value = r.squadId;
   if (r.place) trForm.elements.place.value = r.place;
   trSel = new Set(r.matched);
+  // giorno e ora di un orario fisso: squadra e fine da lì; se l'allenamento esiste già si aggiunge a quello
+  const date = trForm.elements.date.value, time = normTime(trForm.elements.time.value);
+  const hit = slotFor(date, time, trForm.elements.squad.value);
+  if (hit) {
+    trForm.elements.squad.value = hit.sq.id;
+    if (!r.end && hit.slot.end) trForm.elements.end.value = hit.slot.end;
+  }
+  const squadId = trForm.elements.squad.value;
+  const same = time && allTrainings().find((t) => t.date === date && t.time === time && t.id !== editingTraining?.id &&
+    (squadId ? t.squadId === squadId : true));
+  if (same && !editingTraining) {
+    editingTraining = same;
+    same.players.forEach((id) => trSel.add(id));
+    $("training-title").textContent = "Modifica allenamento";
+    $("training-delete").hidden = false;
+    $("training-skip").hidden = true;
+    trGhost = null;
+    toast("C'era già questo allenamento: i giocatori del messaggio si aggiungono a quelli già presenti", 4000);
+  }
   trParse = r;
   $("tr-search").value = "";
   renderTrainingParse();
@@ -4868,11 +4966,18 @@ trForm.addEventListener("submit", async (e) => {
   if (!time) { f.time.classList.add("invalid"); toast("Orario non valido: scrivilo come 19:30"); return; }
   if (end === null || (end && toMin(end) <= toMin(time))) { f.end.classList.add("invalid"); toast("Orario di fine non valido: deve essere dopo l'inizio"); return; }
   if (!trSel.size) { toast("Scegli almeno un giocatore che si allena"); return; }
+  const hit = f.squad.value ? slotFor(date, time, f.squad.value) : null;
   const data = {
-    kind: "training", date, time, end: end || "", squadId: f.squad.value || "", place: f.place.value.trim(),
+    kind: "training", date, time, end: end || "", squadId: f.squad.value || "", slotId: hit ? hit.slot.id : "", place: f.place.value.trim(),
     players: [...trSel], updatedAt: serverTimestamp(),
   };
-  const t = editingTraining;
+  let t = editingTraining;
+  // nuovo ma uguale a uno già esistente (stessa squadra, giorno e ora): si aggiungono i giocatori a quello
+  const dup = !t && allTrainings().find((x) => x.date === date && x.time === time && x.squadId === data.squadId);
+  if (dup) {
+    data.players = [...new Set([...dup.players, ...trSel])];
+    t = dup;
+  }
   const ok = await run(() => t ? updateDoc(matchRef(t.id), data)
     : addDoc(collection(db, "matches"), { ...data, contacted: [], createdAt: serverTimestamp(), createdBy: auth.currentUser.email }));
   if (!ok) return;
@@ -4881,6 +4986,7 @@ trForm.addEventListener("submit", async (e) => {
 });
 ["time", "end"].forEach((k) => trForm.elements[k].addEventListener("input", () => trForm.elements[k].classList.remove("invalid")));
 trForm.elements.date.addEventListener("change", () => renderTrainingList());
+trForm.elements.time.addEventListener("input", () => renderLastButton());
 
 $("training-delete").addEventListener("click", async () => {
   const t = editingTraining;
@@ -5074,12 +5180,56 @@ function openSquadDialog(id = null) {
     return l;
   }));
   sqSel = new Set(sq ? sq.members : []);
+  $("squad-slots").replaceChildren(...(sq ? sq.slots : []).slice().sort((a, b) => a.dow - b.dow || a.time.localeCompare(b.time)).map(slotRow));
   $("squad-search").value = "";
   renderSquadMembers();
   $("squad-dialog").showModal();
   if (!sq) f.elements.name.focus();
 }
 $("squad-search").addEventListener("input", () => renderSquadMembers());
+
+// una riga degli allenamenti fissi: giorno, inizio, fine (facoltativa)
+function slotRow(slot = null) {
+  const r = el("div", "slot-row");
+  r.dataset.id = slot ? slot.id : `sl${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  const day = el("select");
+  day.setAttribute("aria-label", "Giorno");
+  DOW_NAMES.forEach((n, i) => day.append(new Option(isMobile() ? n.slice(0, 3) : n, String(i)))); // al telefono "Mar", "Mer"…
+  day.value = String(slot ? slot.dow : 0);
+  const mk = (val, label) => {
+    const i = el("input");
+    i.inputMode = "numeric"; i.autocomplete = "off"; i.maxLength = 5; i.placeholder = "hh:mm";
+    i.value = val || "";
+    i.setAttribute("aria-label", label);
+    i.addEventListener("input", () => i.classList.remove("invalid"));
+    return i;
+  };
+  const from = mk(slot && slot.time, "Inizio"), to = mk(slot && slot.end, "Fine (facoltativa)");
+  r.append(day, from, el("span", "muted", "–"), to, iconBtn("close", "Togli questo orario", () => r.remove(), "sm"));
+  return r;
+}
+$("squad-slot-add").addEventListener("click", () => {
+  const rows = $("squad-slots");
+  const last = rows.lastElementChild;
+  const r = slotRow();
+  if (last) r.querySelector("select").value = last.querySelector("select").value; // di solito si aggiunge un altro giorno vicino
+  rows.append(r);
+  r.querySelectorAll("input")[0].focus();
+});
+// legge gli orari fissi dalla finestra; null se un orario non è valido
+function readSquadSlots() {
+  const out = [];
+  for (const r of $("squad-slots").children) {
+    const [from, to] = r.querySelectorAll("input");
+    if (!from.value.trim() && !to.value.trim()) continue;
+    const time = normTime(from.value);
+    const end = to.value.trim() ? normTime(to.value) : "";
+    if (!time) { from.classList.add("invalid"); from.focus(); toast("Orario non valido: scrivilo come 19:30"); return null; }
+    if (end === null || (end && toMin(end) <= toMin(time))) { to.classList.add("invalid"); to.focus(); toast("Orario di fine non valido: deve essere dopo l'inizio"); return null; }
+    out.push({ id: r.dataset.id, dow: Number(r.querySelector("select").value), time, end });
+  }
+  return out;
+}
 function renderSquadMembers() {
   const q = normText($("squad-search").value.trim());
   let arr = [...state.players.values()];
@@ -5112,7 +5262,9 @@ $("squad-form").addEventListener("submit", async (e) => {
   const id = editingSquadId || `sq${Date.now().toString(36)}`;
   const color = f.color.value || SQUAD_COLORS[0];
   const members = [...sqSel];
-  const ok = await editSquads((teams) => ({ ...teams, [id]: { name, color, members } }));
+  const slots = readSquadSlots();
+  if (!slots) return;
+  const ok = await editSquads((teams) => ({ ...teams, [id]: { ...(teams[id] || {}), name, color, members, slots } }));
   if (ok) $("squad-dialog").close();
 });
 $("squad-delete").addEventListener("click", async () => {

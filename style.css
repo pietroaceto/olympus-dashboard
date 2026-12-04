@@ -1171,6 +1171,13 @@ html { touch-action: manipulation; }
 .tr-chip > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-lv { flex: none; font-size: .6875rem; font-weight: 500; background: var(--surface-3); border-radius: var(--r-xs); padding: 1px 5px; color: var(--on-surface-var); }
 
+/* orario fisso di una squadra ancora senza giocatori: tratteggiato, si riempie con un clic o trascinandoci un giocatore */
+.training-card.ghost, .tl-match.tl-train.ghost { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--squad, var(--info)) 55%, var(--outline-var));
+  border-left: 4px solid var(--squad, var(--info)); box-shadow: none; }
+.training-card.ghost .tr-time, .tl-train.ghost .tl-time { color: var(--on-surface-var); }
+.training-card.ghost .tr-names > .muted, .tl-train.ghost .tl-tr-names > .muted { color: var(--squad, var(--info)); font-weight: 500; }
+.training-card.ghost.drop-ok, .tl-match.tl-train.ghost.drop-ok { border-style: solid; box-shadow: 0 0 0 2px var(--ok); }
+
 /* finestra dell'allenamento e della squadra */
 dialog.training-dialog { width: min(520px, 94vw); }
 dialog.training-dialog .seg { display: flex; width: 100%; }
@@ -1199,6 +1206,15 @@ label.tr-row input { width: 18px; height: 18px; margin: 0; flex: none; accent-co
 .tr-ext { font-size: .6875rem; color: var(--on-surface-var); border: 1px solid var(--outline-var); border-radius: 8px; padding: 0 6px; }
 .tr-ext.warn { color: var(--warn-text); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
 .tr-freq { font-size: .6875rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+.tr-last { margin: 6px 0 4px; height: 32px; padding: 0 10px 0 6px; gap: 6px; font-size: .8125rem; }
+.tr-last .material-symbols-outlined { font-size: 18px; margin: 0; }
+.squad-slots { border: 1px solid var(--outline-var); border-radius: var(--r-md); padding: 6px 10px 6px; margin: 0 0 12px; min-width: 0; }
+.squad-slots legend { padding: 0 4px; font-size: .875rem; }
+.slot-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.slot-row select { flex: 1 1 auto; min-width: 0; }
+.slot-row input { width: 76px; padding-left: 6px; padding-right: 6px; flex: none; text-align: center; font-variant-numeric: tabular-nums; }
+.squad-slots .text-btn { height: 32px; padding: 0 10px 0 6px; gap: 4px; font-size: .8125rem; }
+.squad-slots .text-btn .material-symbols-outlined { font-size: 18px; margin: 0; }
 .squad-colors-row { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
 .squad-colors { display: flex; flex-wrap: wrap; gap: 8px; }
 label.swatch { width: 28px; height: 28px; border-radius: 50%; background: var(--squad); cursor: pointer; margin: 0; position: relative; display: block; }
