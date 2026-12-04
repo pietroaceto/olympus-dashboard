@@ -101,6 +101,50 @@ function hideToast() {
   try { t.hidePopover(); } catch { t.hidden = true; }
 }
 
+// Telefono: l'avviso in basso si nasconde trascinandolo verso il basso (un tocco su "Annulla" resta un tocco)
+(() => {
+  const t = $("toast");
+  let g = null;
+  const setY = (dy, anim) => {
+    t.style.transition = anim ? "translate .18s ease-out, opacity .18s ease-out" : "none";
+    t.style.translate = dy ? `0 ${dy}px` : ""; // "translate" si somma al transform del CSS (al PC è centrato con translateX)
+    t.style.opacity = dy ? String(Math.max(0, 1 - dy / 120)) : "";
+  };
+  t.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) { g = null; return; }
+    g = { y0: e.touches[0].clientY, x0: e.touches[0].clientX, t0: e.timeStamp, dy: 0, drag: false };
+    clearTimeout(toastTimer); // mentre lo si tocca non sparisce da solo
+  }, { passive: true });
+  t.addEventListener("touchmove", (e) => {
+    if (!g) return;
+    const dy = e.touches[0].clientY - g.y0, dx = e.touches[0].clientX - g.x0;
+    if (!g.drag) {
+      if (dy < 6 || Math.abs(dx) > dy) return;
+      g.drag = true;
+      g.y0 += dy;
+    }
+    e.preventDefault();
+    g.dy = Math.max(0, e.touches[0].clientY - g.y0);
+    setY(g.dy, false);
+  }, { passive: false });
+  const end = (e) => {
+    if (!g) return;
+    const { drag, dy, t0 } = g;
+    g = null;
+    if (!drag) { toastTimer = setTimeout(hideToast, 2500); return; } // solo un tocco: riparte il conto alla rovescia
+    const fast = dy / Math.max(1, e.timeStamp - t0) > 0.5;
+    if (dy > 40 || (fast && dy > 15)) {
+      setY(160, true);
+      setTimeout(() => { hideToast(); setY(0, false); }, 180);
+    } else {
+      setY(0, true);
+      toastTimer = setTimeout(hideToast, 2500);
+    }
+  };
+  t.addEventListener("touchend", end);
+  t.addEventListener("touchcancel", end);
+})();
+
 // Annulla: dopo una rimozione la snackbar offre di rimettere com'era (anche con Ctrl/Cmd+Z)
 function undoToast(msg, restore) {
   const doUndo = async () => {

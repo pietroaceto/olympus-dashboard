@@ -537,6 +537,19 @@ dialog.collab-dialog { width: min(620px, 94vw); }
 
 /* snackbar con azione */
 .toast:popover-open { display: flex; align-items: center; gap: 12px; }
+.toast { touch-action: none; } /* al telefono si trascina in basso per nasconderlo */
+/* telefono: avviso largo quasi quanto lo schermo, angoli molto arrotondati e fondo traslucido, come le notifiche di iOS;
+   sta sopra la barra in basso */
+@media (max-width: 760px) {
+  .toast { inset: auto 8px calc(84px + env(safe-area-inset-bottom)) 8px; transform: none; max-width: none; width: auto;
+    padding: 14px 12px 14px 18px; border-radius: 22px; font-size: .9375rem; line-height: 1.35;
+    background: color-mix(in srgb, var(--inverse-surface) 86%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .22), 0 1px 3px rgba(0, 0, 0, .12); }
+  .toast-msg { flex: 1; min-width: 0; }
+  .toast-action { height: 36px; padding: 0 12px; margin-right: 0; border-radius: 12px; font-weight: 600;
+    background: color-mix(in srgb, var(--inverse-primary) 16%, transparent); }
+}
 .toast-action { height: 32px; padding: 0 10px; background: transparent; color: var(--inverse-primary); margin-right: -6px; }
 
 /* campo a scelta (stile mat-select) e menu che si scorre */
