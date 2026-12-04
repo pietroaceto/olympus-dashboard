@@ -2117,7 +2117,15 @@ function dayColumn(date, ex = false) {
   // partite e allenamenti insieme, in ordine di orario
   const items = [...matches, ...trainingsOn(date), ...slotGhostsOn(date)].sort((a, b) => a.time.localeCompare(b.time));
   if (!items.length) box.append(el("div", "empty", "Nessuna partita"));
-  items.forEach((m) => box.append(isTraining(m) ? trainingCard(m) : matchCard(m, ex)));
+  // le lezioni una dopo l'altra stanno in un blocco di righe compatte, richiudibile
+  let run = [];
+  const flush = () => { if (run.length) box.append(lessonGroup(date, run)); run = []; };
+  items.forEach((m) => {
+    if (isTraining(m) && m.lesson) { run.push(m); return; }
+    flush();
+    box.append(isTraining(m) ? trainingCard(m) : matchCard(m, ex));
+  });
+  flush();
   // nella vista espansa al PC disponibili e indisponibili stanno nel pannello a destra;
   // al telefono stanno in alto, prima delle partite
   if (!(ex && !isMobile())) {
@@ -5263,36 +5271,61 @@ function ptSuggest(nm, t) {
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.p.cognome.localeCompare(b.p.cognome, "it")).slice(0, 4).map((x) => x.p);
 }
 
+// Lezione nella vista del giorno: una riga (orario, allenatore, tipo, allievi).
+// Serve a sapere chi si allena e non va chiamato: niente colori forti, le partite restano in primo piano
 function lessonCard(t) {
   const co = coachById(t.coachId);
   const ps = trainingPlayers(t);
-  const c = el("div", "training-card lesson");
+  const c = el("div", "les-row");
   if (co) c.style.setProperty("--squad", co.color);
   c.tabIndex = 0;
   c.setAttribute("role", "button");
-  const head = el("div", "tr-head");
-  head.append(icon("school", "tr-ic"), el("strong", "tr-time", timeRange(t)), el("span", "tr-tag lesson-tag", lessonLabel(t)));
-  c.append(head);
-  c.append(el("div", "tr-sq", [co ? co.name : "Allenatore", t.court].filter(Boolean).join(" · ")));
-  const names = el("div", "tr-names");
+  c.setAttribute("aria-label", `${timeRange(t)}, ${lessonLabel(t).toLowerCase()}${co ? " con " + co.name : ""}`);
+  c.title = `${timeRange(t)} · ${lessonLabel(t)}${co ? " · " + co.name : ""}${t.court ? " · " + t.court : ""}\nTocca per vedere o sistemare chi si allena`;
+  const av = el("span", "tl-coach", co ? coachInitials(co.name) : "?");
+  const n = lessonSize(t);
+  const names = el("span", "les-names");
   ps.forEach((p) => {
-    const n = el("span", `tr-chip sex-${p.sesso}`);
-    n.append(el("span", "", `${p.cognome} ${p.nome}`), el("span", "tr-lv", fmtLevel(p.livello)));
-    names.append(n);
+    const nm = el("span", `les-nm sex-${p.sesso}`, shortName(p).trim());
+    nm.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}`;
+    names.append(nm);
   });
-  lessonUnknown(t).forEach((nm) => {
-    const n = el("span", "tr-chip unknown", nm);
-    n.title = "Nome di Playtomic non trovato tra i giocatori: tocca per sceglierlo o crearlo";
-    names.append(n);
+  lessonUnknown(t).forEach((u) => {
+    const nm = el("span", "les-nm unknown");
+    nm.title = `"${u}" non è tra i giocatori: tocca per sistemarlo`;
+    nm.append(icon("help", "tl-unk"), document.createTextNode(u));
+    names.append(nm);
   });
-  if (!names.children.length) names.append(el("span", "muted", "Nessun allievo"));
-  c.append(names);
-  c.title = "Lezione da Playtomic: tocca per vedere o sistemare chi si allena";
+  if (!names.children.length) names.append(el("span", "les-nm muted", "Nessun allievo"));
+  c.append(el("span", "les-time", t.time), av, el("span", "les-kind", n === 1 ? "Ind." : capFirst(lessonLabel(t).replace(/^Lezione ?/, "") || "Lez.")), names);
   const open = () => openTrainingDialog(t.date, t);
   c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
   c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
   trainingDropTarget(c, t);
   return c;
+}
+// Blocco di lezioni consecutive: con due o più si può chiudere (la scelta vale per tutti i giorni)
+// e da chiuso resta una riga con chi si allena
+function lessonGroup(date, ls) {
+  const g = el("div", "les-grp");
+  const body = el("div", "les-body");
+  ls.forEach((t) => body.append(lessonCard(t)));
+  if (ls.length > 1) {
+    const key = "lessons";
+    const open = isOpen(key, true);
+    g.classList.toggle("collapsed", !open);
+    const who = ls.flatMap((t) => [...trainingPlayers(t).map((p) => p.cognome), ...lessonUnknown(t)]);
+    const head = el("button", "les-head");
+    head.type = "button";
+    head.setAttribute("aria-expanded", String(open));
+    head.title = open ? "Chiudi le lezioni" : "Apri le lezioni";
+    head.append(el("span", "chev"), icon("school", "les-ic"), el("span", "les-n", `${ls.length} lezioni`),
+      el("span", "les-sum", `${ls[0].time}–${ls[ls.length - 1].time}${who.length ? " · " + who.join(", ") : ""}`));
+    head.addEventListener("click", (e) => { e.stopPropagation(); setOpen(g, key, !open); render(); });
+    g.append(head);
+  }
+  g.append(body);
+  return g;
 }
 
 // Iniziali dell'allenatore (Marco Marinetti -> MM): sono pochi, il colore e le iniziali bastano

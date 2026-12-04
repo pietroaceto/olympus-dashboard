@@ -1519,3 +1519,38 @@ button.icon-btn.back-ct-btn:hover { background: color-mix(in srgb, var(--info) 1
 @media (min-width: 761px) { button.icon-btn.back-ct-btn { display: none; } }
 /* al telefono la riga "nessun contattato" non serve: si riporta tra i contattati dal pulsante sulla scheda */
 @media (max-width: 760px) { button.tl-ct-none { display: none; } }
+
+/* ------------------------------------------------------------------
+ *  Lezioni nella vista del giorno: righe compatte in un blocco tenue, richiudibile.
+ *  Servono a sapere chi si allena; l'attenzione resta sulle partite da organizzare
+ * ------------------------------------------------------------------ */
+.les-grp { display: flex; flex-direction: column; padding: 2px 4px; border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--on-surface) 4%, transparent); }
+.les-grp.collapsed > .les-body { display: none; }
+button.les-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 0 6px 0 2px; justify-content: flex-start;
+  background: transparent; color: var(--on-surface-var); font-size: .8125rem; font-weight: 500; letter-spacing: 0; text-align: left; border-radius: 8px; }
+button.les-head .material-symbols-outlined { margin: 0; }
+.les-head .chev::before { font-size: 20px; transition: transform .15s; }
+.les-grp.collapsed .les-head .chev::before { transform: rotate(-90deg); }
+.les-ic { font-size: 16px; }
+.les-n { flex: none; color: var(--on-surface); }
+.les-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.les-grp:not(.collapsed) .les-sum { display: none; }
+.les-body { display: flex; flex-direction: column; }
+.les-row { display: grid; grid-template-columns: 40px auto 44px minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: 40px; padding: 4px 6px;
+  border-radius: 8px; cursor: pointer; color: var(--on-surface-var); font-size: .8125rem; }
+.les-grp:has(.les-head) .les-row, .les-row + .les-row { border-top: 1px solid var(--outline-var); border-radius: 0; }
+.les-row:hover { background: color-mix(in srgb, var(--on-surface) 5%, transparent); }
+.les-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.les-row.drop-ok { box-shadow: inset 0 0 0 2px var(--ok); }
+.les-row.drop-no { box-shadow: inset 0 0 0 2px var(--error); }
+.les-time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.les-kind { font-size: .75rem; }
+.les-names { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; color: var(--on-surface); }
+.les-nm { white-space: nowrap; }
+.les-nm.unknown { color: var(--warn-text, var(--warn)); font-style: italic; display: inline-flex; align-items: center; gap: 2px; }
+.les-nm.muted { color: var(--on-surface-var); font-style: italic; }
+@media (max-width: 760px) {
+  .les-row { min-height: 44px; font-size: .875rem; }
+  .les-kind { font-size: .8125rem; }
+}
