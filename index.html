@@ -113,7 +113,23 @@
 
       <!-- colonna di destra: pannello (contesto + giocatori) -->
       <div id="side-col" class="side-col">
+        <!-- SIDEBAR v12: al PC la scheda giocatore (modifica/nuovo) occupa tutta la colonna; il foglio viene spostato qui -->
+        <section id="col-card" class="col-card" role="region" aria-label="Modifica giocatore" hidden></section>
         <aside id="players-panel" class="panel surface">
+          <!-- SIDEBAR v12: riquadro statistiche e pannello filtri in cima alla colonna (solo PC) -->
+          <section id="col-stats" class="col-box col-stats" role="region" aria-labelledby="cs-name" hidden>
+            <div class="cs-head">
+              <div class="cs-who" id="cs-who" draggable="true" title="Trascinalo su una partita">
+                <span id="cs-av" class="pr-av ps-av" aria-hidden="true"></span>
+                <div class="cs-txt"><h2 id="cs-name" tabindex="-1"></h2><div id="cs-meta" class="cs-meta"></div></div>
+              </div>
+              <span id="cs-wa" class="cs-wa"></span>
+              <button type="button" class="icon-btn cs-edit" id="cs-edit"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button><!-- V13: solo icona, aria-label e title messi da app.js con il nome -->
+              <button type="button" class="icon-btn cs-close" id="cs-close" aria-label="Chiudi statistiche" title="Chiudi"><span class="material-symbols-outlined">close</span></button>
+            </div>
+            <div class="cs-body" id="cs-body"></div>
+          </section>
+          <section id="col-filters" class="col-box col-filters" role="region" aria-label="Filtri e ordine" hidden></section>
           <!-- contesto (PC): da fare della settimana, disponibilità di un giorno o dettaglio della partita selezionata -->
           <div id="ctx" class="ctx">
             <div id="ctx-head" class="ctx-head"></div>
@@ -133,10 +149,16 @@
               <span class="material-symbols-outlined">tune</span><span id="filter-count" class="filter-count" hidden></span>
             </button>
           </div>
+          <!-- V13: riga riassunto, appiccicata sotto la ricerca quando il pannello filtri è aperto ma fuori vista (solo PC) -->
+          <div id="fsum" class="fsum" hidden>
+            <span id="fsum-txt" class="fsum-txt"></span>
+            <button type="button" class="text-btn fsum-edit" id="fsum-edit">Modifica</button>
+            <button type="button" class="icon-btn sm fsum-x" id="fsum-x" aria-label="Azzera i filtri" title="Azzera i filtri"><span class="material-symbols-outlined">close</span></button>
+          </div>
           <div id="pl-pills" class="pl-pills" role="group" aria-label="Filtri rapidi"></div>
           <div id="players-list"></div>
           <div id="pl-az" class="pl-az" hidden role="group" aria-label="Salta alla lettera"></div>
-          <p class="hint">Trascina un giocatore su una partita o su “liberi” di un giorno. Trascinalo qui per toglierlo. Clicca il nome di un giorno per la vista espansa.</p>
+          <p class="hint">Trascina un giocatore su una partita o su “liberi” di un giorno. Trascinalo qui per toglierlo. Clicca un giocatore per le statistiche, doppio clic per modificarlo. Clicca il nome di un giorno per la vista espansa.</p>
         </aside>
       </div>
     </div>
@@ -189,66 +211,129 @@
   </dialog>
 
   <!-- DIALOG GIOCATORE -->
-  <dialog id="player-dialog">
+  <!-- GIOCATORE v10: scheda a foglio con testata fissa (Annulla · titolo · Salva), gruppi come nel foglio filtri e una seconda pagina (orari del giorno, statistiche) -->
+  <dialog id="player-dialog" class="player-sheet" aria-labelledby="player-dialog-title">
     <form id="player-form">
-      <h2 id="player-dialog-title">Nuovo giocatore</h2>
-      <div class="row2">
-        <label>Nome <input name="nome" required maxlength="40"></label>
-        <label>Cognome <input name="cognome" required maxlength="40"></label>
+      <div class="ps-pages" id="ps-pages">
+      <div class="ps-page" id="ps-page-main">
+        <div class="ps-head">
+          <button type="button" class="text-btn ps-cancel" id="ps-cancel"><span class="material-symbols-outlined ps-cancel-ic" aria-hidden="true">chevron_left</span><span id="ps-cancel-tx">Annulla</span></button>
+          <h2 id="player-dialog-title" tabindex="-1">Nuovo giocatore</h2>
+          <button type="submit" class="primary ps-save">Salva</button>
+        </div>
+        <div class="ps-body">
+          <div id="ps-summary" class="ps-summary" hidden></div>
+          <!-- V13: niente riquadri qui (le statistiche sono il percorso principale): solo una riga che porta alle statistiche del giocatore -->
+          <div id="ps-stats-group" class="ps-stats-top" hidden>
+            <div class="fs-group"><button type="button" class="fs-row fs-pick ps-stats-row" id="ps-stats-open"><span class="material-symbols-outlined ps-stats-ic" aria-hidden="true">insights</span><span class="fs-lbl">Statistiche</span><span class="material-symbols-outlined">chevron_right</span></button></div>
+          </div>
+
+          <h3 class="fs-sub">Chi è</h3>
+          <div class="fs-group">
+            <label class="fs-row ps-field"><span class="fs-lbl">Nome</span><input name="nome" required maxlength="40" autocomplete="off" placeholder="Obbligatorio"></label>
+            <label class="fs-row ps-field"><span class="fs-lbl">Cognome</span><input name="cognome" required maxlength="40" autocomplete="off" placeholder="Obbligatorio"></label>
+            <div class="fs-row"><span class="fs-lbl" id="ps-l-sex">Sesso</span>
+              <input type="hidden" name="sesso" value="M">
+              <div class="seg ps-seg" data-for="sesso" role="group" aria-labelledby="ps-l-sex">
+                <button type="button" data-v="M">Uomo</button><button type="button" data-v="F">Donna</button>
+              </div>
+            </div>
+          </div>
+
+          <h3 class="fs-sub">Come gioca</h3>
+          <div class="fs-group">
+            <div class="fs-row"><span class="fs-lbl" id="ps-l-lv">Livello</span>
+              <input type="hidden" name="livello" value="3">
+              <div class="ps-step" role="group" aria-labelledby="ps-l-lv">
+                <button type="button" class="ps-stepbtn" id="ps-lv-minus" aria-label="Abbassa il livello di mezzo punto"><span class="material-symbols-outlined">remove</span></button>
+                <output id="ps-lv-val" class="ps-lv-val" aria-live="polite">3.0</output>
+                <button type="button" class="ps-stepbtn" id="ps-lv-plus" aria-label="Alza il livello di mezzo punto"><span class="material-symbols-outlined">add</span></button>
+              </div>
+            </div>
+            <div class="fs-row ps-sugg" id="ps-sugg" hidden>
+              <span class="fs-lbl" id="ps-sugg-txt"></span>
+              <button type="button" class="tonal ps-apply" id="ps-sugg-apply">Applica</button>
+            </div>
+            <div class="fs-row"><span class="fs-lbl" id="ps-l-side">Lato</span>
+              <input type="hidden" name="lato" value="">
+              <div class="seg ps-seg" data-for="lato" role="group" aria-labelledby="ps-l-side">
+                <button type="button" data-v="">–</button><button type="button" data-v="S">SX</button><button type="button" data-v="D">DX</button><button type="button" data-v="X">Entrambi</button>
+              </div>
+            </div>
+            <label class="fs-row ps-switch-row" id="ps-adatta-row"><span class="fs-lbl">Si adatta anche all'altro lato</span>
+              <input type="checkbox" name="adatta" role="switch" class="ps-switch">
+            </label>
+          </div>
+
+          <h3 class="fs-sub">Quando gioca</h3>
+          <div class="fs-group">
+            <div class="fs-row ps-daypills" id="ps-daypills" role="group" aria-label="Giorni abituali"></div>
+            <div id="ps-dayrows"></div>
+          </div>
+          <p class="ps-hint">Senza orari vale tutto il giorno.</p>
+          <!-- le righe vere (casella del giorno e orari) restano qui: la scheda le legge come sempre al salvataggio -->
+          <div id="avail-rows" hidden></div>
+
+          <h3 class="fs-sub">Contatto</h3>
+          <div class="fs-group">
+            <div class="fs-row ps-field"><label class="fs-lbl" for="ps-tel">Telefono</label>
+              <input id="ps-tel" name="telefono" type="tel" maxlength="20" autocomplete="off" placeholder="333 1234567">
+              <span id="ps-tel-wa" class="ps-tel-wa" hidden></span>
+            </div>
+            <label class="fs-row ps-field"><span class="fs-lbl">Nickname</span><input name="nickname" maxlength="30" autocomplete="off" placeholder="Facoltativo"></label>
+          </div>
+          <p class="ps-hint">Il nickname sostituisce il nome nei messaggi WhatsApp.</p>
+
+          <div id="ps-squads-sec" hidden>
+            <h3 class="fs-sub">Squadre</h3>
+            <div id="player-squads" class="ps-squads"></div>
+          </div>
+
+          <h3 class="fs-sub">Note</h3>
+          <div class="fs-group">
+            <textarea name="note" rows="3" maxlength="500" class="ps-note" placeholder="Note sul giocatore" aria-label="Note sul giocatore"></textarea>
+          </div>
+
+          <div class="fs-group" id="ps-del-group" hidden>
+            <button type="button" id="player-delete" class="fs-row ps-delete">Elimina giocatore</button>
+          </div>
+        </div>
       </div>
-      <div class="row2">
-        <label>Sesso
-          <select name="sesso" required>
-            <option value="M">Uomo</option>
-            <option value="F">Donna</option>
-          </select>
-        </label>
-        <label>Livello (0–7)
-          <input name="livello" type="number" min="0" max="7" step="0.5" value="3">
-        </label>
+
+      <!-- STATS v11: «Statistiche giocatore», aperta dalla lista (swipe a destra o pulsante al PC) -->
+      <div class="ps-page" id="ps-page-stats" inert>
+        <div class="ps-head">
+          <button type="button" class="text-btn ps-cancel" data-close><span class="material-symbols-outlined ps-cancel-ic" aria-hidden="true">chevron_left</span><span id="sv-cancel-tx">Chiudi</span></button>
+          <h2 id="sv-title" tabindex="-1">Statistiche</h2>
+          <button type="button" class="tonal ps-save" id="sv-edit">Modifica</button>
+        </div>
+        <div class="ps-body">
+          <div id="sv-summary" class="ps-summary"></div>
+          <div id="sv-stats" class="sk-stack"></div>
+        </div>
       </div>
-      <div class="row2">
-        <label>Lato di gioco
-          <select name="lato">
-            <option value="">Non indicato</option>
-            <option value="D">Destra</option>
-            <option value="S">Sinistra</option>
-            <option value="X">Indifferente</option>
-          </select>
-        </label>
-        <label class="check-label"><input type="checkbox" name="adatta"> Si adatta anche all'altro lato</label>
+
+      <div class="ps-page ps-page-2" id="ps-page-sub" inert>
+        <div class="ps-head">
+          <button type="button" class="icon-btn fs-back" id="ps-back" aria-label="Indietro"><span class="material-symbols-outlined">chevron_left</span></button>
+          <h2 id="ps-sub-title"></h2>
+          <button type="button" class="primary ps-save" id="ps-sub-done">Fine</button>
+        </div>
+        <div class="ps-body">
+          <div id="ps-sub-hours" hidden>
+            <div class="fs-group">
+              <label class="fs-row ps-switch-row"><span class="fs-lbl">Tutto il giorno</span><input type="checkbox" id="ps-allday" role="switch" class="ps-switch"></label>
+              <div id="ps-hrows">
+                <div class="fs-row ps-field"><label class="fs-lbl" for="ps-from-in">Dalle</label><span id="ps-from"></span></div>
+                <div class="fs-row ps-field"><label class="fs-lbl" for="ps-to-in">Fino alle</label><span id="ps-to"></span></div>
+              </div>
+            </div>
+            <p class="ps-hint">Senza orari vale tutto il giorno. Si scrive anche a mano, per esempio 18.30.</p>
+          </div>
+          <div id="ps-sub-stats" hidden><div id="ps-stats-full" class="sk-stack"></div></div>
+          <div id="ps-sub-fav" hidden></div>
+        </div>
       </div>
-      <div class="row2">
-        <label>Telefono WhatsApp
-          <input name="telefono" type="tel" maxlength="20" placeholder="333 1234567 (senza prefisso = Italia)">
-        </label>
-        <label>Nickname <span class="muted">(solo per WhatsApp)</span>
-          <input name="nickname" maxlength="30" placeholder="Al posto del nome nei messaggi" autocomplete="off">
-        </label>
-      </div>
-      <fieldset class="avail-pick">
-        <legend>Disponibilità abituale</legend>
-        <div id="avail-rows"></div>
-        <p class="hint">Spunta i giorni in cui di solito gioca. Senza orari vale tutto il giorno.</p>
-      </fieldset>
-      <fieldset class="avail-pick squads-pick">
-        <legend>Squadre</legend>
-        <div id="player-squads" class="player-squads"></div>
-      </fieldset>
-      <fieldset class="avail-pick compagni-pick">
-        <legend>Compagni</legend>
-        <div id="compagni"></div>
-      </fieldset>
-      <fieldset class="avail-pick stats-pick">
-        <legend>Statistiche</legend>
-        <div id="pstats"></div>
-      </fieldset>
-      <label>Note <textarea name="note" rows="3" maxlength="500"></textarea></label>
-      <div class="actions">
-        <button type="button" id="player-delete" class="text-btn danger" hidden>Elimina</button>
-        <span class="spacer"></span>
-        <button type="button" class="text-btn" data-close>Annulla</button>
-        <button type="submit" class="primary">Salva</button>
       </div>
     </form>
   </dialog>
@@ -452,7 +537,7 @@
     <div class="fs-pages">
     <div class="fs-page" id="fs-page-main">
     <div class="fs-head">
-      <h2 id="fs-title">Filtri e ordine</h2>
+      <h2 id="fs-title" tabindex="-1">Filtri e ordine</h2>
       <button id="filter-reset" class="text-btn fs-reset" type="button" disabled>Azzera</button>
       <button type="button" class="primary fs-done" data-close>Fine</button>
     </div>

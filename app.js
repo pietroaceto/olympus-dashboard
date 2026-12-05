@@ -216,6 +216,8 @@ async function run(fn) {
 /* ------------------------------------------------------------------ *
  *  Stato
  * ------------------------------------------------------------------ */
+// SIDEBAR v12: stato delle schede in colonna (statistiche, scheda aperta, scorrimento da ripristinare)
+let csId = null, colEditing = false, colScroll = 0, colHold = false;
 const state = {
   players: new Map(),          // id -> {id, nome, cognome, sesso, livello, note}
   matches: [],                 // [{id, date, time, type, players:[ids], contacted:[ids]}]  (settimana visibile)
@@ -520,7 +522,7 @@ function subscribePlayers() {
   unsubPlayers = onSnapshot(collection(db, "players"), (snap) => {
     state.players = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     render();
-    if ($("player-dialog").open) renderCompagni();
+    if ($("player-dialog").open || csId) psRefreshStats(); // STATS v11; SIDEBAR v12: anche il riquadro in colonna
   }, onErr);
 }
 
@@ -585,7 +587,7 @@ function subscribeMisc() {
     onSnapshot(historyRef, (snap) => {
       state.history = snap.exists() ? snap.data() : {};
       render();
-      if ($("player-dialog").open) renderStats();
+      if ($("player-dialog").open || csId) psRefreshStats(); // STATS v11; SIDEBAR v12: anche il riquadro in colonna
     }, onErr),
     // partite già giocate ancora nel database (la Pulizia tiene gli ultimi 30 giorni)
     onSnapshot(query(collection(db, "matches"), where("date", "<", todayStr)), (snap) => {
@@ -598,7 +600,7 @@ function subscribeMisc() {
       state.trainLive = th;
       rebuildTrainIndex();
       render();
-      if ($("player-dialog").open) renderStats();
+      if ($("player-dialog").open || csId) psRefreshStats(); // STATS v11; SIDEBAR v12: anche il riquadro in colonna
     }, onErr),
     // partite da oggi in poi (qualsiasi settimana): la barra di destra mostra quelle ancora da completare
     onSnapshot(query(collection(db, "matches"), where("date", ">=", todayStr)), (snap) => {
@@ -648,6 +650,7 @@ function changeWeek(delta) {
   state.mobileDay = null;
   if (dayDialog.open) dayDialog.close();
   subscribeWeek();
+  if (csId) csRefresh(); // V14: il riquadro mostra la settimana che si sta guardando
 }
 $("prev-week").addEventListener("click", () => changeWeek(-1));
 $("next-week").addEventListener("click", () => changeWeek(1));
@@ -667,7 +670,10 @@ $("filter-sort").addEventListener("change", (e) => { state.sortBy = e.target.val
 // FILTRI v8: foglio dal basso (telefono) o popover accanto al pulsante (PC), stesso contenuto
 const filterSheet = $("filter-sheet");
 function placeFilterPop() {
-  if (isMobile()) { filterSheet.style.left = filterSheet.style.top = filterSheet.style.maxHeight = ""; return; }
+  if (isMobile() || filterSheet.classList.contains("incol")) { // SIDEBAR v12: in colonna non si posiziona
+    if (!filterSheet.classList.contains("incol")) { filterSheet.style.left = filterSheet.style.top = filterSheet.style.maxHeight = ""; }
+    return;
+  }
   const r = $("filter-toggle").getBoundingClientRect();
   filterSheet.style.maxHeight = "";
   const w = filterSheet.offsetWidth, h = filterSheet.offsetHeight;
@@ -688,26 +694,22 @@ function placeFilterPop() {
 function openFilterSheet() {
   fsShowPage(false, false);
   renderFilterState();
-  if (isMobile()) { filterSheet.classList.remove("pop"); filterSheet.showModal(); }
-  else { filterSheet.classList.add("pop"); filterSheet.show(); placeFilterPop(); filterSheet.querySelector(".fs-done").focus({ preventScroll: true }); }
+  if (!colMode()) { filterSheet.classList.remove("pop", "incol"); filterSheet.showModal(); }
+  else cfOpen(); // SIDEBAR v12: al PC il pannello sta in cima alla colonna
   $("filter-toggle").setAttribute("aria-expanded", "true");
 }
 function closeFilterSheet() { if (filterSheet.open) filterSheet.close(); }
 $("filter-toggle").addEventListener("click", () => { filterSheet.open ? closeFilterSheet() : openFilterSheet(); });
-filterSheet.addEventListener("close", () => { fsShowPage(false, false); $("filter-toggle").setAttribute("aria-expanded", "false"); filterSheet.style.left = filterSheet.style.top = filterSheet.style.maxHeight = ""; });
+filterSheet.addEventListener("close", () => { fsShowPage(false, false); $("filter-toggle").setAttribute("aria-expanded", "false"); filterSheet.style.left = filterSheet.style.top = filterSheet.style.maxHeight = ""; cfAfterClose(); });
 // PC: popover non modale, si chiude con Esc o con un clic fuori
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && filterSheet.open && filterSheet.classList.contains("pop") && !$("menu").matches(":popover-open")) {
+  if (e.key === "Escape" && filterSheet.open && filterSheet.classList.contains("incol") && !$("menu").matches(":popover-open") && !document.querySelector("dialog:modal")) {
     if (fsPage2) { fsBack(); return; } // FILTRI v9: prima si torna alla prima pagina
     closeFilterSheet(); $("filter-toggle").focus();
   }
 });
-document.addEventListener("pointerdown", (e) => {
-  if (!filterSheet.open || !filterSheet.classList.contains("pop")) return;
-  if (filterSheet.contains(e.target) || $("filter-toggle").contains(e.target) || $("menu").contains(e.target)) return;
-  closeFilterSheet();
-}, true);
-addEventListener("resize", () => { if (filterSheet.open) { if (filterSheet.classList.contains("pop") === isMobile()) { closeFilterSheet(); } else placeFilterPop(); } });
+// SIDEBAR v12: il pannello in colonna non si chiude con un clic fuori (resta finché non si preme Fine o ⚙)
+addEventListener("resize", () => { if (filterSheet.open && filterSheet.classList.contains("incol") === isMobile()) closeFilterSheet(); });
 // FILTRI v9: le righe con il valore a destra aprono una seconda pagina dentro il foglio; il valore vero sta nelle select nascoste
 const FS_STATE = { "filter-day": "filterDay", "filter-min": "filterMin", "filter-max": "filterMax", "filter-sort": "sortBy" };
 const fsMain = $("fs-page-main"), fsPick = $("fs-page-pick"), fsPages = filterSheet.querySelector(".fs-pages");
@@ -723,12 +725,12 @@ function fsShowPage(two, animate = true) {
   fsPages.classList.toggle("p2", two);
   fsPages.classList.toggle("fs-anim", go);
   fsPages.style.height = "";
-  if (!go) { if (filterSheet.open && !isMobile()) placeFilterPop(); return; }
+  if (!go) return;
   const h1 = fsPages.offsetHeight;
   fsPages.style.height = `${h0}px`;
   fsPages.offsetHeight; // forza il calcolo prima della transizione
   fsPages.style.height = `${h1}px`;
-  fsTimer = setTimeout(() => { fsPages.style.height = ""; fsPages.classList.remove("fs-anim"); if (filterSheet.open && !isMobile()) placeFilterPop(); }, 240);
+  fsTimer = setTimeout(() => { fsPages.style.height = ""; fsPages.classList.remove("fs-anim"); }, 240);
 }
 function fsBack() {
   fsShowPage(false);
@@ -794,6 +796,7 @@ function renderFilterState() {
   });
   $("filter-toggle").title = n ? `Filtri e ordine (${n} attiv${n === 1 ? "o" : "i"})` : "Filtri e ordine";
   $("filter-reset").disabled = !n && !state.sortBy && !state.filterSex && !state.freeDate; // PLAYERS v6b
+  fsumUpdate(); // V13
 }
 
 /* ------------------------------------------------------------------ *
@@ -2102,6 +2105,7 @@ function render() {
   renderDayStrip(dates);
   renderOpenList();
   if ($("picker").open) renderPicker();
+  if (csId) csRefresh(); // V14: il riquadro statistiche segue partite e disponibilità (ogni snapshot rifà render)
 }
 
 // Telefono, scheda "Aperte": le partite da oggi in poi senza 4 giocatori, anche delle settimane dopo, per giorno
@@ -2501,7 +2505,7 @@ function renderTimeline(dates) {
   dates.forEach((date) => {
     const tomorrow = fmt(addDays(parse(todayStr), 1));
     const col = el("div", "tl-col" + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : "") +
-      (date === todayStr || date === tomorrow ? " urg" : "")); // oggi e domani: le partite da completare risaltano di più
+      (date === todayStr || date === tomorrow ? " urg" : "")); col.dataset.date = date; // V14: serve alle celle del riquadro statistiche // oggi e domani: le partite da completare risaltano di più
     // partite e allenamenti insieme, in ordine di orario
     const list = [...state.matches.filter((m) => m.date === date), ...state.weekTr.filter((t) => t.date === date), ...slotGhostsOn(date)]
       .sort((a, b) => a.time.localeCompare(b.time));
@@ -2673,6 +2677,7 @@ function tlCard(m) {
     r.addEventListener("click", (e) => {
       e.stopPropagation();
       if (e.detail > 1) openPlayerDialog(pid);
+      else if (csOpen()) csShow(pid); // SIDEBAR v12: con le statistiche aperte il clic sul nome le porta a quel giocatore (la partita non si seleziona)
       else if (state.selectedMatchId !== m.id) selectMatch(m.id);
     });
     r.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, r, pid, from); });
@@ -3636,11 +3641,17 @@ function jumpToLetter(L) {
   let g = null;
   const setX = (r, x, anim) => { const c = r.querySelector(".pcard"); c.style.transition = anim && !reduce() ? "" : "none"; c.style.transform = x ? `translateX(${x}px)` : ""; };
   const paint = (r, x, armed) => {
-    const sw = r.querySelector(".prow-sw"); if (!sw) return;
-    sw.hidden = x === 0;
+    const sw = r.querySelector(".prow-sw"), st = r.querySelector(".prow-st");
+    if (st) { // STATS v11: a destra si scopre lo sfondo «Statistiche»
+      st.hidden = x <= 0;
+      st.querySelector(".sw-in").style.width = `${Math.max(0, x)}px`;
+      st.classList.toggle("armed", armed && x > 0);
+    }
+    if (!sw) return;
+    sw.hidden = x >= 0;
     if (sw.classList.contains("no-tel")) { sw.style.opacity = String(Math.min(1, Math.abs(x) / 14)); sw.querySelector(".sw-in").style.width = ""; } // senza telefono: il messaggio compare sopra la riga
-    else sw.querySelector(".sw-in").style.width = `${Math.abs(x)}px`;
-    sw.classList.toggle("armed", armed);
+    else sw.querySelector(".sw-in").style.width = `${Math.abs(Math.min(0, x))}px`;
+    sw.classList.toggle("armed", armed && x < 0);
   };
   list.addEventListener("pointerdown", (e) => {
     if (!isMobile() || (e.pointerType !== "touch" && e.pointerType !== "pen")) return;
@@ -3653,24 +3664,33 @@ function jumpToLetter(L) {
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
     if (!g.mode) {
       if (dx < -8 && Math.abs(dx) > Math.abs(dy) * 1.5) g.mode = "h";
+      else if (dx > 8 && Math.abs(dx) > Math.abs(dy) * 1.5 && g.x0 > 20) g.mode = "r"; // V13: verso destra = Modifica (non dal bordo: lì c'è il «indietro» del sistema)
       else if (Math.abs(dy) > 8 || dx > 8) { g = null; return; }
       else return;
     }
     g.t.push([e.timeStamp, dx]); if (g.t.length > 6) g.t.shift();
-    const x = g.tel ? Math.max(-g.w, Math.min(0, dx)) : -Math.min(24, Math.max(0, -dx) * 0.25);
     const [t0, d0] = g.t[0];
-    const v = g.t.length > 1 ? (dx - d0) / Math.max(1, e.timeStamp - t0) : 0; // px/ms, negativo = verso sinistra
-    const fling = g.tel && v < -0.8 && dx < -48;
-    const armed = g.tel && (-x > g.w * 0.4 || fling);
-    g.x = x; g.armed = armed; g.fling = fling;
+    const v = g.t.length > 1 ? (dx - d0) / Math.max(1, e.timeStamp - t0) : 0; // px/ms: negativo = verso sinistra
+    let x, armed;
+    if (g.mode === "r") {
+      x = Math.max(0, Math.min(g.w, dx));
+      armed = x > g.w * 0.4 || (v > 0.8 && dx > 48);
+    } else {
+      x = g.tel ? Math.max(-g.w, Math.min(0, dx)) : -Math.min(24, Math.max(0, -dx) * 0.25);
+      const fling = g.tel && v < -0.8 && dx < -48;
+      armed = g.tel && (-x > g.w * 0.4 || fling);
+      g.fling = fling;
+    }
+    g.x = x; g.armed = armed;
     setX(g.r, x, false); paint(g.r, x, armed);
   });
   const up = (e) => {
     if (!g || e.pointerId !== g.id) return;
     const { r, mode, armed, tel } = g; g = null;
-    if (mode !== "h") return;
+    if (!mode) return;
     setX(r, 0, true); paint(r, 0, false);
-    if (e.type === "pointerup" && armed && tel) { const wa = r.querySelector(".wa-act"); if (wa) wa.click(); } // prima di _swiped, sennò il clic viene fermato
+    if (e.type === "pointerup" && armed && mode === "r") openPlayerDialog(r.dataset.pid); // V13: swipe a destra = Modifica
+    else if (e.type === "pointerup" && armed && tel) { const wa = r.querySelector(".wa-act"); if (wa) wa.click(); } // prima di _swiped, sennò il clic viene fermato
     r._swiped = true; setTimeout(() => { r._swiped = false; }, 60); // il tocco di rilascio non apre la scheda
   };
   list.addEventListener("pointerup", up); list.addEventListener("pointercancel", up);
@@ -3955,9 +3975,25 @@ function waButton(p, sel) {
   return a;
 }
 
+// V13: clic su una riga = statistiche. Al PC il riquadro, comparendo, sposta l'elenco: il secondo clic di un doppio clic cadrebbe su un'altra riga.
+// Per questo un clic arrivato entro 350 ms da quello su un'altro giocatore si ignora, e il doppio clic (modifica) usa il giocatore del primo clic.
+let rowClick = { pid: "", t: 0 };
+function rowOpenStats(pid, from) {
+  const now = performance.now();
+  if (!isMobile() && rowClick.pid && rowClick.pid !== pid && now - rowClick.t < 350) return;
+  rowClick = { pid, t: now };
+  openPlayerStats(pid, from);
+}
+$("players-list").addEventListener("dblclick", (e) => {
+  if (isMobile() || e.target.closest(".wa-act, .st-act") || !e.target.closest(".prow")) return;
+  const pid = rowClick.pid && performance.now() - rowClick.t < 900 ? rowClick.pid : e.target.closest(".prow").dataset.pid;
+  getSelection()?.removeAllRanges();
+  openPlayerDialog(pid);
+});
 // PLAYERS v6: riga della rubrica (telefono e PC). Restituisce .prow, che contiene la riga trascinabile .pcard e le azioni
 function playerCard(p, sel, nMatches, aff = 0, rec = null) {
-  const wrap = el("div", `prow sex-${p.sesso}` + (rec ? " rec" : "") + (sel ? " with-sel" : ""));
+  const wrap = el("div", `prow sex-${p.sesso}` + (rec ? " rec" : "") + (sel ? " with-sel" : "") + (p.id === csId ? " cur" : "")); // SIDEBAR v12: riga del giocatore mostrato nelle statistiche
+  wrap.dataset.pid = p.id;
   const c = el("div", "pcard");
   c.draggable = true;
   c.tabIndex = 0;
@@ -4010,9 +4046,23 @@ function playerCard(p, sel, nMatches, aff = 0, rec = null) {
     sw.classList.add("no-tel");
   }
   sw.append(swIn);
-  wrap.append(sw, c, acts);
-  c.addEventListener("click", () => openPlayerDialog(p.id));
-  c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPlayerDialog(p.id); } });
+  // V13: telefono = sfondo dello swipe a destra («Modifica»); PC = pulsante tondo «Modifica» che al passaggio del mouse prende il posto dell'avatar.
+  // Il clic sulla riga apre le statistiche (STATS v11 le apriva dallo swipe/dal pulsante, la modifica dal clic).
+  const st = el("div", "prow-st"); st.hidden = true;
+  const stIn = el("div", "sw-in");
+  stIn.append(icon("edit", "sw-ic"), el("span", "sw-lb", "Modifica"));
+  st.append(stIn);
+  const actsL = el("div", "prow-acts-l");
+  const sb = el("button", "st-act");
+  sb.type = "button";
+  sb.title = `Modifica ${fullName(p)}`;
+  sb.setAttribute("aria-label", sb.title);
+  sb.append(icon("edit"));
+  sb.addEventListener("click", (e) => { e.stopPropagation(); openPlayerDialog(p.id); });
+  actsL.append(sb);
+  wrap.append(sw, st, c, actsL, acts);
+  c.addEventListener("click", () => rowOpenStats(p.id, c));
+  c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPlayerStats(p.id, c); } });
   c.addEventListener("dragstart", (e) => startDrag(e, c, p.id, { kind: "panel" }));
   c.addEventListener("dragend", endDrag);
   return wrap;
@@ -4044,14 +4094,24 @@ let editingPlayerId = null;
 $("add-player").addEventListener("click", () => openPlayerDialog());
 
 let onPlayerCreated = null; // chi ha aperto "Nuovo giocatore" e vuole sapere l'id (es. nome di Playtomic non trovato)
+// SIDEBAR v12: al PC la scheda sta nella colonna di destra (vedi colOpenEdit); al telefono resta il foglio dal basso
 function openPlayerDialog(pid = null, prefill = null, onCreated = null) {
+  if (colMode()) return void colOpenEdit(pid, prefill, onCreated);
+  openPlayerDialogCore(pid, prefill, onCreated);
+}
+function openPlayerDialogCore(pid = null, prefill = null, onCreated = null) {
   editingPlayerId = pid;
   onPlayerCreated = onCreated;
   const f = $("player-form");
   f.reset();
   const p = pid ? state.players.get(pid) : null;
   $("player-dialog-title").textContent = p ? "Modifica giocatore" : "Nuovo giocatore";
-  $("player-delete").hidden = !p;
+  // GIOCATORE v10: eliminazione e statistiche solo in modifica
+  $("ps-del-group").hidden = !p;
+  $("ps-stats-group").hidden = !p;
+  f.elements.sesso.value = "M";
+  f.elements.livello.value = "3";
+  f.elements.lato.value = "";
   if (p) {
     f.elements.nome.value = p.nome;
     f.elements.cognome.value = p.cognome;
@@ -4066,40 +4126,24 @@ function openPlayerDialog(pid = null, prefill = null, onCreated = null) {
     f.elements.nome.value = prefill.nome || "";
     f.elements.cognome.value = prefill.cognome || "";
   }
-  syncAdatta();
   renderAvailRows(p);
-  renderCompagni();
-  renderStats();
+  $("player-dialog").classList.remove("sv"); // STATS v11: modalità scheda, non vista statistiche
+  $("player-dialog").setAttribute("aria-labelledby", "player-dialog-title");
+  psFavMode = false; $("ps-sub-fav").hidden = true;
+  $("ps-stats-full").replaceChildren(); // V13: la scheda non ha più riquadri né grafico: c'è solo la riga «Statistiche ›»
   $("player-squads").dataset.pid = "-"; // nuova apertura: le spunte si leggono dalle squadre
   renderPlayerSquads();
-  $("player-dialog").showModal();
+  psShowPage(null, false);
+  psRenderAll(p);
+  $("ps-page-main").querySelector(".ps-body").scrollTop = 0;
+  if (!$("player-dialog").open) { if (colEditing) $("player-dialog").show(); else $("player-dialog").showModal(); } // SIDEBAR v12
+  if (colEditing) $("player-dialog-title").focus({ preventScroll: true });
+  else document.activeElement?.blur?.(); // niente tastiera aperta da sola al telefono
+  colSnap = colSnapshot(); // V13: serve anche al telefono, per chiedere prima di lasciare la scheda con modifiche non salvate
 }
 
-// Partite per ora di inizio (dalle 8 alle 23): barre, con la fascia più giocata evidenziata
-function hourChart(byHour, pk) {
-  const from = Math.min(8, ...byHour.map((v, i) => (v ? i : 99))), to = Math.max(23, ...byHour.map((v, i) => (v ? i : -1)));
-  const max = Math.max(...byHour);
-  const wrap = el("div", "hour-chart");
-  wrap.setAttribute("role", "img");
-  wrap.setAttribute("aria-label", "Partite per ora di inizio: " +
-    byHour.map((v, i) => (v ? `${i}: ${v}` : "")).filter(Boolean).join(", "));
-  const bars = el("div", "hc-bars");
-  const labels = el("div", "hc-labels");
-  for (let i = from; i <= to; i++) {
-    const b = el("div", "hc-bar" + (i >= pk.from && i < pk.to ? " peak" : ""));
-    const v = byHour[i];
-    b.style.setProperty("--h", v ? `${Math.max(8, (100 * v) / max)}%` : "0");
-    b.title = `${i}:00–${i}:59 · ${v} partit${v === 1 ? "a" : "e"}`;
-    if (v) b.append(el("span", "hc-n", String(v)));
-    bars.append(b);
-    labels.append(el("span", "", i % 2 === 0 ? String(i) : ""));
-  }
-  bars.style.gridTemplateColumns = labels.style.gridTemplateColumns = `repeat(${to - from + 1}, 1fr)`;
-  wrap.append(bars, labels);
-  return wrap;
-}
-
-// Sezione "Statistiche" del profilo: quanto gioca, tipo, giorni e orari, coppie, preferiti
+// STATS v11: statistiche del giocatore a colpo d'occhio. I calcoli sono quelli di sempre (playerHistory, peakWindow, learnedPartners…):
+// qui cambia solo l'aspetto. Tre riquadri (Partite · Ultima · Vinte), giorni e orari a barre, tipo di partita a segmenti, compagni a righe.
 function daysAgo(days) {
   if (days <= 0) return "oggi";
   if (days === 1) return "ieri";
@@ -4107,112 +4151,690 @@ function daysAgo(days) {
   if (days < 60) return `${Math.round(days / 7)} settimane fa`;
   return `${Math.round(days / 30)} mesi fa`;
 }
-function renderStats() {
-  const box = $("pstats");
-  const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
-  const h = p ? playerHistory(p.id) : null;
-  const trRow = p ? trainingStatRow(p.id) : null; // allenamenti: contati a parte dalle partite
-  if (!h || !h.n) {
-    box.replaceChildren(...(trRow ? [trRow] : []), el("p", "hint", p ? "Nessuna partita completa giocata finora: le statistiche compariranno dopo le prime partite."
-      : "Le statistiche compariranno dopo le prime partite."));
-    return;
+const skAgo = (d) => (d <= 0 ? "oggi" : d === 1 ? "ieri" : d < 14 ? `${d} g fa` : d < 60 ? `${Math.round(d / 7)} sett.` : `${Math.round(d / 30)} mesi`);
+const skInitials = (p) => ((p.nome || "").charAt(0) + (p.cognome || "").charAt(0)).toUpperCase();
+const skTile = (name, big, sub) => {
+  const t = el("div", "sk-tile");
+  t.append(el("div", "sk-name", name), el("div", "sk-big", big), el("div", "sk-sub", sub));
+  return t;
+};
+const skBlock = (cap, ...kids) => { const b = el("div", "sk-block"); if (cap) b.append(el("div", "sk-cap", cap)); b.append(...kids); return b; };
+const skGroup = (...kids) => { const g = el("div", "fs-group"); g.append(...kids); return g; };
+
+// partite per giorno (L–S): barre con il numero sopra, la più alta in primary
+function skDays(h) {
+  const v = [0, 1, 2, 3, 4, 5].map((i) => (h.d || {})[i] || 0);
+  const max = Math.max(1, ...v);
+  const w = el("div", "sk-days");
+  w.setAttribute("role", "img");
+  w.setAttribute("aria-label", "Partite per giorno: " + v.map((n, i) => `${capFirst(WEEKDAYS[i])} ${n}`).join(", "));
+  v.forEach((n, i) => {
+    const col = el("div", "sk-day" + (n && n === max ? " top" : "") + (n ? "" : " zero"));
+    const tr = el("div", "sk-dtrack");
+    if (n) tr.append(el("span", "sk-dn", String(n)));
+    const bar = el("span", "sk-dbar");
+    bar.style.setProperty("--f", String(n / max));
+    tr.append(bar);
+    col.append(tr, el("span", "sk-dl", PS_DAYS[i]));
+    w.append(col);
+  });
+  return w;
+}
+// partite per ora di inizio, dalle 8 alle 23: fascia di picco in primary, il resto tenue
+function skHours(h, pk) {
+  // STATS v11: solo l'intervallo utile (ore con partite ±1), almeno 8 ore, tra le 8 e le 23
+  const byHour = pk.byHour, used = byHour.map((v, i) => (v && i >= 8 && i <= 23 ? i : -1)).filter((i) => i >= 0);
+  let F = Math.max(8, (used[0] ?? 17) - 1), T = Math.min(23, (used[used.length - 1] ?? 22) + 1);
+  while (T - F < 7) { if (F > 8) F--; if (T - F < 7 && T < 23) T++; }
+  const max = Math.max(1, ...byHour.slice(F, T + 1));
+  const w = el("div", "sk-hours");
+  w.setAttribute("role", "img");
+  w.setAttribute("aria-label", "Partite per ora di inizio: " + byHour.map((v, i) => (v && i >= F && i <= T ? `${i}:00 ${v}` : "")).filter(Boolean).join(", "));
+  const bars = el("div", "sk-hbars"), labels = el("div", "sk-hlabels");
+  for (let i = F; i <= T; i++) {
+    const v = byHour[i];
+    const b = el("div", "sk-hbar" + (i >= pk.from && i < pk.to ? " peak" : "") + (v ? "" : " zero"));
+    b.style.setProperty("--f", String(v / max));
+    b.title = `${i}:00–${i}:59 · ${v} partit${v === 1 ? "a" : "e"}`;
+    if (v) b.append(el("span", "sk-hn", String(v)));
+    bars.append(b);
+    labels.append(el("span", "", i % 2 === 0 ? String(i) : ""));
   }
-  const since28 = fmt(addDays(new Date(), -28));
-  const recent = state.past.filter((m) => m.date >= since28 && m.players.length === 4 && m.players.includes(p.id)).length;
-  const line = (ic, label, text, title = "") => {
-    const r = el("div", "stat-row");
-    r.append(icon(ic), el("span", "stat-label", label), el("span", "stat-val", text));
-    if (title) r.title = title;
-    return r;
-  };
-  const rows = [];
-  rows.push(line("sports_tennis", "Partite", `${h.n} in totale · ${recent} nelle ultime 4 settimane · ultima ${daysAgo(daysFrom(h.last, todayStr))}`));
-  if (trRow) rows.push(trRow);
-  rows.push(line("groups", "Tipo", topOf(h.t).map(([k, v]) => `${capFirst(TYPE_NAMES[k] || k)} ${pct(v, h.n)}%`).join(" · ")));
-  // quando gioca più spesso: giorno + orario preciso
-  const combos = topOf(h.dt, 3).filter(([, v]) => v >= 1);
-  if (combos.length) {
-    rows.push(line("event_repeat", "Più spesso", combos.map(([k, v]) => {
-      const [d, t] = k.split("|");
-      return `${capFirst(WEEKDAYS[d] || "")} ${t.replace(":", ".")} (${v})`;
-    }).join(" · "), "Giorno e orario di inizio più frequenti, con il numero di partite"));
-  }
-  rows.push(line("calendar_month", "Giorni", topOf(h.d).map(([k, v]) => `${capFirst(WEEKDAYS[k] || "")} ${v}`).join(" · ")));
-  const pk = peakWindow(h);
-  if (pk) {
-    rows.push(line("schedule", "Orari", `di solito tra le ${pk.from} e le ${pk.to} (${pct(pk.n, h.n)}% delle partite)`));
-    rows.push(hourChart(pk.byHour, pk));
-  } else {
-    rows.push(line("schedule", "Orari", topOf(h.s, 4).map(([k, v]) => `${SLOT_NAMES[k]} ${pct(v, h.n)}%`).join(" · ")));
-  }
-  const res = (h.w || 0) + (h.l || 0);
-  if (res) rows.push(line("emoji_events", "In coppia", `${res} partit${res === 1 ? "a" : "e"} con risultato, ${h.w} vint${h.w === 1 ? "a" : "e"} (${pct(h.w, res)}%)`));
-  const mates = topOf(h.mates, 3).filter(([id]) => state.players.has(id));
-  if (mates.length) rows.push(line("handshake", "Compagni più frequenti", mates.map(([id, v]) => { const o = state.players.get(id); return `${o.cognome} ${o.nome} (${v})`; }).join(" · ")));
-  const favs = favOf(p).concat([...state.players.values()].filter((o) => favOf(o).includes(p.id)).map((o) => o.id));
-  const withFav = [...new Set(favs)].reduce((t, id) => t + ((h.mates || {})[id] || 0), 0);
-  if (favs.length) rows.push(line("favorite", "Con i preferiti", `${withFav} partit${withFav === 1 ? "a" : "e"} in coppia su ${Object.values(h.mates || {}).reduce((a, b) => a + b, 0)}`));
-  box.replaceChildren(...rows);
+  bars.style.gridTemplateColumns = labels.style.gridTemplateColumns = `repeat(${T - F + 1}, 1fr)`;
+  w.append(bars, labels);
+  return w;
+}
+// una sola barra a segmenti: Maschile / Misto / Femminile
+function skType(h) {
+  const ks = ["M", "X", "F"].filter((k) => (h.t || {})[k]);
+  const bar = el("div", "sk-type");
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", "Tipo di partita: " + ks.map((k) => `${TYPE_NAMES[k]} ${pct(h.t[k], h.n)}%`).join(", "));
+  const leg = el("div", "sk-legend");
+  ks.forEach((k) => {
+    const s = el("span", `sk-seg sk-t-${k}`);
+    s.style.flexGrow = String(h.t[k]);
+    bar.append(s);
+    const l = el("span", "sk-leg");
+    l.append(el("span", `sk-dot sk-t-${k}`), document.createTextNode(`${capFirst(TYPE_NAMES[k])} ${pct(h.t[k], h.n)}%`));
+    leg.append(l);
+  });
+  return [bar, leg];
+}
+function skTrainRow(pid) {
+  const th = trainHistory(pid);
+  const next = state.upTr.filter((t) => t.players.includes(pid)).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))[0];
+  if (!th && !next) return null;
+  const r = el("div", "fs-row");
+  r.append(el("span", "fs-lbl", "Allenamenti"));
+  if (th) r.append(el("span", "sk-rval", String(th.n)));
+  if (next) r.append(el("span", "sk-rsub", `prossimo ${dayLabel(next.date).toLowerCase()} ${next.time}`));
+  r.title = "Gli allenamenti si contano a parte: non cambiano le statistiche delle partite";
+  return skGroup(r);
 }
 
-// Sezione "Compagni" del profilo: preferiti (si cambiano subito, per tutti e due) e quelli ricavati dalle partite
-function renderCompagni() {
-  const box = $("compagni");
-  const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
-  if (!p) { box.replaceChildren(el("p", "hint", "Salva il giocatore per indicare i suoi compagni preferiti.")); return; }
-  const favs = [...new Set([...favOf(p), ...[...state.players.values()].filter((o) => favOf(o).includes(p.id)).map((o) => o.id)])]
-    .map((id) => state.players.get(id)).filter(Boolean).sort(byName);
-  const list = el("div", "fav-list");
-  favs.forEach((o) => {
-    const c = el("span", `fav-chip sex-${o.sesso}`);
-    c.append(icon("favorite"), el("span", "", `${o.cognome} ${o.nome}`),
-      iconBtn("close", `Togli ${fullName(o)} dai preferiti`, () => setFav(p.id, o.id, false), "sm"));
-    list.append(c);
-  });
-  if (!favs.length) list.append(el("span", "muted fav-none", "Nessun compagno preferito"));
-  const add = el("select", "fav-add");
-  add.setAttribute("aria-label", "Aggiungi un compagno preferito");
-  add.append(new Option("+ Aggiungi un compagno…", ""));
-  [...state.players.values()].filter((o) => o.id !== p.id && !favs.includes(o)).sort(byName)
-    .forEach((o) => add.append(new Option(`${o.cognome} ${o.nome} (${o.sesso === "M" ? "♂" : "♀"} ${fmtLevel(o.livello)})`, o.id)));
-  add.addEventListener("change", () => { if (add.value) setFav(p.id, add.value, true); });
-  const out = [list, add];
+// compagni: più frequenti, si trova bene / meno bene, preferiti (cuore = aggiunge o toglie subito) e «Aggiungi»
+function skMates(p, h, onAdd) {
+  const favIds = [...new Set([...favOf(p), ...[...state.players.values()].filter((o) => favOf(o).includes(p.id)).map((o) => o.id)])].filter((id) => state.players.has(id));
+  const mates = h ? topOf(h.mates, 12).filter(([id]) => state.players.has(id)).slice(0, 5) : [];
+  const total = h ? Object.values(h.mates || {}).reduce((a, b) => a + b, 0) : 0;
+  // «4 insieme · 3 vinte» con i pollici come icone (stessi dati di partnerSummary, senza emoji)
+  const sumEl = (x) => {
+    const s = el("span", "sk-msum");
+    const bit = (t) => { if (s.childNodes.length) s.append(el("span", "sk-sep", "·")); s.append(...[].concat(t)); };
+    bit(`${x.g} insieme`);
+    if (x.up) bit([icon("thumb_up"), `${x.up}`]);
+    if (x.dn) bit([icon("thumb_down"), `${x.dn}`]);
+    if (x.w1) bit(`${x.w1} vint${x.w1 === 1 ? "a" : "e"}`);
+    return s;
+  };
+  const row = (o, right, bad = false, heart = true) => {
+    const r = el("div", "fs-row sk-mate" + (bad ? " bad" : ""));
+    const av = el("span", `pm-av sex-${o.sesso}`, skInitials(o));
+    av.setAttribute("aria-hidden", "true");
+    const tx = el("span", "sk-mtxt");
+    tx.append(el("span", "sk-mname", `${o.cognome} ${o.nome}`));
+    if (right && typeof right === "object") tx.append(right);
+    r.append(av, tx);
+    if (typeof right === "string" && right) r.append(el("span", "sk-mright", right));
+    if (heart) {
+      const on = favIds.includes(o.id);
+      const b = el("button", "sk-heart" + (on ? " on" : ""));
+      b.type = "button"; b.dataset.fav = o.id;
+      b.setAttribute("aria-pressed", String(on));
+      const lab = on ? `Togli ${fullName(o)} dai preferiti` : `Aggiungi ${fullName(o)} ai preferiti`;
+      b.title = lab; b.setAttribute("aria-label", lab);
+      b.append(icon("favorite"));
+      b.addEventListener("click", () => setFav(p.id, o.id, !on));
+      r.append(b);
+    } else r.append(el("span", "sk-hgap"));
+    return r;
+  };
+  const lbl = (t, ic) => { const l = el("div", "sk-lblrow"); if (ic) l.append(icon(ic)); l.append(document.createTextNode(t)); return l; };
+  const kids = [];
+  if (mates.length) kids.push(lbl("Compagni più frequenti"), ...mates.map(([id, v]) => row(state.players.get(id), `${v} insieme`)));
   const { good, bad } = learnedPartners(p.id);
-  const learned = good.filter((g) => !favs.includes(g.p));
-  if (learned.length) {
-    out.push(el("div", "fav-sub", "Dalle partite si trova bene con"));
-    learned.forEach(({ p: o, x }) => {
-      const r = el("div", "fav-row");
-      const b = el("button", "text-btn small", "Preferito");
-      b.type = "button";
-      b.prepend(icon("favorite"));
-      b.title = `Aggiungi ${fullName(o)} ai compagni preferiti`;
-      b.addEventListener("click", () => setFav(p.id, o.id, true));
-      r.append(el("span", "fav-name", `${o.cognome} ${o.nome}`), el("span", "fav-stat", partnerSummary(x)), b);
-      out.push(r);
-    });
+  const goodL = good.filter((g) => !favIds.includes(g.p.id));
+  if (goodL.length) kids.push(lbl("Si trova bene con", "thumb_up"), ...goodL.map(({ p: o, x }) => row(o, sumEl(x))));
+  if (bad.length) kids.push(lbl("Meno bene con", "thumb_down"), ...bad.map(({ p: o, x }) => row(o, sumEl(x), true, false)));
+  const onlyFav = favIds.filter((id) => !mates.some(([m]) => m === id)).map((id) => state.players.get(id)).sort(byName);
+  if (onlyFav.length) kids.push(lbl("Preferiti"), ...onlyFav.map((o) => { const n = (h?.mates || {})[o.id]; return row(o, n ? `${n} insieme` : ""); }));
+  const add = el("button", "fs-row fs-pick sk-add");
+  add.type = "button";
+  add.append(icon("add"), el("span", "fs-lbl", "Aggiungi compagno preferito"));
+  add.addEventListener("click", () => onAdd && onAdd(add));
+  kids.push(add);
+  const out = [el("h3", "fs-sub", "Compagni")];
+  if (favIds.length && h && h.n) {
+    const withFav = favIds.reduce((t, id) => t + ((h.mates || {})[id] || 0), 0);
+    out.push(el("p", "sk-favline", `Con i preferiti: ${withFav} partit${withFav === 1 ? "a" : "e"} in coppia su ${total}`));
+  }
+  out.push(skGroup(...kids));
+  return out;
+}
+
+// compact = solo riquadri e giorni (in cima alla scheda «Modifica giocatore»); altrimenti statistiche complete con i compagni
+function renderPlayerStats(p, box, { compact = false, dense = false, onAdd = null, onFull = null } = {}) {
+  const h = playerHistory(p.id);
+  const has = !!(h && h.n);
+  const out = [];
+  const since28 = fmt(addDays(new Date(), -28));
+  const recent = state.past.filter((m) => m.date >= since28 && m.players.length === 4 && m.players.includes(p.id)).length;
+  const res = has ? (h.w || 0) + (h.l || 0) : 0;
+  if (dense) { box.replaceChildren(...skDense(p, h, { has, recent, res, onFull })); return; } // V13: versione densa per il riquadro in colonna
+  const tiles = el("div", "sk-tiles");
+  tiles.append(
+    skTile("Partite", has ? String(h.n) : "0", has ? `${recent} nelle ultime 4 sett.` : "nessuna partita"),
+    skTile("Ultima", has ? skAgo(daysFrom(h.last, todayStr)) : "—", has ? fmtShortDate.format(parse(h.last)).replace(".", "") : "nessuna partita"),
+    skTile("Vinte", res ? `${pct(h.w, res)}%` : "—", res ? `${h.w} su ${res}` : "nessun risultato"));
+  out.push(tiles);
+  if (!has) {
+    out.push(el("p", "sk-empty", "Le statistiche compariranno dopo le prime partite."));
+    if (!compact) { const t = skTrainRow(p.id); if (t) out.push(t); out.push(...skMates(p, null, onAdd)); }
+    box.replaceChildren(...out);
+    return;
+  }
+  const pk = peakWindow(h);
+  if (compact) {
+    out.push(skGroup(skBlock("Partite per giorno", skDays(h))));
+    box.replaceChildren(...out);
+    return;
+  }
+  const t = skTrainRow(p.id); if (t) out.push(t);
+  out.push(el("h3", "fs-sub", "Quando gioca"));
+  const when = [skBlock("Giorni", skDays(h))];
+  if (pk) when.push(skBlock(`Orari · di solito ${pk.from}–${pk.to} · ${pct(pk.n, h.n)}% delle partite`, skHours(h, pk)));
+  else when.push(skBlock("Orari", el("div", "sk-line", topOf(h.s, 4).map(([k, v]) => `${capFirst(SLOT_NAMES[k])} ${pct(v, h.n)}%`).join(" · "))));
+  const combos = topOf(h.dt, 4).filter(([, v]) => v >= 1);
+  if (combos.length) {
+    const pills = el("div", "sk-pills");
+    combos.forEach(([k, v]) => { const [d, tm] = k.split("|"); pills.append(el("span", "sk-pill", `${capFirst(WEEKDAYS[d] || "").slice(0, 3)} ${tm} ×${v}`)); });
+    when.push(skBlock("Più spesso", pills));
+  }
+  out.push(skGroup(...when));
+  out.push(el("h3", "fs-sub", "Tipo di partita"), skGroup(skBlock("", ...skType(h))));
+  out.push(...skMates(p, h, onAdd));
+  box.replaceChildren(...out);
+}
+
+/* ===== V13: statistiche dense per il riquadro della colonna (PC). Stessi dati di sempre, tutto in ~400px ===== */
+const skdNum = (big, lbl) => { const d = el("div", "skd-n"); d.append(el("div", "skd-big", big), el("div", "skd-lbl", lbl)); return d; };
+const skdCap = (t) => el("div", "skd-cap", t);
+// giorni: 6 barre basse, il numero solo sulla più alta
+function skdDays(h) {
+  const v = [0, 1, 2, 3, 4, 5].map((i) => (h.d || {})[i] || 0);
+  const max = Math.max(1, ...v), top = v.indexOf(max);
+  const w = el("div", "skd-days");
+  w.setAttribute("role", "img");
+  w.setAttribute("aria-label", "Partite per giorno: " + v.map((n, i) => `${capFirst(WEEKDAYS[i])} ${n}`).join(", "));
+  v.forEach((n, i) => {
+    const c = el("div", "skd-col" + (i === top && n ? " top" : "") + (n ? "" : " zero")); // V13: a 0 nessuna barra
+    const tr = el("div", "skd-track"); tr.style.setProperty("--f", String(n / max));
+    if (i === top && n) tr.append(el("span", "skd-bn", String(n)));
+    tr.append(el("span", "skd-bar"));
+    c.append(tr, el("span", "skd-bl", PS_DAYS[i]));
+    w.append(c);
+  });
+  return w;
+}
+// orari: barre per ora nell'intervallo utile (come V11), picco in primary, etichette solo a inizio e fine
+function skdHours(h, pk) {
+  const byHour = pk.byHour, used = byHour.map((v, i) => (v && i >= 8 && i <= 23 ? i : -1)).filter((i) => i >= 0);
+  let F = Math.max(8, (used[0] ?? 17) - 1), T = Math.min(23, (used[used.length - 1] ?? 22) + 1);
+  while (T - F < 7) { if (F > 8) F--; if (T - F < 7 && T < 23) T++; }
+  const max = Math.max(1, ...byHour.slice(F, T + 1));
+  const w = el("div", "skd-hours");
+  w.setAttribute("role", "img");
+  w.setAttribute("aria-label", "Partite per ora di inizio: " + byHour.map((v, i) => (v && i >= F && i <= T ? `${i}:00 ${v}` : "")).filter(Boolean).join(", "));
+  const bars = el("div", "skd-hbars");
+  for (let i = F; i <= T; i++) {
+    const v = byHour[i];
+    const b = el("span", "skd-hbar" + (i >= pk.from && i < pk.to ? " peak" : "") + (v ? "" : " zero"));
+    b.style.setProperty("--f", String(v / max));
+    b.title = `${i}:00–${i}:59 · ${v} partit${v === 1 ? "a" : "e"}`;
+    bars.append(b);
+  }
+  bars.style.gridTemplateColumns = `repeat(${T - F + 1}, 1fr)`;
+  const ax = el("div", "skd-ax"); ax.append(el("span", "", String(F)), el("span", "", String(T)));
+  w.append(bars, ax);
+  return w;
+}
+/* ===== V14: riquadro statistiche al PC pensato per chiudere le partite ===== */
+// V14: settimana mostrata (L–S) con lo stato del giocatore giorno per giorno, partite aperte dove può entrare, compagni, riga di storia.
+// Percentuale vittorie, tipo di partita e grafici restano nella versione completa («Tutte le statistiche ›»).
+let skdMore = false, skdFor = null; // «+N altre» espanso (si riazzera cambiando giocatore)
+const skdTypeAbbr = { M: "Masch.", F: "Femm.", X: "Misto" };
+const skdRange = (from, to) => (from && to ? `${shortTime(from)}–${shortTime(to)}` : from ? `dalle ${shortTime(from)}` : to ? `fino ${shortTime(to)}` : "");
+const skdRangeTip = (from, to) => (from && to ? `${from}–${to}` : from ? `dalle ${from}` : to ? `fino alle ${to}` : "");
+const skdDayTxt = (date) => `${capFirst(WEEKDAYS[weekdayIdx(date)])} ${parse(date).getDate()}`;
+const skdIsMatch = (m) => !isTraining(m);
+// stato di un giorno per il giocatore: in partita · disponibile · di solito · indisponibile · nessuna info
+function skdDayState(p, date) {
+  const m = allMatches().find((x) => x.date === date && skdIsMatch(x) && x.players.includes(p.id));
+  if (m) return { k: "match", m, txt: m.time, tip: `${skdDayTxt(date)} · in partita ${m.time} ${TYPES[m.type].label}` };
+  const a = getAvail(date, p.id);
+  if (a && a.training) return { k: "no", txt: "no", tip: `${skdDayTxt(date)} · ${availLabel(a)}` };
+  if (a && a.status === "unavailable") return { k: "no", txt: "no", tip: `${skdDayTxt(date)} · Indisponibile` };
+  if (a && a.status === "available") return { k: "yes", txt: skdRange(a.from, a.to) || "sì", tip: `${skdDayTxt(date)} · Disponibile ${skdRangeTip(a.from, a.to)}`.trim() };
+  const h = hasHabit(p) ? habitFor(p, date) : null;
+  if (h) return { k: "habit", txt: skdRange(h.from, h.to) || "di solito", tip: `${skdDayTxt(date)} · Di solito disponibile ${skdRangeTip(h.from, h.to)}`.trim() };
+  return { k: "none", txt: "—", tip: `${skdDayTxt(date)} · ${availLabel(null, p, date)}` };
+}
+const SKD_ICON = { match: "sports_tennis", yes: "check", habit: "history", no: "close", none: "remove" };
+function skdWeek(p) {
+  const dates = weekDates(), sec = el("section", "skd-sec");
+  sec.append(el("h3", "skd-h", "Questa settimana"));
+  const grid = el("div", "skd-week");
+  grid.setAttribute("role", "group"); grid.setAttribute("aria-label", "Giorni della settimana mostrata");
+  let answered = 0;
+  dates.forEach((date, i) => {
+    const s = skdDayState(p, date);
+    if (rawAvail(date, p.id)) answered++;
+    const c = el("button", `skd-cell k-${s.k}` + (s.k === "match" ? ` sex-${p.sesso}` : "") + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : ""));
+    c.type = "button"; c.dataset.fk = `day:${date}`; c.title = s.tip;
+    c.setAttribute("aria-label", s.tip + (date === todayStr ? " (oggi)" : ""));
+    c.append(el("span", "skd-cd", `${PS_DAYS[i]} ${parse(date).getDate()}`));
+    const ic = icon(SKD_ICON[s.k], "skd-ci"); ic.setAttribute("aria-hidden", "true");
+    c.append(ic, el("span", "skd-ct", s.txt));
+    c.addEventListener("click", () => csGoDay(date, s.m));
+    grid.append(c);
+  });
+  sec.append(grid);
+  sec.append(el("p", "skd-note", answered ? `Risposto per ${answered} giorn${answered === 1 ? "o" : "i"} su 6` : `Nessuna risposta questa settimana${hasHabit(p) ? " · uso i giorni abituali" : ""}`));
+  return sec;
+}
+// partite aperte da oggi a fine settimana dove può entrare, ordinate per urgenza, adattamento abituale, vicinanza di livello
+function skdOpenMatches(p) {
+  const dates = weekDates(), tomorrow = fmt(addDays(parse(todayStr), 1));
+  const fitRank = (m) => ({ yes: 0, unknown: 1, no: 2 })[habitFit(m, p)];
+  const diff = (m) => { const l = matchLevel(m); return l === null || !hasLevel(p) ? 99 : Math.abs(l - Number(p.livello)); };
+  return allMatches().filter((m) => skdIsMatch(m) && dates.includes(m.date) && m.date >= todayStr && m.players.length < 4 && eligibleFor(m, p))
+    .sort((a, b) => (a.date <= tomorrow ? 0 : 1) - (b.date <= tomorrow ? 0 : 1) || fitRank(a) - fitRank(b) || diff(a) - diff(b) || a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+}
+function skdMatchRow(p, m) {
+  const tomorrow = fmt(addDays(parse(todayStr), 1)), urgent = m.date <= tomorrow;
+  const r = el("div", "skd-m");
+  const main = el("button", "skd-mmain");
+  main.type = "button"; main.dataset.fk = `m:${m.id}`;
+  const lv = matchLevel(m), pl = hasLevel(p) ? Number(p.livello) : null;
+  const dl = lv !== null && pl !== null ? lv - pl : 0;
+  main.title = `${skdDayTxt(m.date)} ${m.time} · ${TYPES[m.type].label} · ${m.players.length}/4 giocatori${lv !== null ? ` · livello medio ${lv.toFixed(1)}` : ""}${Math.abs(dl) > 0.75 ? (dl > 0 ? " · livello alto per lui" : " · livello basso per lui") : ""}`;
+  main.setAttribute("aria-label", `Mostra la partita di ${main.title}`);
+  const l1 = el("span", "skd-ml1");
+  l1.append(el("span", "skd-mt", `${DAY_NAMES[weekdayIdx(m.date)]} ${m.time} · ${skdTypeAbbr[m.type] || TYPES[m.type].label}`));
+  const miss = el("span", "skd-miss" + (urgent ? " urg" : ""), `−${4 - m.players.length}`); miss.title = `Mancano ${4 - m.players.length} giocatori`;
+  l1.append(miss);
+  const l2 = el("span", "skd-ml2");
+  if (lv !== null) {
+    l2.append(el("span", "", `Ø ${lv.toFixed(1)}`));
+    if (Math.abs(dl) > 0.75) { const ind = icon(dl > 0 ? "trending_up" : "trending_down", "skd-lvi"); ind.setAttribute("aria-label", dl > 0 ? "livello alto" : "livello basso"); l2.append(ind, el("span", "skd-lvt", dl > 0 ? "alto" : "basso")); }
+  } else l2.append(el("span", "", "ancora vuota"));
+  main.append(l1, l2);
+  main.addEventListener("click", () => { if (state.selectedMatchId !== m.id) selectMatch(m.id); });
+  const add = el("button", "tonal small skd-add", "Aggiungi");
+  add.type = "button"; add.dataset.fk = `add:${m.id}`; add.setAttribute("aria-label", `Aggiungi ${fullName(p)} alla partita di ${skdDayTxt(m.date)} ${m.time}`);
+  add.addEventListener("click", async () => {
+    add.disabled = true;
+    const ok = await dropOnMatch({ pid: p.id, from: { kind: "panel" } }, m, null); // stessa scrittura del trascinamento e del selettore
+    if (!ok) { add.disabled = false; return; } // il motivo è già nel toast
+    toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} alla partita`, 2500);
+    csRefresh();
+  });
+  r.append(main, add);
+  return r;
+}
+function skdOpen(p) {
+  const sec = el("section", "skd-sec");
+  sec.append(el("h3", "skd-h", "Può entrare in"));
+  const list = skdOpenMatches(p);
+  if (!list.length) { sec.append(el("p", "skd-none", "Nessuna partita aperta adatta questa settimana")); return sec; }
+  const box = el("div", "skd-ms");
+  list.slice(0, skdMore ? list.length : 3).forEach((m) => box.append(skdMatchRow(p, m)));
+  sec.append(box);
+  if (list.length > 3) {
+    const more = el("button", "text-btn skd-more", skdMore ? "Meno" : `+${list.length - 3} altre`);
+    more.type = "button"; more.dataset.fk = "more"; more.setAttribute("aria-expanded", String(skdMore));
+    more.addEventListener("click", () => { skdMore = !skdMore; csRefresh(); $("cs-body").querySelector('[data-fk="more"]')?.focus({ preventScroll: true }); });
+    sec.append(more);
+  }
+  return sec;
+}
+function skdMateChip(o, fav) {
+  const c = el("span", "skd-mate"); c.title = `${fullName(o)}${fav ? " · preferito" : " · si trovano bene"}`;
+  const av = el("span", `skd-mav sex-${o.sesso}`, skInitials(o)); av.setAttribute("aria-hidden", "true");
+  c.append(av, el("span", "skd-mn", o.cognome));
+  if (fav) { const hh = icon("favorite", "skd-fav"); hh.setAttribute("aria-label", "preferito"); c.append(hh); }
+  return c;
+}
+function skdMates(p) {
+  const favIds = skFavIds(p), lp = learnedPartners(p.id);
+  const ids = [...favIds, ...lp.good.map((x) => x.p.id).filter((id) => !favIds.includes(id))].slice(0, 3);
+  const bad = lp.bad.map((x) => x.p).filter((o) => !ids.includes(o.id)).slice(0, 2);
+  if (!ids.length && !bad.length) return null;
+  const sec = el("section", "skd-sec");
+  if (ids.length) {
+    sec.append(el("h3", "skd-h", "Gioca bene con"));
+    const row = el("div", "skd-row");
+    ids.forEach((id) => row.append(skdMateChip(state.players.get(id), favIds.includes(id))));
+    sec.append(row);
   }
   if (bad.length) {
-    out.push(el("div", "fav-sub bad", "Non si è trovato bene con"));
-    bad.forEach(({ p: o, x }) => {
-      const r = el("div", "fav-row bad");
-      r.append(el("span", "fav-name", `${o.cognome} ${o.nome}`), el("span", "fav-stat", partnerSummary(x)));
-      out.push(r);
-    });
+    const row = el("p", "skd-bad");
+    const ic = icon("thumb_down", "skd-bi"); ic.setAttribute("aria-hidden", "true");
+    row.append(document.createTextNode("Meglio evitare: "), ic, document.createTextNode(" " + bad.map((o) => o.cognome).join(", ")));
+    sec.append(row);
   }
-  if (!learned.length && !bad.length) out.push(el("p", "hint", "Con le partite in coppia (pollici, risultati, voti) qui compariranno anche i compagni con cui si trova bene o male."));
-  box.replaceChildren(...out);
+  return sec;
+}
+function skDense(p, h, { has, recent, onFull }) {
+  if (skdFor !== p.id) { skdFor = p.id; skdMore = false; }
+  const out = [skdWeek(p), skdOpen(p)];
+  const mates = skdMates(p); if (mates) out.push(mates);
+  const foot = el("div", "skd-foot");
+  const bits = [];
+  if (has) {
+    bits.push(`Ultima partita ${skAgo(daysFrom(h.last, todayStr))}`);
+    bits.push(`${recent} nelle ultime 4 sett.`);
+    const top = topOf(h.dt, 1)[0];
+    if (top) { const [d, tm] = top[0].split("|"); bits.push(`di solito ${DAY_NAMES[d] || ""} ${tm}`); }
+  } else bits.push("Nessuna partita giocata");
+  foot.append(el("p", "skd-hist", bits.join(" · ")));
+  const link = el("button", "skd-link");
+  link.type = "button"; link.dataset.fk = "full";
+  link.append(document.createTextNode("Tutte le statistiche"), icon("chevron_right"));
+  link.addEventListener("click", () => onFull && onFull());
+  foot.append(link);
+  out.push(foot);
+  return out;
+}
+// clic su un giorno: in partita → seleziona quella partita (come dal tabellone); sempre: la colonna del giorno si evidenzia e viene portata in vista
+function csGoDay(date, m) {
+  if (m && state.selectedMatchId !== m.id) selectMatch(m.id);
+  const col = $("days").querySelector(`.tl-col[data-date="${date}"]`);
+  if (!col) return;
+  col.scrollIntoView({ block: "nearest", inline: "nearest", behavior: colReduced() ? "auto" : "smooth" });
+  document.querySelectorAll(".tl-col.cs-pulse").forEach((n) => n.classList.remove("cs-pulse"));
+  col.classList.add("cs-pulse"); setTimeout(() => col.classList.remove("cs-pulse"), 1600);
+}
+const skFavIds = (p) => [...new Set([...favOf(p), ...[...state.players.values()].filter((o) => favOf(o).includes(p.id)).map((o) => o.id)])].filter((id) => state.players.has(id));
+
+// seconda pagina: scelta del compagno preferito (ricerca in cima, un tocco aggiunge e torna indietro)
+function skPicker(pid, done) {
+  const p = state.players.get(pid);
+  const taken = new Set([pid, ...favOf(p), ...[...state.players.values()].filter((o) => favOf(o).includes(pid)).map((o) => o.id)]);
+  const all = [...state.players.values()].filter((o) => !taken.has(o.id)).sort(byName);
+  const wrap = el("div", "sk-stack");
+  const sr = el("label", "fs-row sk-search");
+  const inp = el("input");
+  inp.type = "search"; inp.placeholder = "Cerca giocatore"; inp.autocomplete = "off"; inp.setAttribute("aria-label", "Cerca giocatore");
+  sr.append(icon("search"), inp);
+  const list = el("div", "fs-group");
+  const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const draw = () => {
+    const q = norm(inp.value.trim());
+    const rows = all.filter((o) => !q || norm(`${o.cognome} ${o.nome} ${o.nome} ${o.nickname || ""}`).includes(q)).map((o) => {
+      const r = el("button", "fs-row fs-pick sk-pick");
+      r.type = "button";
+      const av = el("span", `pm-av sex-${o.sesso}`, skInitials(o));
+      av.setAttribute("aria-hidden", "true");
+      r.append(av, el("span", "fs-lbl", `${o.cognome} ${o.nome}`), el("span", "sk-lv", hasLevel(o) ? fmtLevel(o.livello) : "–"));
+      r.addEventListener("click", async () => { await setFav(pid, o.id, true); done(); });
+      return r;
+    });
+    list.replaceChildren(...(rows.length ? rows : [Object.assign(el("div", "fs-row ps-none"), {})]));
+    if (!rows.length) list.firstChild.append(el("span", "fs-lbl", "Nessun giocatore trovato"));
+  };
+  inp.addEventListener("input", draw);
+  draw();
+  wrap.append(skGroup(sr), list);
+  return wrap;
 }
 
 // "Si adatta anche all'altro lato" si può spuntare solo con destra o sinistra
 function syncAdatta() {
   const f = $("player-form");
   const ok = f.elements.lato.value === "D" || f.elements.lato.value === "S";
-  f.elements.adatta.disabled = !ok;
   if (!ok) f.elements.adatta.checked = false;
-  f.elements.adatta.closest("label").classList.toggle("off", !ok);
+  $("ps-adatta-row").hidden = !ok;
 }
-$("player-form").elements.lato.addEventListener("change", syncAdatta);
+
+/* ===== GIOCATORE v10: scheda a foglio ===== */
+const PS_DAYS = ["L", "M", "M", "G", "V", "S"];
+const psf = () => $("player-form");
+const psReduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let psSubFrom = null, psDay = null, psHoursUi = null;
+
+// scelte a pulsanti (Sesso, Lato): il valore vero sta nel campo nascosto con lo stesso name
+function psSyncSegs() {
+  document.querySelectorAll("#player-form .ps-seg").forEach((g) => {
+    const v = psf().elements[g.dataset.for].value;
+    g.querySelectorAll("button").forEach((b) => { const on = b.dataset.v === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+  });
+}
+document.querySelectorAll("#player-form .ps-seg").forEach((g) => g.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]");
+  if (!b) return;
+  psf().elements[g.dataset.for].value = b.dataset.v;
+  psSyncSegs();
+  if (g.dataset.for === "lato") syncAdatta();
+}));
+
+// livello: − e + di mezzo punto, da 0 a 7; vuoto = non indicato
+const psLevel = () => { const v = psf().elements.livello.value; return v === "" ? null : Number(v); };
+function psSetLevel(v) {
+  psf().elements.livello.value = v === null ? "" : String(v);
+  $("ps-lv-val").textContent = v === null ? "–" : v.toFixed(1);
+  $("ps-lv-minus").disabled = v !== null && v <= 0;
+  $("ps-lv-plus").disabled = v !== null && v >= 7;
+  psRenderSugg();
+}
+$("ps-lv-minus").addEventListener("click", () => { const v = psLevel(); psSetLevel(v === null ? 3 : Math.max(0, v - 0.5)); });
+$("ps-lv-plus").addEventListener("click", () => { const v = psLevel(); psSetLevel(v === null ? 3 : Math.min(7, v + 0.5)); });
+// proposta di livello dai risultati: non salva finché non si preme Salva
+function psRenderSugg() {
+  const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
+  const sg = p && levelSuggestion(p);
+  const show = !!sg && psLevel() !== sg.to;
+  $("ps-sugg").hidden = !show;
+  if (show) {
+    $("ps-sugg-txt").textContent = `Proposto ${fmtLevel(sg.to)} · ${sg.n} partite con risultato`;
+    $("ps-sugg-apply").onclick = () => { psSetLevel(sg.to); $("ps-lv-plus").focus({ preventScroll: true }); };
+  }
+}
+
+// riepilogo in cima (solo in modifica)
+const fmtShortDate = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short" });
+function psRenderSummary(p, box = $("ps-summary")) {
+  box.hidden = !p;
+  if (!p) { box.replaceChildren(); return; }
+  const av = el("span", `pr-av ps-av sex-${p.sesso}`, skInitials(p));
+  av.setAttribute("aria-hidden", "true");
+  const side = p.lato ? (p.lato === "X" ? "DX/SX" : p.lato === "D" ? "DX" : "SX") : "";
+  const l1 = [hasLevel(p) ? fmtLevel(p.livello) : "", side].filter(Boolean).join(" · "); // STATS v11: partite e ultima partita ora nei riquadri
+  const txt = el("div", "ps-sum-txt");
+  txt.append(el("div", "ps-sum-name", `${p.nome} ${p.cognome}`));
+  if (l1) txt.append(el("div", "ps-sum-meta", l1));
+  box.replaceChildren(av, txt);
+  if (waNumber(p.telefono)) { const w = waButton(p); w.classList.add("ps-wa"); box.append(w); }
+}
+
+// telefono: icona WhatsApp quando è compilato (e valido)
+function psSyncTel() {
+  const box = $("ps-tel-wa");
+  const n = waNumber(psf().elements.telefono.value);
+  box.hidden = !n;
+  if (!n) { box.replaceChildren(); return; }
+  const w = el("a", "wa ps-wa");
+  w.href = `https://wa.me/${n}`;
+  w.title = "Scrivi su WhatsApp";
+  w.setAttribute("aria-label", "Scrivi su WhatsApp");
+  w.innerHTML = WA_SVG;
+  w.addEventListener("click", (e) => { e.preventDefault(); openWhatsApp(n); });
+  box.replaceChildren(w);
+}
+$("ps-tel").addEventListener("input", psSyncTel);
+
+// righe nascoste (come prima): casella del giorno e orari
+const psRow = (i) => $("avail-rows").querySelectorAll(".avail-row")[i];
+const psOn = (i) => psRow(i).querySelector('input[type="checkbox"]').checked;
+const psTimes = (i) => { const [a, b] = psRow(i).querySelectorAll(".combo input"); return { from: a.value.trim(), to: b.value.trim() }; };
+function psHoursLabel(i) {
+  const { from, to } = psTimes(i);
+  if (from && to) return `${from}–${to}`;
+  if (from) return `dalle ${from}`;
+  if (to) return `fino alle ${to}`;
+  return "Tutto il giorno";
+}
+function psRenderDays() {
+  const pills = $("ps-daypills");
+  pills.replaceChildren(...DAY_NAMES.map((d, i) => {
+    const on = psOn(i);
+    const b = el("button", "ps-day" + (on ? " on" : ""), PS_DAYS[i]);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", capFirst(WEEKDAYS[i]));
+    b.addEventListener("click", () => {
+      const cb = psRow(i).querySelector('input[type="checkbox"]');
+      cb.checked = !cb.checked;
+      psRow(i).classList.toggle("off", !cb.checked);
+      psRenderDays();
+    });
+    return b;
+  }));
+  const rows = DAY_NAMES.map((d, i) => i).filter(psOn).map((i) => {
+    const r = el("button", "fs-row fs-pick set-line");
+    r.type = "button";
+    r.append(el("span", "fs-lbl", capFirst(WEEKDAYS[i])), el("span", "fs-val", psHoursLabel(i)), icon("chevron_right"));
+    r.addEventListener("click", () => psOpenHours(i, r));
+    return r;
+  });
+  if (!rows.length) { const e = el("div", "fs-row ps-none"); e.append(el("span", "fs-lbl", "Nessun giorno abituale")); rows.push(e); }
+  $("ps-dayrows").replaceChildren(...rows);
+}
+
+// seconda pagina: orari di un giorno (stessi campi orario di prima, valore scritto nelle righe nascoste)
+function psOpenHours(i, from) {
+  psDay = i; psSubFrom = from;
+  if (!psHoursUi) {
+    const mk = (box, name, ph) => { const w = timeField(name); const inp = w.querySelector("input"); inp.placeholder = "—"; inp.id = `ps-${name}-in`; inp.setAttribute("aria-label", ph); $(box).replaceChildren(w); return inp; };
+    const fi = mk("ps-from", "from", "Dalle"), ti = mk("ps-to", "to", "Fino alle");
+    const push = () => {
+      const [a, b] = psRow(psDay).querySelectorAll(".combo input");
+      a.value = fi.value; b.value = ti.value;
+    };
+    [fi, ti].forEach((x) => { x.addEventListener("input", push); x.addEventListener("change", push); });
+    // «Tutto il giorno»: acceso = nessun orario; spento = compaiono Dalle e Fino alle (se vuoti, si propone dalle 18:00)
+    $("ps-allday").addEventListener("change", () => {
+      const on = $("ps-allday").checked;
+      $("ps-hrows").hidden = on;
+      if (on) { fi.value = ""; ti.value = ""; fi.classList.remove("invalid"); ti.classList.remove("invalid"); }
+      else if (!fi.value && !ti.value) fi.value = "18:00";
+      push();
+    });
+    psHoursUi = { fi, ti };
+  }
+  const t = psTimes(i);
+  psHoursUi.fi.value = t.from; psHoursUi.ti.value = t.to;
+  psHoursUi.fi.classList.remove("invalid"); psHoursUi.ti.classList.remove("invalid");
+  const all = !t.from && !t.to;
+  $("ps-allday").checked = all; $("ps-hrows").hidden = all;
+  $("ps-sub-title").textContent = capFirst(WEEKDAYS[i]);
+  $("ps-sub-hours").hidden = false; $("ps-sub-stats").hidden = true;
+  psShowPage(true);
+}
+// V13: «Statistiche ›» nella scheda: porta alle statistiche di quel giocatore (PC: chiude la scheda e apre il riquadro; telefono: foglio statistiche).
+// Con modifiche non salvate si chiede prima.
+$("ps-stats-open").addEventListener("click", async () => {
+  const id = editingPlayerId;
+  if (!id || !state.players.get(id)) return;
+  if (colDirty() && !(await askLeave())) return;
+  if ($("player-dialog").classList.contains("incol")) { colSnap = colSnapshot(); csShow(id); }
+  else openPlayerStats(id);
+});
+
+// STATS v11: aggiornamento delle statistiche mentre la scheda è aperta (cuore, nuove partite), senza perdere il fuoco sul cuore premuto
+function psRefreshStats() {
+  if (csId && csRefresh()) return; // SIDEBAR v12: riquadro statistiche in colonna
+  const dlg = $("player-dialog");
+  const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
+  if (!dlg.open || !p) return;
+  const keep = document.activeElement?.dataset?.fav;
+  if (dlg.classList.contains("sv")) renderPlayerStats(p, $("sv-stats"), { onAdd: (b) => psOpenPicker(p.id, b) });
+  // V13: nella scheda non ci sono più statistiche da aggiornare
+  if (keep) dlg.querySelector(`.sk-heart[data-fav="${keep}"]`)?.focus({ preventScroll: true });
+}
+// scelta del compagno preferito: seconda pagina (nella scheda sostituisce le statistiche complete, che si ritrovano con ‹)
+let psFavMode = false, psFavReturn = "main";
+function psOpenPicker(pid, from) {
+  psFavReturn = $("ps-sub-stats").hidden ? "main" : "stats";
+  psFavMode = true; psDay = null;
+  if ($("player-dialog").classList.contains("sv")) psSubFrom = from; // nella scheda il fuoco torna alla riga «Tutte le statistiche»
+  const box = $("ps-sub-fav");
+  box.replaceChildren(skPicker(pid, psBack));
+  $("ps-sub-title").textContent = "Aggiungi compagno";
+  $("ps-sub-hours").hidden = true; $("ps-sub-stats").hidden = true; box.hidden = false;
+  psShowPage(true);
+  $("ps-sub-fav").querySelector("input")?.focus({ preventScroll: true });
+}
+// STATS v11: vista «Statistiche giocatore» dalla lista (stesso foglio, pagina propria; «Modifica» apre la scheda)
+function openPlayerStats(pid, from = null) {
+  if (colMode()) return void csShow(pid, from); // SIDEBAR v12: al PC riquadro in colonna
+  openPlayerStatsCore(pid);
+}
+function openPlayerStatsCore(pid) { // V13: la vista completa, al telefono nel foglio e al PC a colonna intera
+  const p = state.players.get(pid);
+  if (!p) return;
+  editingPlayerId = pid; onPlayerCreated = null;
+  const dlg = $("player-dialog");
+  dlg.classList.add("sv");
+  dlg.setAttribute("aria-labelledby", "sv-title");
+  $("sv-title").textContent = fullName(p);
+  psFavMode = false; $("ps-sub-fav").hidden = true; $("ps-sub-stats").hidden = true; $("ps-sub-hours").hidden = true;
+  psShowPage(null, false);
+  psRenderSummary(p, $("sv-summary"));
+  renderPlayerStats(p, $("sv-stats"), { onAdd: (b) => psOpenPicker(p.id, b) });
+  $("ps-page-stats").querySelector(".ps-body").scrollTop = 0;
+  if (!dlg.open) { if (colEditing) dlg.show(); else dlg.showModal(); }
+  if (!colEditing) document.activeElement?.blur?.();
+}
+$("sv-edit").addEventListener("click", () => { // V13: al PC si passa alla scheda nella stessa colonna; al telefono si richiude il foglio e si apre la scheda
+  const id = editingPlayerId;
+  if ($("player-dialog").classList.contains("incol")) { colOpenEdit(id); return; }
+  $("player-dialog").close(); openPlayerDialog(id);
+});
+$("ps-cancel").addEventListener("click", () => { if ($("player-dialog").classList.contains("incol")) colTryClose(); else $("player-dialog").close(); }); // SIDEBAR v12
+$("player-dialog").addEventListener("close", () => { $("player-dialog").classList.remove("sv"); });
+
+// pagine: la seconda scorre da destra; a pagina chiusa il resto non si raggiunge con Tab
+let psPage2 = false, psTimer = 0;
+function psShowPage(two, animate = true) {
+  if (two === null) two = false;
+  psPage2 = two;
+  clearTimeout(psTimer);
+  const pages = $("ps-pages");
+  const go = animate && !psReduced() && $("player-dialog").open;
+  $("ps-page-main").inert = two; $("ps-page-stats").inert = two; $("ps-page-sub").inert = !two;
+  pages.classList.toggle("p2", two);
+  pages.classList.toggle("ps-anim", go);
+  if (go) psTimer = setTimeout(() => pages.classList.remove("ps-anim"), 260);
+  if (two) { $("ps-page-sub").querySelector(".ps-body").scrollTop = 0; }
+  if (two) $("ps-back").focus({ preventScroll: true });
+}
+function psBack() {
+  if (psFavMode) { // STATS v11: dalla scelta del compagno si torna alle statistiche (o alla vista da cui si è partiti)
+    psFavMode = false; $("ps-sub-fav").hidden = true;
+    if (psFavReturn === "stats") { $("ps-sub-title").textContent = "Statistiche"; $("ps-sub-stats").hidden = false; $("ps-sub-stats").parentElement.scrollTop = 0; $("ps-back").focus({ preventScroll: true }); return; }
+    psShowPage(false);
+    return;
+  }
+  if (psDay !== null && psHoursUi) { // orari non validi: resta qui con il messaggio
+    const r = readRange(psHoursUi.fi.value, psHoursUi.ti.value, ` (${DAY_NAMES[psDay]})`);
+    if (!r) return;
+    psHoursUi.fi.value = r.from; psHoursUi.ti.value = r.to;
+    const [a, b] = psRow(psDay).querySelectorAll(".combo input");
+    a.value = r.from; b.value = r.to;
+    psRenderDays();
+  }
+  psShowPage(false);
+  const again = psSubFrom && psSubFrom.isConnected ? psSubFrom : ($("player-dialog").classList.contains("sv") ? null : $("ps-stats-open"));
+  if (again) again.focus({ preventScroll: true });
+}
+$("ps-back").addEventListener("click", psBack);
+$("ps-sub-done").addEventListener("click", psBack);
+$("player-dialog").addEventListener("keydown", (e) => { // GIOCATORE v10: Esc sulla seconda pagina torna alla prima (fermato già qui, prima che il browser chiuda il foglio)
+  if (e.key === "Escape" && psPage2 && !$("menu").matches(":popover-open")) { e.preventDefault(); e.stopPropagation(); psBack(); }
+});
+$("player-dialog").addEventListener("cancel", (e) => { if (psPage2) { e.preventDefault(); psBack(); } }); // Esc: prima si torna alla scheda
+
+function psRenderAll(p) {
+  psSyncSegs();
+  psSetLevel(psLevel());
+  syncAdatta();
+  psRenderSummary(p);
+  $("ps-stats-group").hidden = !p;
+  psRenderDays();
+  psSyncTel();
+}
 
 $("player-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -4283,6 +4905,289 @@ $("player-delete").addEventListener("click", async () => {
     await editSquads((teams) => Object.fromEntries(Object.entries(teams).map(([id, t]) => [id, { ...t, members: (t.members || []).filter((x) => x !== pid) }])));
   }
   $("player-dialog").close();
+});
+
+/* ===== SIDEBAR v12: al PC filtri, statistiche e scheda giocatore stanno dentro la colonna di destra =====
+ * Si riusa lo stesso DOM: il foglio filtri e la scheda (<dialog>) vengono spostati nella colonna e aperti senza modale;
+ * le statistiche hanno un riquadro proprio in cima. Al telefono nulla cambia (fogli dal basso). */
+const colMode = () => !isMobile() && !dayDialog.open && !document.querySelector("dialog:modal");
+const colReduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function colFlash(box) { // dissolvenza + leggero scorrimento (CSS .col-in), niente con «riduci animazioni»
+  if (colReduced()) return;
+  box.classList.remove("col-in"); void box.offsetWidth; box.classList.add("col-in");
+}
+function colSetMode() {
+  const panel = $("players-panel"), side = $("side-col");
+  const stats = !$("col-stats").hidden, filt = filterSheet.open && filterSheet.classList.contains("incol");
+  const fixed = stats || colEditing, was = side.classList.contains("m-fixed"); // V13: il pannello filtri non blocca più la colonna: scorre via con l'elenco
+  panel.classList.toggle("m-stats", stats);
+  panel.classList.toggle("m-filters", filt);
+  side.classList.toggle("m-fixed", fixed);
+  side.classList.toggle("m-edit", colEditing);
+  if (!fixed && was && !colHold) side.scrollTop = colScroll;
+}
+// lo scorrimento della colonna si memorizza prima che compaia un riquadro e si ripristina quando non ne resta nessuno
+function colSaveScroll() { const side = $("side-col"); if (!side.classList.contains("m-fixed")) colScroll = side.scrollTop; }
+const colHome = (n) => ({ parent: n.parentNode, next: n.nextSibling });
+const colPutBack = (n, h) => h.parent.insertBefore(n, h.next && h.next.isConnected && h.next.parentNode === h.parent ? h.next : null);
+const colBlocked = () => !!document.querySelector("dialog:modal") || $("menu").matches(":popover-open");
+
+/* --- C. pannello filtri in cima alla colonna --- */
+const filtHome = colHome(filterSheet);
+let cfScroll = 0;
+function cfOpen() {
+  colSaveScroll(); colHold = true;
+  cfScroll = $("side-col").scrollTop; $("side-col").scrollTop = 0; // V13: il pannello compare in cima; alla chiusura si torna dov'era
+  if (csOpen()) csClose({ focus: false });
+  filterSheet.classList.remove("pop"); filterSheet.classList.add("incol");
+  $("col-filters").append(filterSheet); $("col-filters").hidden = false;
+  filterSheet.show();
+  colHold = false; colSetMode(); colFlash($("col-filters"));
+  $("fs-title").focus({ preventScroll: true });
+  fsumUpdate();
+}
+function cfAfterClose() {
+  if (!filterSheet.classList.contains("incol")) return;
+  const hadFocus = filterSheet.contains(document.activeElement);
+  filterSheet.classList.remove("incol");
+  colPutBack(filterSheet, filtHome);
+  $("col-filters").hidden = true;
+  colSetMode();
+  if (!$("side-col").classList.contains("m-fixed")) $("side-col").scrollTop = cfScroll;
+  fsumUpdate();
+  if (hadFocus) $("filter-toggle").focus({ preventScroll: true });
+}
+
+/* --- V13: riga riassunto dei filtri, appiccicata sotto la ricerca quando il pannello aperto è scorso fuori vista --- */
+const fsumBox = $("fsum");
+function fsumText() {
+  const bits = [];
+  const sx = { S: "SX", D: "DX" };
+  if (state.filterSex) bits.push(state.filterSex === "M" ? "Uomini" : "Donne");
+  if (state.filterSide) bits.push(sx[state.filterSide] || state.filterSide);
+  if (state.filterDay !== "") bits.push(DAY_NAMES[Number(state.filterDay)]);
+  if (state.filterMin !== "" || state.filterMax !== "") bits.push(state.filterMin !== "" && state.filterMax !== "" ? `Liv. ${state.filterMin}–${state.filterMax}` : state.filterMin !== "" ? `Liv. da ${state.filterMin}` : `Liv. fino a ${state.filterMax}`);
+  if (state.filterIdle) bits.push(`Fermi ${state.filterIdle === "14" ? "2" : "4"}+ sett.`);
+  const sq = state.filterSquad && squadById(state.filterSquad);
+  if (sq) bits.push(sq.name);
+  if (state.freeDate) bits.push(`Liberi ${dayLabel(state.freeDate).toLowerCase()}`);
+  const SORTS = { "lv-desc": "livello ↓", "lv-asc": "livello ↑", games: "partite", "last-old": "ultima più lontana", "last-new": "ultima più recente" };
+  const txt = bits.length ? `Filtri: ${bits.join(" · ")}` : "";
+  const sort = SORTS[state.sortBy] ? `Ordina: ${SORTS[state.sortBy]}` : "";
+  return { on: !!(bits.length || sort), txt: [txt, sort].filter(Boolean).join(" · ") || "Nessun filtro" };
+}
+function fsumUpdate() {
+  const open = filterSheet.open && filterSheet.classList.contains("incol");
+  const f = fsumText();
+  $("fsum-txt").textContent = f.txt; $("fsum-txt").title = f.txt;
+  $("fsum-x").hidden = !f.on;
+  let away = false;
+  if (open) { // il pannello è «fuori vista» quando il suo fondo è sotto la ricerca appiccicata (la colonna è scorsa)
+    const side = $("side-col").getBoundingClientRect(), r = $("col-filters").getBoundingClientRect();
+    away = r.bottom < side.top + 64;
+  }
+  fsumBox.hidden = !away;
+}
+$("side-col").addEventListener("scroll", fsumUpdate, { passive: true });
+addEventListener("resize", fsumUpdate);
+$("fsum-edit").addEventListener("click", () => {
+  $("side-col").scrollTo({ top: 0, behavior: colReduced() ? "auto" : "smooth" });
+  $("fs-title").focus({ preventScroll: true });
+});
+$("fsum-x").addEventListener("click", () => { $("filter-reset").click(); });
+
+/* --- A. riquadro statistiche --- */
+const csBox = $("col-stats");
+const csOpen = () => !csBox.hidden;
+let csOrigin = null, csPicking = false, csPickScroll = 0;
+function csMark() {
+  let cur = null;
+  $("players-list").querySelectorAll(".prow").forEach((r) => { const on = r.dataset.pid === csId; r.classList.toggle("cur", on); if (on) cur = r; });
+  return cur;
+}
+function csReveal(row) { // porta la riga evidenziata in vista scorrendo solo l'elenco
+  if (!row) return;
+  const l = $("players-list"), lr = l.getBoundingClientRect(), rr = row.getBoundingClientRect();
+  if (l.scrollHeight <= l.clientHeight + 1) return;
+  if (rr.top < lr.top) l.scrollTop -= lr.top - rr.top; else if (rr.bottom > lr.bottom) l.scrollTop += rr.bottom - lr.bottom;
+}
+function csRender(reset) {
+  const p = state.players.get(csId);
+  if (!p) { csClose({ focus: false }); return; }
+  $("cs-av").className = `pr-av ps-av sex-${p.sesso}`;
+  $("cs-av").textContent = skInitials(p);
+  $("cs-name").textContent = `${p.nome} ${p.cognome}`;
+  const side = p.lato ? (p.lato === "X" ? "DX/SX" : p.lato === "D" ? "DX" : "SX") : "";
+  { // V14: livello in grassetto e lato con ⇄ (come la lista), 0.875rem
+    const meta = $("cs-meta"), sb = sideBadge(p, "cs-side");
+    meta.replaceChildren();
+    if (hasLevel(p)) meta.append(el("strong", "cs-lv", fmtLevel(p.livello)));
+    if (hasLevel(p) && sb) meta.append(document.createTextNode(" · "));
+    if (sb) meta.append(sb);
+  }
+  csBox.removeAttribute("aria-labelledby");
+  csBox.setAttribute("aria-label", `Statistiche di ${fullName(p)}`);
+  const wa = $("cs-wa"); wa.replaceChildren();
+  if (waNumber(p.telefono)) { const w = waButton(p); w.classList.add("cs-wa-btn"); wa.append(w); }
+  $("cs-edit").title = "Modifica"; $("cs-edit").setAttribute("aria-label", `Modifica ${fullName(p)}`); // V13: pulsante a sola icona
+  const body = $("cs-body");
+  csPicking = false;
+  renderPlayerStats(p, body, { dense: true, onFull: () => colOpenFull(p.id) }); // V13: versione densa; i compagni stanno nella versione completa
+  if (reset) body.scrollTop = 0;
+}
+function csRefresh() { // dati cambiati (cuore, partite…): si rifà il contenuto senza perdere scorrimento e fuoco
+  if (!csOpen()) return false;
+  if (!state.players.get(csId)) { csClose({ focus: false }); return true; }
+  if (csPicking) return true;
+  const body = $("cs-body"), top = body.scrollTop, keep = document.activeElement?.dataset?.fav, fk = document.activeElement?.dataset?.fk; // V14: data-fk = pulsanti del riquadro
+  csRender(false);
+  body.scrollTop = top;
+  if (fk) body.querySelector(`[data-fk="${fk}"]`)?.focus({ preventScroll: true });
+  if (keep) body.querySelector(`.sk-heart[data-fav="${keep}"]`)?.focus({ preventScroll: true });
+  return true;
+}
+function csOpenPicker(pid) {
+  csPicking = true; csPickScroll = $("cs-body").scrollTop;
+  const back = el("button", "text-btn cs-back");
+  back.type = "button"; back.append(icon("chevron_left"), document.createTextNode("Statistiche"));
+  back.addEventListener("click", csPickBack);
+  $("cs-body").replaceChildren(back, skPicker(pid, csPickBack));
+  $("cs-body").scrollTop = 0;
+  $("cs-body").querySelector("input")?.focus({ preventScroll: true });
+}
+function csPickBack() {
+  if (!csPicking) return;
+  csPicking = false; csRender(false); $("cs-body").scrollTop = csPickScroll;
+}
+async function csShow(pid, from = null, focus = true) {
+  if (!state.players.get(pid)) return;
+  if (colEditing && !(await colLeaveEdit())) return;
+  const was = csOpen();
+  colSaveScroll(); colHold = true;
+  if (filterSheet.open && filterSheet.classList.contains("incol")) closeFilterSheet();
+  const changed = csId !== pid;
+  csId = pid;
+  if (!was) csOrigin = from ? pid : null;
+  csBox.hidden = false;
+  if (!was || changed) csRender(true);
+  colHold = false; colSetMode();
+  if (!was) { colFlash(csBox); if (focus) $("cs-name").focus({ preventScroll: true }); }
+  csReveal(csMark());
+}
+function csClose({ focus = true } = {}) {
+  const was = csOpen(), org = csOrigin;
+  csBox.hidden = true; csId = null; csPicking = false; csOrigin = null;
+  $("players-list").querySelectorAll(".prow.cur").forEach((n) => n.classList.remove("cur"));
+  colSetMode();
+  if (was && focus && org) $("players-list").querySelector(`.prow[data-pid="${org}"] .pcard`)?.focus({ preventScroll: true });
+}
+$("cs-close").addEventListener("click", () => csClose());
+$("cs-edit").addEventListener("click", () => { if (csId) openPlayerDialog(csId); });
+// trascinare il giocatore dalla testata su una partita: stesso meccanismo della riga
+$("cs-who").addEventListener("dragstart", (e) => { if (csId) startDrag(e, $("cs-who"), csId, { kind: "panel" }); });
+$("cs-who").addEventListener("dragend", endDrag);
+document.addEventListener("keydown", (e) => {
+  if (!csOpen() || colEditing || colBlocked() || e.altKey || e.ctrlKey || e.metaKey) return;
+  const t = e.target, field = t.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']");
+  if (e.key === "Escape") {
+    if (field && field.value) return; // prima si svuota il campo
+    if (csPicking) { csPickBack(); return; }
+    csClose(); e.preventDefault();
+  } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !field && !t.closest?.("[role='menu'], .seg")) {
+    const rows = [...$("players-list").querySelectorAll(".prow")];
+    if (!rows.length) return;
+    const i = rows.findIndex((r) => r.dataset.pid === csId);
+    const n = e.key === "ArrowDown" ? Math.min(rows.length - 1, i + 1) : Math.max(0, i < 0 ? 0 : i - 1);
+    e.preventDefault();
+    if (i !== n || i < 0) csShow(rows[n].dataset.pid);
+  }
+});
+
+/* --- B. scheda Nuovo/Modifica a colonna intera --- */
+const dlgHome = colHome($("player-dialog"));
+let colRet = null, colSnap = "";
+const colSnapshot = () => JSON.stringify([...$("player-form").elements].map((x) => (x.type === "checkbox" || x.type === "radio" ? x.checked : x.value))) + JSON.stringify(readPlayerSquads());
+const colDirty = () => $("player-dialog").open && !$("player-dialog").classList.contains("sv") && colSnapshot() !== colSnap; // V13: vale anche al telefono
+function askLeave() {
+  const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
+  return confirmDialog({ title: "Lasciare senza salvare?", text: `Le modifiche ${p ? `a ${fullName(p)}` : "al nuovo giocatore"} non sono state salvate.`, okLabel: "Esci", cancelLabel: "Resta", icon: "edit_note", danger: true });
+}
+async function colLeaveEdit() { // per passare ad altro: chiede se ci sono modifiche, poi chiude la scheda senza tornare alle statistiche
+  if (colDirty() && !(await askLeave())) return false;
+  if (colRet) colRet.skip = true;
+  $("player-dialog").close();
+  return true;
+}
+async function colTryClose() {
+  if (colDirty() && !(await askLeave())) return false;
+  $("player-dialog").close();
+  return true;
+}
+// V13: «Tutte le statistiche e i compagni»: versione completa a colonna intera (stessa scheda, vista statistiche); chiudendo si torna al riquadro
+async function colOpenFull(pid) {
+  const p = state.players.get(pid), dlg = $("player-dialog");
+  if (!p || colEditing) return;
+  colRet = { stats: pid, list: $("players-list").scrollTop, origin: null, pid, skip: false };
+  colSaveScroll(); colHold = true; colEditing = true;
+  csClose({ focus: false });
+  colHold = false;
+  $("col-card").append(dlg); $("col-card").hidden = false;
+  dlg.classList.add("incol");
+  $("ps-cancel-tx").textContent = "Giocatori"; $("sv-cancel-tx").textContent = "Giocatori";
+  $("col-card").setAttribute("aria-label", `Statistiche di ${fullName(p)}`);
+  colSetMode(); colFlash($("col-card"));
+  openPlayerStatsCore(pid);
+  $("sv-title").focus({ preventScroll: true });
+}
+async function colOpenEdit(pid, prefill, onCreated) {
+  const dlg = $("player-dialog");
+  if (colEditing && dlg.classList.contains("sv")) { // V13: dalla versione completa delle statistiche alla modifica dello stesso (o di un altro) giocatore
+    $("col-card").setAttribute("aria-label", pid ? "Modifica giocatore" : "Nuovo giocatore");
+    openPlayerDialogCore(pid, prefill, onCreated);
+    return;
+  }
+  if (colEditing) {
+    if (pid ? pid === editingPlayerId : (!editingPlayerId && !prefill)) { $("player-dialog-title").focus({ preventScroll: true }); return; }
+    if (colDirty() && !(await askLeave())) return;
+    openPlayerDialogCore(pid, prefill, onCreated); // un altro giocatore nella stessa scheda
+    colSnap = colSnapshot();
+    return;
+  }
+  colRet = { stats: csOpen() ? csId : null, list: $("players-list").scrollTop, origin: document.activeElement, pid, skip: false };
+  colSaveScroll(); colHold = true; colEditing = true;
+  if (filterSheet.open && filterSheet.classList.contains("incol")) closeFilterSheet();
+  if (csOpen()) csClose({ focus: false });
+  colHold = false;
+  $("col-card").append(dlg); $("col-card").hidden = false;
+  dlg.classList.add("incol");
+  $("ps-cancel-tx").textContent = "Giocatori";
+  $("col-card").setAttribute("aria-label", pid ? "Modifica giocatore" : "Nuovo giocatore");
+  colSetMode(); colFlash($("col-card"));
+  openPlayerDialogCore(pid, prefill, onCreated);
+  colSnap = colSnapshot();
+}
+$("player-dialog").addEventListener("close", () => {
+  const dlg = $("player-dialog");
+  if (!dlg.classList.contains("incol")) return;
+  const r = colRet || {};
+  dlg.classList.remove("incol"); colEditing = false;
+  colPutBack(dlg, dlgHome);
+  $("col-card").hidden = true;
+  $("ps-cancel-tx").textContent = "Annulla"; $("sv-cancel-tx").textContent = "Chiudi";
+  colSetMode();
+  $("players-list").scrollTop = 0;
+  colRet = null;
+  if (r.skip) return;
+  if (r.stats && state.players.get(r.stats)) { csShow(r.stats).then(() => { $("players-list").scrollTop = r.list || 0; csReveal(csMark()); }); return; }
+  const back = (r.origin && r.origin.isConnected && r.origin) || (r.pid && $("players-list").querySelector(`.prow[data-pid="${r.pid}"] .pcard`)) || (!r.pid && $("add-player"));
+  back?.focus?.({ preventScroll: true });
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !colEditing || colBlocked() || e.defaultPrevented) return;
+  const dlg = $("player-dialog");
+  if (!dlg.contains(e.target) && e.target !== document.body) return;
+  e.preventDefault();
+  if (psPage2) psBack(); else colTryClose();
 });
 
 /* ------------------------------------------------------------------ *
@@ -4643,13 +5548,14 @@ function selectNewMatch(id) {
 
 /* Finestra di conferma (stile Material) al posto di confirm() del browser.
  * Restituisce una Promise: true = confermato, false = annullato (anche con Esc o clic fuori). */
-function confirmDialog({ title, text, okLabel = "Conferma", icon: ic = "help", danger = false }) {
+function confirmDialog({ title, text, okLabel = "Conferma", cancelLabel = "Annulla", icon: ic = "help", danger = false }) {
   const d = $("confirm-dialog");
   $("confirm-icon").textContent = ic;
   $("confirm-title").textContent = title;
   $("confirm-text").textContent = text || "";
   const ok = $("confirm-ok");
   ok.textContent = okLabel;
+  d.querySelector('button[value="cancel"]').textContent = cancelLabel; // SIDEBAR v12
   ok.classList.toggle("danger-filled", danger);
   d.classList.toggle("danger", danger);
   d.returnValue = "";
@@ -5789,6 +6695,14 @@ function readAvailRows() {
 const mobileMQ = matchMedia("(max-width: 760px)");
 function isMobile() { return mobileMQ.matches; }
 mobileMQ.addEventListener("change", () => { setTab(state.tab); render(); });
+// da telefono a PC (e viceversa) con qualcosa di aperto: si chiude tutto; i dati salvati restano, quelli in modifica si perdono
+mobileMQ.addEventListener("change", () => {
+  const dlg = $("player-dialog");
+  if (colEditing) { if (colRet) colRet.skip = true; dlg.close(); }
+  else if (dlg.open) dlg.close();
+  if (csOpen()) csClose({ focus: false });
+  if (filterSheet.open) closeFilterSheet();
+});
 
 /* Sezioni (barra in basso) */
 const TAB_STORE = "padel-tab";
@@ -7291,22 +8205,20 @@ function renderPlayerSquads() {
   const box = $("player-squads");
   const pid = editingPlayerId;
   const list = squadList();
-  if (!list.length) {
-    box.replaceChildren(el("p", "hint", "Nessuna squadra ancora: si creano dalla scheda Giocatori › Squadre."));
-    return;
-  }
+  $("ps-squads-sec").hidden = !list.length; // GIOCATORE v10: senza squadre la sezione sparisce
+  if (!list.length) { box.replaceChildren(); return; }
   // tiene le spunte già cambiate per questo giocatore (la finestra resta aperta mentre arrivano aggiornamenti)
   const same = box.dataset.pid === String(pid || "");
   box.dataset.pid = String(pid || "");
   const prev = same ? new Map([...box.querySelectorAll("input[data-squad]")].map((i) => [i.dataset.squad, i.checked])) : new Map();
   box.replaceChildren(...list.map((sq) => {
-    const l = el("label", "squad-check");
+    const l = el("label", "ps-chip");
     l.style.setProperty("--squad", sq.color);
     const cb = el("input");
     cb.type = "checkbox";
     cb.dataset.squad = sq.id;
     cb.checked = prev.has(sq.id) ? prev.get(sq.id) : !!pid && sq.members.includes(pid);
-    l.append(cb, el("span", "squad-dot"), el("span", "", sq.name));
+    l.append(cb, el("span", "squad-dot"), el("span", "ps-chip-nm", sq.name), icon("check"));
     return l;
   }));
 }
