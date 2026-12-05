@@ -2584,12 +2584,13 @@ function tlAvailList(date, status) {
 // Intestazione del giorno: nome (vista espansa), stato, liberi e indisponibili (pannello + ci si trascina sopra), nuova partita
 function tlDayHead(date, list) {
   const d = parse(date);
-  const hd = el("div", "tl-head" + (date === todayStr ? " today" : ""));
+  const hd = el("div", "tl-head" + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : "")); // V16: giorni passati attenuati
   const top = el("div", "tl-head-top");
   const name = el("button", "tl-dayname");
   name.type = "button";
   name.title = "Apri la vista del giorno";
   name.append(el("span", "wd", fmtWeekday.format(d)), el("span", "dd", String(d.getDate())));
+  if (date === todayStr) { name.append(el("span", "tl-oggi", "Oggi")); name.title = `Apri la vista del giorno (${capFirst(fmtLong.format(d))})`; } // V16: pastiglia «Oggi»
   name.addEventListener("click", () => openDay(date));
   top.append(name, iconBtn("exercise", "Nuovo allenamento", () => openTrainingDialog(date), "sm tl-add tl-add-tr"),
     iconBtn("add", "Nuova partita", () => openMatchDialog(date), "sm tl-add"));

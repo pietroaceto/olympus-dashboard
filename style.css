@@ -3229,3 +3229,27 @@ dialog.player-sheet.sv #ps-page-main { display: none; }
   .tl-head-top { gap: 0; }
   .tl-head .tl-add + .tl-add { margin-left: 0; }
 }
+
+/* V16: giorno corrente evidente al PC */
+@media (min-width: 761px) {
+  .tl-head.today { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
+  /* il numero diventa semplice testo primary (la pastiglia «Oggi» è già l'evidenza) */
+  .tl-head.today .tl-dayname .dd { background: transparent; color: var(--primary); padding: 0; }
+  .tl-head.today .tl-dayname .wd { font-weight: 600; }
+  .tl-head .tl-dayname .tl-oggi { align-self: center; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--primary); color: var(--on-primary);
+    font-size: .6875rem; font-weight: 700; line-height: 18px; letter-spacing: 0; }
+  .tl-col.today { background: color-mix(in srgb, var(--primary) 5%, transparent); }
+  :root[data-theme="dark"] .tl-head.today { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
+  :root[data-theme="dark"] .tl-col.today { background: color-mix(in srgb, var(--primary) 7%, transparent); }
+  /* giorni passati: testata attenuata, controlli ancora usabili */
+  .tl-head.past .tl-dayname { opacity: .55; }
+  .tl-head.past .tl-status { opacity: .7; } /* riassunto: .7 per restare ≥ 3:1 */
+  .tl-head.past .tl-meta, .tl-head.past .tl-add { opacity: .7; }
+}
+@media (min-width: 761px) { /* V16: a ogni larghezza PC «Oggi» prende il posto del nome breve, altrimenti il + esce dalla colonna */
+  .tl-head.today .tl-dayname .dd { padding: 0; }
+  .tl-head .tl-dayname .tl-oggi { padding: 0 5px; }
+  /* colonna stretta: la pastiglia «Oggi» prende il posto del nome breve (il giorno resta nel tooltip del pulsante) */
+  .tl-head.today .tl-dayname .wd { display: none; }
+  .tl-head.today .tl-dayname .tl-oggi { order: -1; }
+}
