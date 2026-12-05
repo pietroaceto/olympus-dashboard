@@ -235,7 +235,7 @@ const state = {
   filterMax: "",
   filterSex: "",               // "" | "M" | "F"
   filterSide: "",              // "" | "S" | "D" (chi gioca da entrambi i lati va bene per tutti e due)
-  filterFree: "",              // PLAYERS v6: "" | "1" = solo chi è libero oggi
+  freeDate: "",                // PLAYERS v7: "" | "YYYY-MM-DD" = solo chi è libero quel giorno
   filterIdle: "",              // "" | giorni minimi dall'ultima partita (14, 28)
   sortBy: "",                  // "" nome | lv-desc | lv-asc | games | last-old | last-new
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
@@ -680,7 +680,7 @@ document.querySelectorAll("#filter-panel .fp-seg").forEach((g) => g.addEventList
   renderPlayers();
 }));
 $("filter-reset").addEventListener("click", () => {
-  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.sortBy = state.filterSquad = state.filterFree = "";
+  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.sortBy = state.filterSquad = state.freeDate = "";
   $("filter-day").value = $("filter-min").value = $("filter-max").value = $("filter-sort").value = "";
   renderPlayers();
 });
@@ -698,7 +698,7 @@ function renderFilterState() {
   $("filter-count").textContent = String(n);
   $("filter-toggle").classList.toggle("active", n > 0 || state.sortBy !== "");
   $("filter-toggle").title = n ? `Filtri e ordine (${n} attiv${n === 1 ? "o" : "i"})` : "Filtri e ordine";
-  $("filter-reset").hidden = !n && !state.sortBy && !state.filterSex && !state.filterFree; // PLAYERS v6b
+  $("filter-reset").hidden = !n && !state.sortBy && !state.filterSex && !state.freeDate; // PLAYERS v6b
 }
 
 /* ------------------------------------------------------------------ *
@@ -3397,11 +3397,58 @@ function initialOf(p) {
   const c = (p.cognome || p.nome || "#").trim().normalize("NFD").replace(/[̀-ͯ]/g, "").charAt(0).toUpperCase();
   return /[A-Z]/.test(c) ? c : "#";
 }
-// PLAYERS v6: «libero oggi» = non segnato indisponibile per oggi E (segnato disponibile oggi, oppure oggi è un suo giorno abituale)
-function freeToday(p) {
-  const a = getAvail(todayStr, p.id);
-  if (a) return a.status === "available";
-  return !!habitFor(p, todayStr);
+// PLAYERS v7: libero in una data = segnato disponibile per quella data (e non in allenamento), oppure senza risposta e giorno abituale
+function freeOn(p, date) {
+  const a = getAvail(date, p.id);
+  if (a) return a.status === "available" && !a.training;
+  return !!habitFor(p, date);
+}
+// PLAYERS v7: orario di quel giorno {from, to, answered}
+function freeSlot(p, date) {
+  const a = getAvail(date, p.id);
+  if (a) return { from: a.from || "", to: a.to || "", answered: true };
+  const h = habitFor(p, date);
+  return h ? { ...h, answered: false } : null;
+}
+const DAY_SHORT = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"], MON_SHORT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+// «ven 4» / «Ven 4 dic» ; «oggi» e «domani» per i primi due giorni
+function freeDateLabel(date, long) {
+  const d = parse(date), n = Math.round((d - parse(todayStr)) / 86400000);
+  if (n === 0) return "oggi";
+  if (n === 1) return "domani";
+  return `${DAY_SHORT[d.getDay()]} ${d.getDate()}` + (long ? ` ${MON_SHORT[d.getMonth()]}` : "");
+}
+function freeTimeText(sl) {
+  if (!sl.from && !sl.to) return "tutto il giorno";
+  if (sl.from && !sl.to) return `dalle ${shortTime(sl.from)}`;
+  if (!sl.from) return `fino alle ${shortTime(sl.to)}`;
+  return `${shortTime(sl.from)}–${shortTime(sl.to)}`;
+}
+function freeTimeEl(p, date) {
+  const sl = freeSlot(p, date);
+  if (!sl) return null;
+  const w = el("span", "pr-free");
+  if (sl.answered) { const i = icon("check_circle", "pr-ans"); i.setAttribute("aria-hidden", "true"); w.append(i); }
+  w.append(el("span", "pr-time", freeTimeText(sl)));
+  w.title = sl.answered ? "Ha risposto per questa data" : "Di solito";
+  w.setAttribute("aria-label", (sl.answered ? "Ha risposto per questa data: " : "Di solito: ") + freeTimeText(sl));
+  return w;
+}
+function freeSortKey(p, date) { const sl = freeSlot(p, date); return sl && sl.from ? toMin(sl.from) : 0; }
+// giorni proponibili nel menu: da oggi, fino a 7 giorni, senza domeniche (il circolo gioca lun–sab)
+function freeDays() {
+  const out = [];
+  for (let i = 0; i < 8 && out.length < 7; i++) { const d = fmt(addDays(parse(todayStr), i)); if (parse(d).getDay() !== 0) out.push(d); }
+  return out;
+}
+function openFreeMenu(anchor) {
+  const items = freeDays().map((d) => {
+    const dt = parse(d), n = freeDateLabel(d);
+    const lab = n === "oggi" || n === "domani" ? `${capFirst(n)} · ${DAY_SHORT[dt.getDay()]} ${dt.getDate()}` : capFirst(freeDateLabel(d, true));
+    return { icon: state.freeDate === d ? "check" : "event", label: lab, onClick: () => { state.freeDate = d; renderPlayers(); } };
+  });
+  if (state.freeDate) items.push({ icon: "close", label: "Nessun filtro", onClick: () => { state.freeDate = ""; renderPlayers(); } });
+  openMenu(anchor, items, { align: "left" });
 }
 // PLAYERS v6: «L M M G V S» con i giorni abituali in evidenza (giorni + orari per giorno)
 const DAY_LET = ["L", "M", "M", "G", "V", "S"];
@@ -3426,12 +3473,12 @@ const PILL_LV = [["≤ 2.5", "", "2.5"], ["3–3.5", "3", "3.5"], ["≥ 4", "4",
 function renderPills() {
   const box = $("pl-pills");
   const lvOn = PILL_LV.findIndex(([, a, b]) => state.filterMin === a && state.filterMax === b && (a || b));
-  const none = !state.filterSex && !state.filterFree && lvOn < 0 && state.filterMin === "" && state.filterMax === "";
+  const none = !state.filterSex && !state.freeDate && lvOn < 0 && state.filterMin === "" && state.filterMax === "";
   const defs = [
-    ["Tutti", none, () => { state.filterSex = state.filterFree = state.filterMin = state.filterMax = ""; $("filter-min").value = $("filter-max").value = ""; }],
+    ["Tutti", none, () => { state.filterSex = state.freeDate = state.filterMin = state.filterMax = ""; $("filter-min").value = $("filter-max").value = ""; }],
     ["Uomini", state.filterSex === "M", () => { state.filterSex = state.filterSex === "M" ? "" : "M"; }],
     ["Donne", state.filterSex === "F", () => { state.filterSex = state.filterSex === "F" ? "" : "F"; }],
-    ["Liberi oggi", !!state.filterFree, () => { state.filterFree = state.filterFree ? "" : "1"; }],
+    [state.freeDate ? `Liberi: ${freeDateLabel(state.freeDate, false)}` : "Liberi", !!state.freeDate, null],
     ...PILL_LV.map(([t, a, b], i) => [t, lvOn === i, () => {
       const was = lvOn === i;
       state.filterMin = was ? "" : a; state.filterMax = was ? "" : b;
@@ -3442,9 +3489,9 @@ function renderPills() {
     const b = el("button", "pl-pill" + (on ? " on" : "") + (i === 3 ? " free" : ""), t);
     b.type = "button";
     b.setAttribute("aria-pressed", String(on));
-    if (i === 3) b.prepend(icon("event_available"));
+    if (i === 3) { b.prepend(icon("event_available")); if (state.freeDate) b.append(icon("arrow_drop_down")); b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-pressed", String(on)); }
     if (i === 4) b.classList.add("first-lv");
-    b.addEventListener("click", () => { fn(); renderPlayers(); });
+    b.addEventListener("click", () => { if (i === 3) { openFreeMenu(b); return; } fn(); renderPlayers(); }); // PLAYERS v7
     return b;
   }));
 }
@@ -3564,7 +3611,7 @@ function renderPlayers() {
     const minDays = Number(state.filterIdle);
     arr = arr.filter((p) => { const h = playerHistory(p.id); return h && h.last && daysFrom(h.last, todayStr) >= minDays; });
   }
-  if (state.filterFree) arr = arr.filter(freeToday); // PLAYERS v6
+  if (state.freeDate) arr = arr.filter((p) => freeOn(p, state.freeDate)); // PLAYERS v7
   if (state.search) arr = arr.filter((p) => `${p.nome} ${p.cognome}`.toLowerCase().includes(state.search));
   renderSquadBar();
   const sq = squadById(state.filterSquad);
@@ -3587,6 +3634,10 @@ function renderPlayers() {
       if (fa !== fb) return fb - fa; // prima i più affini
       const ra = getAvail(sel.date, a.id) ? 0 : 1, rb = getAvail(sel.date, b.id) ? 0 : 1;
       if (ra !== rb) return ra - rb; // poi chi ha già risposto
+    }
+    else if (state.freeDate && !state.sortBy) {
+      const d = freeSortKey(a, state.freeDate) - freeSortKey(b, state.freeDate); // PLAYERS v7: per ora di inizio
+      if (d) return d;
     }
     else if (state.sortBy) {
       const d = sortValue(a) - sortValue(b);
@@ -3656,8 +3707,14 @@ function renderPlayers() {
   }
   const top = list.scrollTop;
   // PLAYERS v6: elenco in ordine di nome → gruppi per iniziale del cognome (telefono); altrimenti un solo gruppo
-  const alpha = !sel && !day && !state.sortBy && !recs.size && cards.length && ordered.length;
-  if (ordered.length) {
+  const alpha = !sel && !day && !state.freeDate && !state.sortBy && !recs.size && cards.length && ordered.length;
+  if (ordered.length && state.freeDate && !sel && !recs.size) { // PLAYERS v7: un solo gruppo con intestazione, ordinato per ora
+    const sec = el("section", "pl-sec pl-free-sec");
+    const h = el("div", "pl-letter", `Liberi ${freeDateLabel(state.freeDate, true)} · ${ordered.length}`);
+    const g = el("div", "pl-group"); g.append(...cards);
+    sec.append(h, g);
+    list.replaceChildren(sec);
+  } else if (ordered.length) {
     const group = (rows) => { const g = el("div", "pl-group"); g.append(...rows); return g; };
     if (alpha && isMobile()) {
       const secs = []; const by = new Map();
@@ -3820,7 +3877,7 @@ function playerCard(p, sel, nMatches, aff = 0, rec = null) {
   if (favWith.length) top.append(Object.assign(icon("favorite", "fav"), { title: `Compagno preferito di ${favWith.map((x) => fullName(state.players.get(x))).join(", ")}` }));
   else if (aff >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato: ha giocato partite equilibrate con chi è già in partita" }));
   else if (aff <= -AFFINITY_SHOW) top.append(Object.assign(icon("thumb_down", "aff bad"), { title: "Poco affine: partite sbilanciate con chi è già in partita" }));
-  const lettersEl = dayLetters(p);
+  const lettersEl = (state.freeDate && freeTimeEl(p, state.freeDate)) || (state.freeDate ? null : dayLetters(p)); // PLAYERS v7: orario del giorno al posto delle lettere
   const side = sideBadge(p);
   if (side) top.append(side);
   top.append(el("span", "chip-level", fmtLevel(p.livello)));
