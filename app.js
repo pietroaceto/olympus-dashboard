@@ -2547,6 +2547,7 @@ function isAvailOpen(date, status) {
   const n = dayPlayersByStatus(date, status).length;
   if (n > 0 && availSeen.get(key) === 0) state.availOpen.delete(key);
   availSeen.set(key, n);
+  if (n === 0) return false; // V15: a 0 non c'è niente da aprire
   return state.availOpen.has(key) ? state.availOpen.get(key) : n > 0;
 }
 // Elenco aperto dei disponibili o indisponibili di un giorno, in cima alla sua colonna
@@ -2594,15 +2595,21 @@ function tlDayHead(date, list) {
     iconBtn("add", "Nuova partita", () => openMatchDialog(date), "sm tl-add"));
   const meta = el("div", "tl-meta");
   // "N liberi" / "N indisp.": la freccia apre l'elenco in cima alla colonna del giorno; ci si trascina sopra un giocatore
-  const chip = (status, ic, text, title) => {
+  // V15: pastiglie compatte: solo il numero (testo completo in aria-label/title); a 0 non si aprono ma restano bersagli di trascinamento
+  const chip = (status, ic, n, label, title) => {
     const key = `${date}|${status}`;
-    const open = isAvailOpen(date, status);
-    const b = el("button", `tl-free ${status}` + (open ? " open" : ""));
+    const zero = n === 0;
+    const open = !zero && isAvailOpen(date, status);
+    const b = el("button", `tl-free ${status}` + (open ? " open" : "") + (zero ? " zero" : ""));
     b.type = "button";
-    b.setAttribute("aria-expanded", String(open));
-    b.append(icon("chevron_right", "tl-ct-chev"), icon(ic), el("span", "", text));
-    b.title = title;
+    if (zero) b.setAttribute("aria-disabled", "true");
+    else b.setAttribute("aria-expanded", String(open));
+    if (!zero) b.append(icon("chevron_right", "tl-ct-chev"));
+    b.append(icon(ic), el("span", "tl-fn", String(n)));
+    b.title = `${n} ${label} — ${title}`; // V15
+    b.setAttribute("aria-label", b.title);
     b.addEventListener("click", () => {
+      if (zero) return;
       state.availOpen.set(key, !open);
       render();
     });
@@ -2618,11 +2625,10 @@ function tlDayHead(date, list) {
   };
   const free = dayPlayersByStatus(date, "available").length;
   const no = dayPlayersByStatus(date, "unavailable").length;
-  meta.append(chip("available", "person", `${free} liber${free === 1 ? "o" : "i"}`,
-    "Mostra/nascondi i disponibili di questo giorno (trascina qui un giocatore per segnarlo disponibile)"));
-  meta.append(chip("unavailable", "person_off", `${no} indisp.`,
-    `Mostra/nascondi gli indisponibili di questo giorno (trascina qui un giocatore per segnarlo indisponibile)`));
-  if (!no) meta.lastChild.classList.add("zero");
+  meta.append(chip("available", "person", free, free === 1 ? "libero" : "liberi",
+    "mostra/nascondi i disponibili di questo giorno (trascina qui un giocatore per segnarlo disponibile)"));
+  meta.append(chip("unavailable", "person_off", no, no === 1 ? "indisponibile" : "indisponibili",
+    "mostra/nascondi gli indisponibili di questo giorno (trascina qui un giocatore per segnarlo indisponibile)"));
   const st = matchesStatus(list);
   const line = el("div", "tl-status");
   line.append(st || el("span", "muted", "nessuna partita"));
