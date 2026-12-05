@@ -74,7 +74,9 @@
               <div id="notes-hl" class="hl-backdrop" aria-hidden="true"></div>
               <textarea id="general-notes" rows="7" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise). Scrivi @ per menzionare un collaboratore…"></textarea>
             </div>
+            <p id="notes-meta" class="notes-meta" hidden></p>
             <div id="notes-mentions" class="mentions" hidden></div>
+            <button type="button" id="notes-done" class="notes-done m-only">Fine</button>
           </section>
           <section class="todo surface">
             <h2 class="col-head sec-head" data-collapse="todo" data-label="Cose da fare"><span class="chev"></span><span class="material-symbols-outlined sec-ic" aria-hidden="true">checklist</span>Cose da fare <span id="todo-count" class="muted"></span></h2>
@@ -169,7 +171,7 @@
       <button type="button" data-tab="week"><span class="nav-ic"><span class="material-symbols-outlined">today</span><span id="nav-today-badge" class="nav-badge mine" hidden></span></span><span>Oggi</span></button>
       <button type="button" data-tab="open"><span class="nav-ic"><span class="material-symbols-outlined">group_add</span><span id="nav-open-badge" class="nav-badge" hidden></span></span><span>Aperte</span></button>
       <button type="button" data-tab="players"><span class="nav-ic"><span class="material-symbols-outlined">groups</span></span><span>Giocatori</span></button>
-      <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">sticky_note_2</span></span><span>Note</span></button>
+      <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">sticky_note_2</span><span id="nav-notes-badge" class="nav-badge mine" hidden></span></span><span>Note</span></button>
       <button type="button" data-tab="todo"><span class="nav-ic"><span class="material-symbols-outlined">checklist</span><span id="nav-todo-badge" class="nav-badge" hidden></span></span><span>Da fare</span></button>
     </nav>
     <!-- telefono, scheda Oggi: il + apre la scelta tra partita e allenamento -->

@@ -1994,3 +1994,40 @@ button.todo-person.on .material-symbols-outlined { font-size: 20px; width: 20px;
   dialog.todo-sheet.kb { border-radius: 28px; padding-bottom: 12px; }
   button.todo-person { height: 40px; padding-right: 16px; }
 }
+
+/* note al telefono: da ferme si leggono come testo; scrivendo, modalità scrittura a tutto schermo */
+.notes-done { display: none; }
+@media (max-width: 760px) {
+  .notes .hl-wrap, :root[data-theme="dark"] .notes .hl-wrap { background: transparent; }
+  body.writing .notes .hl-wrap { border-radius: 0; }
+  .notes .hl-backdrop, .notes .hl-wrap textarea { padding: 4px 0 24px; }
+  .notes .hl-wrap textarea, .notes .hl-wrap textarea:hover, .notes .hl-wrap textarea:focus { border-color: transparent; box-shadow: none; border-radius: 0; }
+  .notes textarea { min-height: 40vh; }
+
+  body.writing .topbar, body.writing #day-strip, body.writing .bottom-nav, body.writing .fab, body.writing .notes .mentions { display: none !important; }
+  body.writing .notes { position: fixed; z-index: 20; left: 0; right: 0; top: var(--vvtop, 0px); height: var(--vvh, 100dvh);
+    display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 4px) 20px 8px; background: var(--surface-1); }
+  body.writing .notes h2.sec-head { flex: none; margin: 0 0 4px; min-height: 48px; font-size: 1.0625rem; font-weight: 600; padding-right: 72px; }
+  body.writing .sec-status { margin-left: 8px; }
+  body.writing .notes-done { display: inline-flex; position: absolute; top: calc(env(safe-area-inset-top) + 8px); right: 12px; height: 40px; padding: 0 16px;
+    border-radius: 20px; background: var(--primary); color: var(--on-primary); font-size: .9375rem; font-weight: 600; }
+  body.writing .notes .hl-wrap { flex: 1; min-height: 0; }
+  body.writing .notes textarea { height: 100% !important; min-height: 0; overflow-y: auto; }
+  body.writing .notes .hl-backdrop, body.writing .notes .hl-wrap textarea { padding: 8px 0 32px; }
+}
+
+/* note al telefono, da ferme: un foglio alto quanto il testo, chi l'ha modificata, menzionati attaccati */
+.notes-meta { display: none; }
+@media (max-width: 760px) {
+  .notes { position: relative; }
+  body:not(.writing) .notes .hl-wrap { background: var(--surface); border-radius: 16px 16px 0 0; }
+  :root[data-theme="dark"] body:not(.writing) .notes .hl-wrap { background: var(--surface-2); }
+  body:not(.writing) .notes .hl-backdrop, body:not(.writing) .notes .hl-wrap textarea { padding: 16px 16px 12px; }
+  body:not(.writing) .notes textarea { min-height: 120px; }
+  body:not(.writing) .notes .hl-wrap:has(+ .notes-meta[hidden]) { border-radius: 16px; }
+  .notes-meta { display: block; margin: 0; padding: 0 16px 14px; border-radius: 0 0 16px 16px; background: var(--surface); font-size: .8125rem; color: var(--on-surface-var); }
+  :root[data-theme="dark"] .notes-meta { background: var(--surface-2); }
+  .notes-meta[hidden] { display: none; }
+  body.writing .notes-meta { display: none !important; }
+  .notes .mentions { margin-top: 12px; }
+}

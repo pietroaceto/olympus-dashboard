@@ -729,6 +729,7 @@ function subscribeNotes() {
   unsubNotes = onSnapshot(notesRef, (snap) => {
     const text = snap.exists() ? (snap.data().text || "") : "";
     state.notesText = text;
+    renderNotesMeta(snap.exists() ? snap.data() : null);
     state.loaded.notes = true;
     renderBell(); // una menzione tolta dalle note fa sparire la notifica
     if (snap.metadata.hasPendingWrites) return;
@@ -736,6 +737,14 @@ function subscribeNotes() {
     notesBox.value = notesSavedText = text;
     renderMentions();
   }, onErr);
+}
+// sotto il foglio: chi ha scritto per ultimo e quando (le note sono condivise)
+function renderNotesMeta(d) {
+  const p = $("notes-meta");
+  const ts = d?.updatedAt?.toMillis ? d.updatedAt.toMillis() : d?.updatedAt;
+  const who = d?.updatedBy ? (Object.values(state.collab).find((c) => c.email === d.updatedBy)?.name || d.updatedBy.split("@")[0]) : "";
+  p.textContent = ts || who ? `Modificata${who ? ` da ${who}` : ""}${ts ? ` · ${noteWhen(ts)}` : ""}` : "";
+  p.hidden = !p.textContent;
 }
 async function saveNotes() {
   $("notes-status").textContent = "Salvataggio…";
@@ -762,6 +771,33 @@ notesBox.addEventListener("input", () => {
 });
 notesBox.addEventListener("blur", () => {
   if ($("notes-status").textContent.startsWith("Modifiche")) { clearTimeout(notesTimer); saveNotes(); }
+});
+
+/* Telefono: scrivendo nelle note l'app si fa da parte (modalità scrittura).
+   Il foglio occupa lo spazio tra la riga in alto e la tastiera (visualViewport), il testo scorre dentro. */
+function placeWriting() {
+  const vv = window.visualViewport;
+  const r = document.documentElement.style;
+  r.setProperty("--vvh", `${vv ? vv.height : window.innerHeight}px`);
+  r.setProperty("--vvtop", `${vv ? vv.offsetTop : 0}px`);
+}
+function setWriting(on) {
+  if (on === document.body.classList.contains("writing")) return;
+  document.body.classList.toggle("writing", on);
+  if (on) placeWriting();
+  else window.scrollTo(0, 0);
+  syncNotesHl();
+}
+notesBox.addEventListener("focus", () => { if (isMobile()) setWriting(true); });
+if (window.matchMedia("(max-width: 760px)").matches) notesBox.placeholder = "Tocca per scrivere una nota per lo staff. Con @Nome avvisi un collaboratore.";
+notesBox.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== notesBox) setWriting(false); }, 150));
+window.visualViewport?.addEventListener("resize", () => { if (document.body.classList.contains("writing")) placeWriting(); });
+window.visualViewport?.addEventListener("scroll", () => { if (document.body.classList.contains("writing")) placeWriting(); });
+// "Fine": salva subito e chiude la tastiera
+$("notes-done").addEventListener("pointerdown", (e) => e.preventDefault()); // il campo non perde il fuoco prima del clic
+$("notes-done").addEventListener("click", () => {
+  notesBox.blur(); // all'uscita dal campo le modifiche in sospeso si salvano subito
+  setWriting(false);
 });
 
 /* ------------------------------------------------------------------ *
@@ -4710,6 +4746,8 @@ todoClear.addEventListener("click", () => editTodos((xs) => xs.filter((t) => !t.
  * ------------------------------------------------------------------ */
 // il campo delle note cresce con il testo: tutto sempre visibile, senza barra di scorrimento
 function fitNotes() {
+  // modalità scrittura al telefono: il foglio ha l'altezza dello schermo sopra la tastiera e scorre dentro
+  if (document.body.classList.contains("writing")) { notesBox.style.height = ""; return; }
   const prev = notesBox.style.height;
   notesBox.style.height = "auto";
   const h = `${notesBox.scrollHeight + 2}px`; // + bordo sopra e sotto
@@ -4722,7 +4760,7 @@ function syncNotesHl() {
   hl.replaceChildren(richText(notesBox.value), document.createTextNode("\n"));
   // stessa larghezza utile del campo anche quando compare la barra di scorrimento
   const sb = notesBox.offsetWidth - notesBox.clientWidth - 2;
-  hl.style.paddingRight = `${12 + Math.max(0, sb)}px`;
+  hl.style.paddingRight = `${parseFloat(getComputedStyle(notesBox).paddingRight) + Math.max(0, sb)}px`;
   hl.scrollTop = notesBox.scrollTop;
 }
 notesBox.addEventListener("scroll", () => { $("notes-hl").scrollTop = notesBox.scrollTop; });
@@ -4838,6 +4876,13 @@ function renderBell() {
   badge.hidden = !unread;
   badge.textContent = unread > 99 ? "99+" : String(unread);
   $("notif-btn").title = unread ? `${unread} notifiche non lette` : "Notifiche";
+  // telefono: menzioni nelle note non ancora viste = numero rosso su "Note"; aprendo la scheda si segnano come lette
+  const noteIds = visibleNotifs().filter((n) => !n.read && n.kind === "note").map((n) => n.id);
+  const nb = $("nav-notes-badge");
+  nb.hidden = !noteIds.length;
+  nb.textContent = String(noteIds.length);
+  nb.closest("button").setAttribute("aria-label", noteIds.length ? `Note: ti hanno menzionato` : "Note");
+  if (noteIds.length && state.tab === "notes" && window.matchMedia("(max-width: 760px)").matches) markRead(noteIds);
   $("notif-btn").querySelector(".material-symbols-outlined").textContent = unread ? "notifications_active" : "notifications";
   if ($("notif-panel").matches(":popover-open")) renderNotifPanel();
 }
@@ -5102,6 +5147,7 @@ document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.addEventLis
   }
   setTab(b.dataset.tab);
   scrollMainTop(false);
+  if (b.dataset.tab === "notes") renderBell(); // segna lette le menzioni nelle note
 }));
 $("fab").addEventListener("click", () => {
   if (state.tab === "week") setFabMenu($("fab-menu").hidden);
