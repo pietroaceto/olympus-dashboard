@@ -3262,3 +3262,178 @@ dialog.player-sheet.sv #ps-page-main { display: none; }
   .tl-head.today .tl-dayname .wd { display: none; }
   .tl-head.today .tl-dayname .tl-oggi { order: -1; }
 }
+
+/* V18: testate dei giorni fisse e compatte allo scorrimento (PC).
+   Le testate stanno in una riga a sé (.tl-heads) appiccicata sotto la barra in alto; le colonne in .tl-cols.
+   Da 1200px #days non scorre più in orizzontale (overflow-x: clip) e lo sticky può agire. */
+@media (min-width: 761px) {
+  .tl-grid { display: block; }
+  .tl-heads, .tl-cols { display: grid; grid-template-columns: repeat(6, minmax(132px, 1fr)); }
+  .tl-sentinel { height: 0; margin: 0; padding: 0; }
+  .tl-grid > .tl-empty { padding: 40px 16px; }
+}
+@media (min-width: 1200px) {
+  .tl-heads, .tl-cols { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #days.tl { overflow-x: clip; overflow-y: visible; }
+}
+@media (min-width: 761px) { /* V19: sticky e compattazione valgono a ogni larghezza PC (le testate sono dentro il riquadro che scorre) */
+  .tl-heads { position: sticky; top: var(--tl-top, 0px); z-index: 4; background: var(--surface); min-height: var(--tl-full, 0); }
+  /* i 12px di margine a destra di #days: la testata li copre, così le partite non spuntano di lato */
+  .tl-heads::after { content: ""; position: absolute; right: -12px; bottom: 0; width: 12px; height: var(--tl-full, 96px);
+    background: var(--surface); border-bottom: 1px solid var(--outline-var); transition: height .15s ease-out; }
+  .tl-head { height: var(--tl-full, auto); transition: height .15s ease-out; }
+  /* compatta: una riga da 40px in basso; la parte alta (nascosta sotto la barra) tiene lo spazio, quindi sotto nulla salta */
+  .tl-heads.compact { background: transparent; align-items: end; pointer-events: none; }
+  .tl-heads.compact::after { height: 40px; box-shadow: 0 6px 8px -6px rgba(0, 0, 0, .22); }
+  .tl-heads.compact .tl-head { pointer-events: auto; height: 40px; align-self: end; flex-direction: row; align-items: center; gap: 2px;
+    padding: 0 6px 0 8px; border-bottom: 1px solid var(--outline-var); box-shadow: 0 6px 8px -6px rgba(0, 0, 0, .22); }
+  .tl-heads.compact .tl-head:not(.today) { background: var(--surface); }
+  .tl-heads.compact .tl-head-top { display: contents; }
+  .tl-heads.compact .tl-head .tl-add-tr, .tl-heads.compact .tl-head .tl-status { display: none; }
+  .tl-heads.compact .tl-head .tl-dayname { order: 0; padding: 2px 4px 2px 0; margin-left: 0; gap: 4px; min-width: 0; flex: 0 1 auto; }
+  .tl-heads.compact .tl-head .tl-dayname .wd { font-size: .8125rem; }
+  .tl-heads.compact .tl-head .tl-dayname .dd { font-size: 1.0625rem; }
+  .tl-heads.compact .tl-head .tl-meta { order: 1; gap: 3px; margin-left: auto; flex: 0 0 auto; }
+  .tl-heads.compact .tl-head button.icon-btn.sm.tl-add { order: 2; flex: none; width: 32px; height: 32px; margin-left: 0; }
+  .tl-heads.compact .tl-head button.tl-free { padding: 0 6px 0 4px; gap: 1px; }
+  .tl-heads.compact .tl-head button.tl-free.zero { padding: 0 6px 0 4px; }
+  .tl-heads.compact .tl-head button.tl-free .tl-ct-chev { display: none; }
+  .tl-heads.compact .tl-head button.tl-free.pop-open.available:not(.zero) { box-shadow: inset 0 0 0 1.5px var(--ok); }
+  .tl-heads.compact .tl-head button.tl-free.pop-open.unavailable:not(.zero) { background: var(--surface-4, var(--surface-3)); box-shadow: inset 0 0 0 1.5px var(--outline); }
+  /* passaggio da una versione all'altra: il contenuto compare in 150ms (nessuna animazione con «riduci movimento») */
+  @keyframes tl-head-in { from { opacity: 0; } to { opacity: 1; } }
+  .tl-heads.anim .tl-dayname, .tl-heads.anim .tl-meta, .tl-heads.anim .tl-add, .tl-heads.anim .tl-status { animation: tl-head-in .15s ease-out both; }
+}
+@media (min-width: 761px) and (prefers-reduced-motion: reduce) {
+  .tl-head, .tl-heads::after { transition: none; }
+}
+
+/* V18: pannello a comparsa dei disponibili/indisponibili (testate compatte) */
+.tl-pop { position: fixed; z-index: 30; display: flex; flex-direction: column; min-width: 220px; background: var(--surface); color: var(--on-surface);
+  border: 1px solid var(--outline-var); border-radius: 16px; box-shadow: var(--e3); overflow: hidden; }
+.tl-pop[hidden] { display: none; }
+.tl-pop.gone { opacity: 0; pointer-events: none; transition: opacity .1s; } /* durante il trascinamento: invisibile e trasparente agli eventi */
+.tl-pop-head { display: flex; align-items: center; gap: 4px; padding: 6px 6px 2px 14px; flex: none; }
+.tl-pop-title { margin: 0; flex: 1; min-width: 0; font-size: .875rem; font-weight: 700; letter-spacing: 0; outline: none; border-radius: 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-pop-title:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.tl-pop-head .icon-btn { width: 32px; height: 32px; }
+.tl-pop .tl-pop-list.tl-av { background: transparent; border-radius: 0; padding: 2px 8px 10px; gap: 1px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.tl-pop .tl-slot { height: 28px; padding: 0 6px; gap: 6px; font-size: .875rem; cursor: grab; }
+.tl-pop .tl-slot.has-time { height: auto; padding: 3px 6px 4px; align-items: flex-start; }
+.tl-pop .tl-slot.has-time .tl-dot { margin-top: 7px; }
+.tl-pop .tl-dot { width: 8px; height: 8px; }
+.tl-pop .tl-lv { font-size: .8125rem; min-width: 22px; text-align: right; }
+.tl-pop .tl-pop-side { flex: none; font-size: .6875rem; font-weight: 600; color: var(--on-surface-var); padding: 0 5px; border-radius: 8px; background: var(--surface-3);
+  line-height: 16px; white-space: nowrap; }
+.tl-pop .tl-pop-side .material-symbols-outlined { font-size: 12px; vertical-align: -2px; margin-left: 1px; }
+.tl-pop .tl-av-time { font-size: .75rem; }
+
+/* V18: colonne strette (finestra ~1280, colonne da ~140px): la riga compatta deve starci tutta (nome, due pastiglie, +) */
+@media (min-width: 761px) and (max-width: 1400px) {
+  .tl-heads.compact .tl-head { padding: 0 2px 0 6px; gap: 0; }
+  .tl-heads.compact .tl-head .tl-dayname { flex: none; padding: 2px 3px 2px 0; gap: 3px; }
+  .tl-heads.compact .tl-head .tl-dayname .wd { font-size: .75rem; }
+  .tl-heads.compact .tl-head .tl-dayname .dd { font-size: 1rem; }
+  .tl-heads.compact .tl-head .tl-dayname .tl-oggi { padding: 0 4px; font-size: .625rem; }
+  .tl-heads.compact .tl-head .tl-meta { gap: 1px; }
+  .tl-heads.compact .tl-head button.tl-free, .tl-heads.compact .tl-head button.tl-free.zero { padding: 0 4px 0 2px; font-size: .75rem; }
+  .tl-heads.compact .tl-head button.tl-free .material-symbols-outlined { font-size: 14px; }
+}
+
+
+/* ===== V19: al PC il riquadro delle partite scorre al suo interno (la pagina no) + giorno corrente su fondo neutro ===== */
+@media (min-width: 761px) {
+  /* la finestra non scorre: barra in alto + area sotto alta il resto; le due colonne hanno stessi margini, stesso bordo superiore e inferiore */
+  #app:not([hidden]) { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  #app:not([hidden]) > .topbar { flex: none; }
+  #app:not([hidden]) > .layout { flex: 1 1 auto; min-height: 0; overflow: hidden; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  .main-col { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: var(--r-md);
+    scroll-padding-top: 44px; /* la riga compatta delle testate (40px) non copre ciò che si porta in vista */ }
+  .main-col > * { flex: none; }
+  .side-col, .side-col.m-fixed { position: static; top: auto; max-height: none; height: auto; min-height: 0; }
+  /* sotto i 1200px le sei colonne non ci stanno: il riquadro scorre anche di lato, #days tiene la larghezza minima delle colonne */
+  #days.tl { overflow: visible; min-width: 804px; }
+}
+@media (min-width: 1200px) { #days.tl { min-width: 0; overflow-x: clip; } }
+
+@media (min-width: 761px) {
+  /* oggi: testata neutra più chiara delle altre + linea primary da 2px sotto tutta la testata (non laterale); pastiglia «Oggi» e numero restano primary */
+  .tl-head.today, :root[data-theme="dark"] .tl-head.today { background: var(--surface-3); border-bottom: 2px solid var(--primary); }
+  .tl-heads.compact .tl-head.today { background: var(--surface-3); border-bottom: 2px solid var(--primary); }
+  .tl-col.today { background: color-mix(in srgb, var(--on-surface) 3%, transparent); }
+  :root[data-theme="dark"] .tl-col.today { background: color-mix(in srgb, var(--on-surface) 4%, transparent); }
+}
+@media (min-width: 761px) {
+  /* V19: su fondo neutro il «+» tonale di oggi prende un riempimento verde più pieno, così si stacca dalla testata (fondo ≥ 1.5:1, icona ≥ 3:1) */
+  .tl-head.today button.icon-btn.sm.tl-add:not(.tl-add-tr) { --tl-today-bg: var(--surface-3); background: color-mix(in srgb, var(--primary) 30%, var(--tl-today-bg)); color: var(--on-surface); }
+  .tl-head.today button.icon-btn.sm.tl-add:not(.tl-add-tr):hover { background: color-mix(in srgb, var(--primary) 40%, var(--tl-today-bg)); }
+  :root[data-theme="dark"] .tl-head.today button.icon-btn.sm.tl-add:not(.tl-add-tr) { --tl-today-bg: var(--surface-3); }
+}
+
+/* ===== V20: testate compatte leggibili a ogni larghezza PC + «Promemoria» richiudibile + niente selezione del testo al PC ===== */
+@media (min-width: 761px) {
+  /* Causa del taglio: sotto 1200px le colonne erano da 132px e la riga compatta (nome + due pastiglie + «+») ne chiedeva ~165: il «+» sporgeva
+     dalla testata (e sotto la testata accanto) e il nome si stringeva contro l'angolo. Ora: colonne da almeno 152px (il riquadro scorre di lato),
+     stesso margine a sinistra del nome in tutte le testate (10px dal bordo/divisorio) e la riga si adatta alla larghezza REALE della testata
+     con container query (container-type sulla testata): vedi i tre livelli sotto. */
+  .tl-head { container-type: inline-size; container-name: tlh; }
+  .tl-heads.compact .tl-head { padding: 0 4px 0 9px; gap: 4px; }              /* dopo il divisorio di 1px = 10px dal bordo visibile */
+  .tl-heads.compact .tl-head:first-child { padding-left: 10px; }               /* il primo non ha divisorio */
+  .tl-heads.compact .tl-head .tl-dayname { flex: none; padding: 2px 0; margin-left: 0; gap: 4px; }
+  .tl-heads.compact .tl-head .tl-meta { margin-left: auto; gap: 4px; min-width: 0; }
+  .tl-heads.compact .tl-head button.tl-free, .tl-heads.compact .tl-head button.tl-free.zero { padding: 0 6px 0 4px; flex: none; }
+  .tl-heads.compact .tl-head button.icon-btn.sm.tl-add { flex: none; }
+  /* oggi, compatta: niente pastiglia «Oggi»: «Mer 2» come gli altri ma in primary grassetto (restano linea sotto e fondo più chiaro) */
+  .tl-heads.compact .tl-head.today .tl-dayname .tl-oggi { display: none; }
+  .tl-heads.compact .tl-head.today .tl-dayname .wd { display: inline; font-weight: 700; color: var(--primary); }
+  .tl-heads.compact .tl-head.today .tl-dayname .dd { font-weight: 700; color: var(--primary); }
+}
+@media (min-width: 761px) and (max-width: 1199.98px) {
+  .tl-heads, .tl-cols { grid-template-columns: repeat(6, minmax(152px, 1fr)); }
+  #days.tl { min-width: 912px; }
+  /* scorrendo di lato le colonne si fermano allineate al bordo (snap «proximity»): il nome del giorno non resta tagliato a riposo */
+  .main-col { scroll-snap-type: x proximity; }
+  .tl-heads > .tl-head, .tl-cols > .tl-col { scroll-snap-align: start; }
+}
+/* Livello 1 (spazio utile < 168px, cioè testata < ~181px): le pastiglie a zero spariscono, salvo durante un trascinamento (sono bersagli di rilascio) */
+@container tlh (max-width: 167.98px) {
+  body:not(.is-dragging) .tl-heads.compact .tl-head button.tl-free.zero { display: none; }
+}
+/* Livello 2 (spazio utile < 150px): pastiglie più strette (icona 14px, margini ridotti), «+» da 28px, nome un po' più piccolo */
+@container tlh (max-width: 149.98px) {
+  .tl-heads.compact .tl-head { padding-right: 3px; gap: 4px; }
+  .tl-heads.compact .tl-head .tl-dayname { gap: 4px; }
+  .tl-heads.compact .tl-head .tl-dayname .wd { font-size: .75rem; }
+  .tl-heads.compact .tl-head .tl-dayname .dd { font-size: 1rem; }
+  .tl-heads.compact .tl-head .tl-meta { gap: 4px; }
+  .tl-heads.compact .tl-head button.tl-free, .tl-heads.compact .tl-head button.tl-free.zero { padding: 0 4px 0 2px; font-size: .75rem; }
+  .tl-heads.compact .tl-head button.tl-free .material-symbols-outlined { font-size: 14px; }
+  .tl-heads.compact .tl-head button.icon-btn.sm.tl-add { width: 28px; height: 28px; }
+}
+/* Livello 3 (spazio utile < 132px): solo il numero nelle pastiglie (il significato resta nel colore e nel tooltip/aria-label) */
+@container tlh (max-width: 131.98px) {
+  .tl-heads.compact .tl-head button.tl-free .material-symbols-outlined { display: none; }
+  .tl-heads.compact .tl-head button.tl-free, .tl-heads.compact .tl-head button.tl-free.zero { padding: 0 6px; min-width: 20px; justify-content: center; }
+}
+/* testata completa: «Oggi» (pastiglia) non deve affollare la riga nome */
+@media (min-width: 761px) {
+  .tl-head .tl-dayname .tl-oggi { flex: none; }
+}
+
+/* Promemoria richiudibile (PC) */
+@media (min-width: 761px) {
+  .df-pc .df-head { gap: 4px; padding-left: 8px; }
+  .df-pc .df-head h3 { flex: 1; min-width: 0; white-space: nowrap; }
+  .df-pc .df-head .chev-btn { width: 28px; height: 28px; }
+  .df-pc .df-head .chev-btn:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+  .df-pc .df-head .chev-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .df-pc.collapsed > :not(.col-head), .df-pc.collapsed > #todo-form { display: none !important; }   /* lista, «Fatte» e #todo-form (non ricreato: conserva il testo) */
+  .df-pc.collapsed .df-seg { display: none; }              /* chiuso: resta solo «Promemoria N» col chevron */
+}
+
+/* Niente selezione del testo al PC (il trascinamento è dei giocatori, non del testo). Restano selezionabili i campi di testo. */
+@media (min-width: 761px) and (pointer: fine) {
+  body, #app { -webkit-user-select: none; user-select: none; }
+  input, textarea, select, [contenteditable=""], [contenteditable="true"], dialog, dialog *, .selectable, .selectable * { -webkit-user-select: text; user-select: text; }
+}

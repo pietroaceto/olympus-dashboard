@@ -1803,6 +1803,7 @@ function bClearAvail(b, date, pid) {
  * ------------------------------------------------------------------ */
 function startDrag(e, node, pid, from) {
   state.dragging = { pid, from };
+  document.body.classList.add("is-dragging"); // V20: durante il trascinamento le pastiglie a zero delle testate compatte ricompaiono (sono bersagli)
   e.dataTransfer.effectAllowed = "move";
   e.dataTransfer.setData("text/plain", pid);
   requestAnimationFrame(() => node.classList.add("dragging"));
@@ -1812,6 +1813,7 @@ function clearDropClasses() {
 }
 function endDrag() {
   state.dragging = null;
+  document.body.classList.remove("is-dragging"); // V20
   clearDropClasses();
   if (pendingRender) { pendingRender = false; render(); }
 }
@@ -2494,10 +2496,15 @@ function weekQueueBand(dates) {
 function renderTimeline(dates) {
   const g = el("div", "tl-grid");
   g.append(weekQueueBand(dates));
-  dates.forEach((date) => g.append(tlDayHead(date, state.matches.filter((m) => m.date === date))));
+  // V18: sentinella + riga delle testate appiccicata (sticky) sotto la barra in alto; le colonne stanno in un contenitore a parte
+  const heads = el("div", "tl-heads" + (tlCompact ? " compact" : ""));
+  dates.forEach((date) => heads.append(tlDayHead(date, state.matches.filter((m) => m.date === date))));
+  g.append(el("div", "tl-sentinel"), heads);
+  const cols = el("div", "tl-cols");
   if (!state.matches.length && !state.weekTr.length && !dates.some((d) => slotGhostsOn(d).length)) {
     g.append(el("div", "tl-empty", "Nessuna partita in questa settimana: crea la prima con + sul giorno."));
     $("days").replaceChildren(g);
+    tlStickSetup();
     return;
   }
   const now = new Date();
@@ -2533,9 +2540,11 @@ function renderTimeline(dates) {
     const isEmptySpot = (t) => t === col || t.classList.contains("tl-none") || t.classList.contains("tl-now");
     col.addEventListener("mousedown", (e) => { if (e.detail > 1 && isEmptySpot(e.target)) e.preventDefault(); }); // niente testo selezionato
     col.addEventListener("dblclick", (e) => { if (isEmptySpot(e.target)) openMatchDialog(date); });
-    g.append(col);
+    cols.append(col);
   });
+  g.append(cols);
   $("days").replaceChildren(g);
+  tlStickSetup(); // V18
 }
 
 const contactedSeen = new Map(); // id partita -> quanti contattati all'ultimo disegno
@@ -2550,26 +2559,31 @@ function isAvailOpen(date, status) {
   if (n === 0) return false; // V15: a 0 non c'è niente da aprire
   return state.availOpen.has(key) ? state.availOpen.get(key) : n > 0;
 }
+// V18: riga di un giocatore negli elenchi disponibili/indisponibili (colonna del giorno e pannello delle testate compatte)
+function tlAvailRow(date, status, p, a, inPanel = false) {
+  const r = el("div", `tl-slot sex-${p.sesso}`);
+  const sub = status === "available" && (a.from || a.to) ? ` ${a.from || "…"}–${a.to || "…"}` : "";
+  r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}${sub ? ` · ${sub.trim()}` : ""} (clic per cambiare, trascinalo su una partita)`;
+  // con la fascia oraria: l'orario va sotto il nome, il livello resta sempre a destra
+  const nm = el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`);
+  if (sub) { r.classList.add("has-time"); nm.append(el("span", "tl-av-time", sub.trim())); }
+  r.append(el("span", "tl-dot"), nm);
+  const sd = inPanel ? sideBadge(p, "side tl-pop-side") : null; // V18: nel pannello anche il lato
+  if (sd) r.append(sd);
+  r.append(el("span", "tl-lv", fmtLevel(p.livello)));
+  r.draggable = true;
+  r.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, r, p.id, { kind: "avail", date }); if (inPanel) tlPopDragStart(); });
+  r.addEventListener("dragend", () => { endDrag(); if (inPanel) tlPopDragEnd(); });
+  r.addEventListener("click", (e) => { e.stopPropagation(); if (inPanel) tlPopClose(false); openStatusDialog(date, p.id); });
+  return r;
+}
 // Elenco aperto dei disponibili o indisponibili di un giorno, in cima alla sua colonna
 function tlAvailList(date, status) {
   const box = el("div", `tl-av ${status}`);
   box.append(el("div", "tl-av-head", status === "available" ? "Disponibili" : "Indisponibili"));
   const items = dayPlayersByStatus(date, status);
   if (!items.length) box.append(el("div", "tl-av-empty", "Nessuno"));
-  items.forEach(({ p, a }) => {
-    const r = el("div", `tl-slot sex-${p.sesso}`);
-    const sub = status === "available" && (a.from || a.to) ? ` ${a.from || "…"}–${a.to || "…"}` : "";
-    r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}${sub ? ` · ${sub.trim()}` : ""} (clic per cambiare, trascinalo su una partita)`;
-    // con la fascia oraria: l'orario va sotto il nome, il livello resta sempre a destra
-    const nm = el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`);
-    if (sub) { r.classList.add("has-time"); nm.append(el("span", "tl-av-time", sub.trim())); }
-    r.append(el("span", "tl-dot"), nm, el("span", "tl-lv", fmtLevel(p.livello)));
-    r.draggable = true;
-    r.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, r, p.id, { kind: "avail", date }); });
-    r.addEventListener("dragend", endDrag);
-    r.addEventListener("click", (e) => { e.stopPropagation(); openStatusDialog(date, p.id); });
-    box.append(r);
-  });
+  items.forEach(({ p, a }) => box.append(tlAvailRow(date, status, p, a))); // V18: la riga serve anche al pannello delle testate compatte
   box.addEventListener("dragover", (e) => { if (!state.dragging) return; e.preventDefault(); box.classList.add("over"); });
   box.addEventListener("dragleave", (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("over"); });
   box.addEventListener("drop", (e) => {
@@ -2580,6 +2594,124 @@ function tlAvailList(date, status) {
   });
   return box;
 }
+
+// ------------------------------------------------------------------
+// V18: testate fisse e compatte (PC, >= 1200px) + pannello dei disponibili/indisponibili
+// ------------------------------------------------------------------
+let tlCompact = false;          // le testate sono appiccicate in alto e ridotte a una riga
+let tlPop = null;               // { date, status } del pannello aperto
+let tlFull = 96;                // altezza naturale della testata completa
+const TL_BAR = 40;              // altezza della testata compatta
+// V19: al PC le partite stanno in un riquadro alto quanto la finestra (.main-col) che scorre al suo interno (in verticale e, sotto i 1200px, anche in orizzontale):
+// le testate sono appiccicate con top negativo dentro il riquadro, la parte alta (tenuta per non far saltare le colonne) resta tagliata dal bordo del riquadro
+const tlCanStick = () => matchMedia("(min-width: 761px)").matches;
+const tlReduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let tlRaf = 0;
+let tlLastLeft = 0;
+const tlScroller = () => document.querySelector(".main-col");
+function tlStickSetup() {
+  if (!$("days").querySelector(".tl-heads")) return;
+  tlStickMeasure();
+  tlStickUpdate();
+  tlPopSync();
+}
+function tlStickMeasure() {
+  const heads = $("days").querySelector(".tl-heads");
+  if (!heads) return;
+  heads.style.removeProperty("--tl-full");
+  heads.classList.remove("compact");
+  const first = heads.firstElementChild;
+  tlFull = Math.max(TL_BAR + 8, Math.round(first ? first.getBoundingClientRect().height : 96));
+  heads.classList.toggle("compact", tlCompact && tlCanStick());
+  heads.style.setProperty("--tl-full", tlFull + "px");
+  // V19: top negativo: la parte alta della testata (sopra la barra compatta) esce dal riquadro e viene tagliata; sotto non si sposta niente
+  heads.style.setProperty("--tl-top", -(tlFull - TL_BAR) + "px");
+}
+function tlStickUpdate() {
+  tlRaf = 0;
+  const s = $("days").querySelector(".tl-sentinel"), heads = $("days").querySelector(".tl-heads"), sc = tlScroller();
+  if (!s || !heads || !sc) return;
+  if (sc.scrollLeft !== tlLastLeft) { tlLastLeft = sc.scrollLeft; tlPopClose(false); } // V19: scorrendo di lato il pannello si chiude
+  const want = tlCanStick() && s.getBoundingClientRect().top <= sc.getBoundingClientRect().top - (tlFull - TL_BAR) + 0.5; // appiccicata davvero: si compatta
+  if (want === tlCompact) return;
+  tlCompact = want;
+  if (!tlReduced()) {
+    heads.classList.add("anim");
+    clearTimeout(heads._animT);
+    heads._animT = setTimeout(() => heads.classList.remove("anim"), 220);
+  }
+  heads.classList.toggle("compact", tlCompact);
+  if (!tlCompact) tlPopClose(false);
+  document.querySelectorAll(".tl-head button.tl-free:not(.zero)").forEach((b) => { // aria-expanded segue la modalità
+    b.setAttribute("aria-expanded", String(tlCompact ? !!(tlPop && tlPop.date === b.dataset.date && tlPop.status === b.dataset.status) : isAvailOpen(b.dataset.date, b.dataset.status)));
+  });
+}
+const tlStickKick = () => { if (!tlRaf) tlRaf = requestAnimationFrame(tlStickUpdate); };
+tlScroller().addEventListener("scroll", tlStickKick, { passive: true }); // V19: scorre il riquadro, non la finestra
+addEventListener("resize", () => { tlStickMeasure(); tlStickKick(); tlPopSync(); });
+
+const tlPopEl = el("div", "tl-pop");
+tlPopEl.hidden = true;
+tlPopEl.setAttribute("role", "dialog"); // non modale: la pagina dietro resta usabile
+document.body.append(tlPopEl);
+const tlPopBtn = () => (tlPop ? document.querySelector(`.tl-head button.tl-free[data-date="${tlPop.date}"][data-status="${tlPop.status}"]`) : null);
+function tlPopHide() {
+  tlPopEl.hidden = true; tlPopEl.classList.remove("gone"); tlPopEl.replaceChildren();
+  document.querySelectorAll(".tl-head button.tl-free.pop-open").forEach((b) => { b.classList.remove("pop-open"); b.setAttribute("aria-expanded", "false"); });
+}
+function tlPopToggle(date, status) {
+  if (tlPop && tlPop.date === date && tlPop.status === status) { tlPopClose(true); return; }
+  tlPop = { date, status };
+  tlPopSync(true);
+}
+// ridisegna (o nasconde) il pannello secondo lo stato; focus = porta il fuoco sul titolo (solo all'apertura)
+function tlPopSync(focus = false) {
+  if (!tlPop) { tlPopHide(); return; }
+  const btn = tlPopBtn();
+  if (!tlCompact || !btn || btn.classList.contains("zero")) { // modalità completa, altra settimana o elenco svuotato
+    tlPop = null; tlPopHide(); return;
+  }
+  const { date, status } = tlPop;
+  const d = parse(date);
+  const title = `${status === "available" ? "Disponibili" : "Indisponibili"} · ${capFirst(fmtWeekday.format(d).replace(".", ""))} ${d.getDate()}`;
+  const h = el("h3", "tl-pop-title", title);
+  h.tabIndex = -1;
+  const head = el("div", "tl-pop-head");
+  head.append(h, iconBtn("close", "Chiudi", () => tlPopClose(true), "sm"));
+  const list = el("div", `tl-av tl-pop-list ${status}`);
+  dayPlayersByStatus(date, status).forEach(({ p, a }) => list.append(tlAvailRow(date, status, p, a, true)));
+  const had = tlPopEl.contains(document.activeElement);
+  tlPopEl.replaceChildren(head, list);
+  tlPopEl.setAttribute("aria-label", title);
+  document.querySelectorAll(".tl-head button.tl-free.pop-open").forEach((b) => { if (b !== btn) { b.classList.remove("pop-open"); b.setAttribute("aria-expanded", "false"); } });
+  btn.classList.add("pop-open"); btn.setAttribute("aria-expanded", "true");
+  // posizione: sotto la barra compatta, larga come la colonna (min 220), mai fuori dallo schermo
+  const br = btn.closest(".tl-head").getBoundingClientRect();
+  const w = Math.max(220, Math.round(br.width));
+  const left = Math.max(8, Math.min(Math.round(br.left), innerWidth - w - 8));
+  tlPopEl.style.cssText = `left:${left}px;top:${Math.round(br.bottom + 4)}px;width:${w}px;max-height:${Math.floor(innerHeight * 0.5)}px`;
+  tlPopEl.hidden = false;
+  if (focus || had) h.focus({ preventScroll: true });
+}
+function tlPopClose(restoreFocus) {
+  if (!tlPop) return;
+  const btn = tlPopBtn();
+  tlPop = null;
+  tlPopHide();
+  if (restoreFocus && btn) btn.focus({ preventScroll: true });
+}
+// Trascinamento dal pannello: il pannello diventa invisibile e trasparente agli eventi (resta nel DOM: la riga trascinata
+// deve esserci ancora perché «dragend» arrivi), così le partite sotto sono bersagli liberi; a fine trascinamento si chiude.
+function tlPopDragStart() { requestAnimationFrame(() => tlPopEl.classList.add("gone")); }
+function tlPopDragEnd() { tlPopClose(false); }
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && tlPop && !document.querySelector("dialog:modal")) { e.preventDefault(); tlPopClose(true); }
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!tlPop) return;
+  if (tlPopEl.contains(e.target) || e.target.closest(".tl-head button.tl-free")) return; // il clic sul conteggio lo gestisce il conteggio
+  tlPopClose(false);
+}, true);
 
 // Intestazione del giorno: nome (vista espansa), stato, liberi e indisponibili (pannello + ci si trascina sopra), nuova partita
 function tlDayHead(date, list) {
@@ -2603,14 +2735,18 @@ function tlDayHead(date, list) {
     const open = !zero && isAvailOpen(date, status);
     const b = el("button", `tl-free ${status}` + (open ? " open" : "") + (zero ? " zero" : ""));
     b.type = "button";
+    b.dataset.date = date; b.dataset.status = status; // V18
+    const popOpen = !zero && tlCompact && !!tlPop && tlPop.date === date && tlPop.status === status;
+    if (popOpen) b.classList.add("pop-open");
     if (zero) b.setAttribute("aria-disabled", "true");
-    else b.setAttribute("aria-expanded", String(open));
+    else b.setAttribute("aria-expanded", String(tlCompact ? popOpen : open)); // V18: in modalità compatta «aperto» = pannello a comparsa
     if (!zero) b.append(icon("chevron_right", "tl-ct-chev"));
     b.append(icon(ic), el("span", "tl-fn", String(n)));
     b.title = `${n} ${label} — ${title}`; // V15
     b.setAttribute("aria-label", b.title);
     b.addEventListener("click", () => {
       if (zero) return;
+      if (tlCompact) { tlPopToggle(date, status); return; } // V18: testata compatta: pannello a comparsa invece della lista in colonna
       state.availOpen.set(key, !open);
       render();
     });
@@ -6209,7 +6345,11 @@ function dfSeg() {
 function dfFill(headBox, listBox, d, pc) {
   const h = el("h3", "", "Promemoria");
   if (pc) h.append(el("span", "muted", ` ${d.count}`));
-  headBox.replaceChildren(h, dfSeg());
+  const seg = dfSeg();
+  if (pc) { // V20: al PC il gruppo si chiude come «Livelli da rivedere»: chevron a sinistra, il selettore non apre/chiude
+    seg.addEventListener("click", (e) => e.stopPropagation());
+    headBox.replaceChildren(chevBtn(dfPc.sec, "todo-pc", true, "Apri/chiudi i promemoria"), h, seg);
+  } else headBox.replaceChildren(h, seg);
   const rows = [];
   const LIMIT = 4;
   const more = !pc && d.list.length > LIMIT;
@@ -6254,9 +6394,12 @@ function dfPcSection() {
   if (!dfPc) {
     const sec = el("section", "df-group df-pc");
     sec.setAttribute("aria-label", "Promemoria");
-    dfPc = { sec, head: el("div", "df-head"), list: el("div", "df-list") };
+    dfPc = { sec, head: el("div", "df-head col-head"), list: el("div", "df-list") };
+    dfPc.head.dataset.collapse = "1"; // V20: intestazione cliccabile (cursore a mano)
+    dfPc.head.addEventListener("click", () => toggleOpen(sec, "todo-pc", true));
     sec.append(dfPc.head, dfPc.list, $("todo-form"));
   }
+  dfPc.sec.classList.toggle("collapsed", !isOpen("todo-pc", true)); // V20
   dfFill(dfPc.head, dfPc.list, dfData(), true);
   return dfPc.sec;
 }
