@@ -664,16 +664,54 @@ $("filter-day").addEventListener("change", (e) => { state.filterDay = e.target.v
 $("filter-min").addEventListener("change", (e) => { state.filterMin = e.target.value; renderPlayers(); });
 $("filter-max").addEventListener("change", (e) => { state.filterMax = e.target.value; renderPlayers(); });
 $("filter-sort").addEventListener("change", (e) => { state.sortBy = e.target.value; renderPlayers(); });
-// pannello dei filtri: si apre e chiude con l'icona accanto alla ricerca
-$("filter-toggle").addEventListener("click", () => {
-  const open = $("filter-panel").hidden;
-  $("filter-panel").hidden = !open;
-  $("filter-toggle").setAttribute("aria-expanded", String(open));
-  $("filter-toggle").classList.toggle("on", open);
+// FILTRI v8: foglio dal basso (telefono) o popover accanto al pulsante (PC), stesso contenuto
+const filterSheet = $("filter-sheet");
+function placeFilterPop() {
+  if (isMobile()) { filterSheet.style.left = filterSheet.style.top = filterSheet.style.maxHeight = ""; return; }
+  const r = $("filter-toggle").getBoundingClientRect();
+  filterSheet.style.maxHeight = "";
+  const w = filterSheet.offsetWidth, h = filterSheet.offsetHeight;
+  const below = innerHeight - r.bottom - 16, above = r.top - 16;
+  // sotto il pulsante se ci sta (o se sopra c'è meno posto), altrimenti sopra; mai sopra il pulsante stesso
+  const down = h <= below || below >= above;
+  const room = down ? below : above;
+  filterSheet.style.maxHeight = `${Math.min(h, room)}px`;
+  const hh = Math.min(h, room);
+  const left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8));
+  Object.assign(filterSheet.style, { left: `${left}px`, top: `${down ? r.bottom + 8 : r.top - 8 - hh}px` });
+}
+function openFilterSheet() {
+  renderFilterState();
+  if (isMobile()) { filterSheet.classList.remove("pop"); filterSheet.showModal(); }
+  else { filterSheet.classList.add("pop"); filterSheet.show(); placeFilterPop(); filterSheet.querySelector(".fs-done").focus({ preventScroll: true }); }
+  $("filter-toggle").setAttribute("aria-expanded", "true");
+}
+function closeFilterSheet() { if (filterSheet.open) filterSheet.close(); }
+$("filter-toggle").addEventListener("click", () => { filterSheet.open ? closeFilterSheet() : openFilterSheet(); });
+filterSheet.addEventListener("close", () => { $("filter-toggle").setAttribute("aria-expanded", "false"); filterSheet.style.left = filterSheet.style.top = filterSheet.style.maxHeight = ""; });
+// PC: popover non modale, si chiude con Esc o con un clic fuori
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && filterSheet.open && filterSheet.classList.contains("pop") && !$("menu").matches(":popover-open")) { closeFilterSheet(); $("filter-toggle").focus(); }
 });
+document.addEventListener("pointerdown", (e) => {
+  if (!filterSheet.open || !filterSheet.classList.contains("pop")) return;
+  if (filterSheet.contains(e.target) || $("filter-toggle").contains(e.target) || $("menu").contains(e.target)) return;
+  closeFilterSheet();
+}, true);
+addEventListener("resize", () => { if (filterSheet.open) { if (filterSheet.classList.contains("pop") === isMobile()) { closeFilterSheet(); } else placeFilterPop(); } });
+// le righe con il valore a destra aprono un menu; il valore vero sta nelle select nascoste
+const FS_STATE = { "filter-day": "filterDay", "filter-min": "filterMin", "filter-max": "filterMax", "filter-sort": "sortBy" };
+filterSheet.querySelectorAll(".fs-pick").forEach((row) => row.addEventListener("click", () => {
+  const sel = $(row.dataset.for);
+  const opts = [...sel.options];
+  openMenu(row, opts.map((o) => ({
+    icon: o.value === sel.value ? "check" : "", label: o.textContent,
+    onClick: () => { sel.value = o.value; sel.dispatchEvent(new Event("change")); row.focus(); },
+  })), { cls: "scroll fs-menu", selected: opts.findIndex((o) => o.value === sel.value) });
+}));
 // Sesso, lato, "non gioca da": scelte a pulsanti
 const SEG_KEYS = { sex: "filterSex", side: "filterSide", idle: "filterIdle" };
-document.querySelectorAll("#filter-panel .fp-seg").forEach((g) => g.addEventListener("click", (e) => {
+filterSheet.querySelectorAll(".fp-seg").forEach((g) => g.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-v]");
   if (!b) return;
   state[SEG_KEYS[g.dataset.filter]] = b.dataset.v;
@@ -689,7 +727,7 @@ function activeFilterCount() {
   return [state.filterDay, state.filterMin || state.filterMax, state.filterSide, state.filterIdle, state.filterSquad].filter((v) => v !== "").length; // PLAYERS v6b: sesso e «liberi oggi» sono nelle pastiglie, non contano sul pulsante
 }
 function renderFilterState() {
-  document.querySelectorAll("#filter-panel .fp-seg").forEach((g) => {
+  filterSheet.querySelectorAll(".fp-seg").forEach((g) => {
     const v = state[SEG_KEYS[g.dataset.filter]];
     g.querySelectorAll("button[data-v]").forEach((b) => { b.classList.toggle("on", b.dataset.v === v); b.setAttribute("aria-pressed", String(b.dataset.v === v)); });
   });
@@ -697,8 +735,15 @@ function renderFilterState() {
   $("filter-count").hidden = !n;
   $("filter-count").textContent = String(n);
   $("filter-toggle").classList.toggle("active", n > 0 || state.sortBy !== "");
+  // FILTRI v8: valori sulle righe del foglio
+  filterSheet.querySelectorAll(".fs-pick").forEach((row) => {
+    const sel = $(row.dataset.for);
+    sel.value = state[FS_STATE[row.dataset.for]];
+    row.querySelector(".fs-val").textContent = sel.selectedOptions[0]?.textContent || "";
+    row.classList.toggle("set", sel.value !== "");
+  });
   $("filter-toggle").title = n ? `Filtri e ordine (${n} attiv${n === 1 ? "o" : "i"})` : "Filtri e ordine";
-  $("filter-reset").hidden = !n && !state.sortBy && !state.filterSex && !state.freeDate; // PLAYERS v6b
+  $("filter-reset").disabled = !n && !state.sortBy && !state.filterSex && !state.freeDate; // PLAYERS v6b
 }
 
 /* ------------------------------------------------------------------ *

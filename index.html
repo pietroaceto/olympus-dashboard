@@ -129,49 +129,11 @@
               <span class="material-symbols-outlined">search</span>
               <input id="player-search" type="search" placeholder="Cerca giocatore…">
             </div>
-            <button id="filter-toggle" class="icon-btn filter-toggle" type="button" aria-expanded="false" aria-controls="filter-panel" title="Filtri e ordine">
+            <button id="filter-toggle" class="icon-btn filter-toggle" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="filter-sheet" title="Filtri e ordine">
               <span class="material-symbols-outlined">tune</span><span id="filter-count" class="filter-count" hidden></span>
             </button>
           </div>
           <div id="pl-pills" class="pl-pills" role="group" aria-label="Filtri rapidi"></div>
-          <!-- filtri dell'elenco: si aprono con l'icona accanto alla ricerca -->
-          <div id="filter-panel" class="filter-panel" hidden>
-            <!-- PLAYERS v6b: «Sesso» tolto, è già nelle pastiglie -->
-            <div class="fp-row"><span class="fp-label">Lato</span>
-              <div class="seg fp-seg" data-filter="side" role="group" aria-label="Lato">
-                <button type="button" data-v="">Tutti</button><button type="button" data-v="S">SX</button><button type="button" data-v="D">DX</button>
-              </div>
-            </div>
-            <div class="fp-row"><span class="fp-label">Non gioca da</span>
-              <div class="seg fp-seg" data-filter="idle" role="group" aria-label="Non gioca da">
-                <button type="button" data-v="">Tutti</button><button type="button" data-v="14">2+ sett.</button><button type="button" data-v="28">4+ sett.</button>
-              </div>
-            </div>
-            <div class="filters">
-              <label>Giorno
-                <select id="filter-day"><option value="">Tutti</option></select>
-              </label>
-              <label>Livello da
-                <select id="filter-min"><option value="">–</option></select>
-              </label>
-              <label>a
-                <select id="filter-max"><option value="">–</option></select>
-              </label>
-            </div>
-            <label class="fp-sort">Ordina per
-              <select id="filter-sort">
-                <option value="">Nome (A–Z)</option>
-                <option value="lv-desc">Livello, dal più alto</option>
-                <option value="lv-asc">Livello, dal più basso</option>
-                <option value="games">Partite giocate, dalle più</option>
-                <option value="last-old">Ultima partita, la più lontana</option>
-                <option value="last-new">Ultima partita, la più recente</option>
-              </select>
-            </label>
-            <!-- squadre (per gli allenamenti): toccandone una si vedono solo i suoi componenti -->
-            <div id="squad-bar" class="squad-bar"></div>
-            <button id="filter-reset" class="text-btn fp-reset" type="button" hidden><span class="material-symbols-outlined">filter_alt_off</span>Togli i filtri</button>
-          </div>
           <div id="players-list"></div>
           <div id="pl-az" class="pl-az" hidden role="group" aria-label="Salta alla lettera"></div>
           <p class="hint">Trascina un giocatore su una partita o su “liberi” di un giorno. Trascinalo qui per toglierlo. Clicca il nome di un giorno per la vista espansa.</p>
@@ -484,6 +446,51 @@
 
   <!-- DIALOG NOTA DELLA PARTITA -->
   <!-- telefono: nuova cosa da fare (dal + in basso), appoggiata sopra la tastiera -->
+  <!-- FILTRI v8: filtri e ordine dei giocatori. Telefono: foglio dal basso; PC: popover accanto al pulsante -->
+  <dialog id="filter-sheet" class="filter-sheet" aria-labelledby="fs-title">
+    <div class="fs-head">
+      <h2 id="fs-title">Filtri e ordine</h2>
+      <button id="filter-reset" class="text-btn fs-reset" type="button" disabled>Azzera</button>
+      <button type="button" class="primary fs-done" data-close>Fine</button>
+    </div>
+    <div class="fs-body">
+      <div class="fs-group">
+        <div class="fs-row"><span class="fs-lbl" id="fs-l-side">Lato</span>
+          <div class="seg fp-seg" data-filter="side" role="group" aria-labelledby="fs-l-side">
+            <button type="button" data-v="">Tutti</button><button type="button" data-v="S">SX</button><button type="button" data-v="D">DX</button>
+          </div>
+        </div>
+        <div class="fs-row"><span class="fs-lbl" id="fs-l-idle">Non gioca da</span>
+          <div class="seg fp-seg" data-filter="idle" role="group" aria-labelledby="fs-l-idle">
+            <button type="button" data-v="">Tutti</button><button type="button" data-v="14">2+ sett.</button><button type="button" data-v="28">4+ sett.</button>
+          </div>
+        </div>
+      </div>
+      <div class="fs-group">
+        <button type="button" class="fs-row fs-pick" data-for="filter-day" aria-haspopup="menu"><span class="fs-lbl">Giorno abituale</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
+        <button type="button" class="fs-row fs-pick" data-for="filter-min" aria-haspopup="menu"><span class="fs-lbl">Livello da</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
+        <button type="button" class="fs-row fs-pick" data-for="filter-max" aria-haspopup="menu"><span class="fs-lbl">Livello a</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
+        <button type="button" class="fs-row fs-pick" data-for="filter-sort" aria-haspopup="menu"><span class="fs-lbl">Ordina per</span><span class="fs-val"></span><span class="material-symbols-outlined">unfold_more</span></button>
+      </div>
+      <!-- le scelte vere restano queste: i menu le impostano e la logica di sempre le legge -->
+      <div hidden>
+        <select id="filter-day" aria-label="Giorno abituale"><option value="">Tutti</option></select>
+        <select id="filter-min" aria-label="Livello da"><option value="">Tutti</option></select>
+        <select id="filter-max" aria-label="Livello a"><option value="">Tutti</option></select>
+        <select id="filter-sort" aria-label="Ordina per">
+          <option value="">Nome (A–Z)</option>
+          <option value="lv-desc">Livello, dal più alto</option>
+          <option value="lv-asc">Livello, dal più basso</option>
+          <option value="games">Partite giocate, dalle più</option>
+          <option value="last-old">Ultima partita, la più lontana</option>
+          <option value="last-new">Ultima partita, la più recente</option>
+        </select>
+      </div>
+      <h3 class="fs-sub">Squadre</h3>
+      <div id="squad-bar" class="squad-bar"></div>
+    </div>
+  </dialog>
+
   <dialog id="todo-sheet" class="todo-sheet">
     <form id="todo-sheet-form" novalidate>
       <h2>Nuovo promemoria</h2>

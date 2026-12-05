@@ -2582,3 +2582,70 @@ button.pl-pill:focus-visible { outline: 2px solid var(--primary); outline-offset
 .pr-meta .pr-free .pr-ans { font-size: 16px; margin: 0; vertical-align: 0; color: var(--ok, var(--primary)); font-variation-settings: "FILL" 1; }
 button.pl-pill .material-symbols-outlined:last-child:not(:first-child) { margin: 0 -4px 0 -4px; font-size: 20px; }
 .pl-free-sec { margin: 0 0 6px; }
+
+/* ===== FILTRI v8: «Filtri e ordine» dei giocatori (foglio dal basso al telefono, popover al PC) ===== */
+button.filter-toggle { width: 44px; height: 44px; border-radius: 50%; }
+.filter-toggle.on { background: transparent; color: var(--on-surface-var); }
+button.filter-toggle.active { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+/* niente hover appiccicoso sul tocco */
+button.filter-toggle:hover::after { opacity: 0; }
+@media (hover: hover) { button.filter-toggle:hover::after { opacity: .08; } }
+.filter-count { top: -3px; right: -3px; min-width: 18px; height: 18px; line-height: 18px; padding: 0 5px; }
+
+dialog.filter-sheet { max-width: 480px; padding: 20px 16px calc(16px + env(safe-area-inset-bottom)); }
+.filter-sheet .fs-head { display: flex; align-items: center; gap: 4px; margin: 0 0 14px; }
+.filter-sheet .fs-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 1.375rem; font-weight: 600; letter-spacing: -.01em; }
+.filter-sheet .fs-reset { height: 44px; padding: 0 14px; font-size: .9375rem; }
+.filter-sheet .fs-reset:disabled { color: var(--on-surface-var); opacity: .6; cursor: default; pointer-events: none; }
+.filter-sheet .fs-done { height: 44px; padding: 0 22px; font-size: .9375rem; font-weight: 600; }
+.filter-sheet .fs-body { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; overscroll-behavior: contain; max-height: calc(92vh - 130px); }
+.fs-group { background: var(--surface); border: 1px solid var(--outline-var); border-radius: 22px; overflow: hidden; flex: none; }
+.fs-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 16px; border-radius: 0; background: transparent;
+  color: var(--on-surface); font-size: 1rem; font-weight: 400; letter-spacing: 0; text-align: left; }
+.fs-row + .fs-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--outline-var); }
+.fs-lbl { flex: 1; min-width: 0; }
+.fs-row .seg { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; height: 36px; border: 0; border-radius: 12px; background: var(--surface-2); overflow: visible; flex: none; }
+.fs-row .seg button, .fs-row .seg button + button { height: 32px; min-width: 52px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--on-surface); font-size: .8125rem; font-weight: 500; letter-spacing: 0; }
+.fs-row .seg button.on { background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .14), 0 1px 1px rgba(0, 0, 0, .06); font-weight: 700; }
+:root[data-theme="dark"] .fs-row .seg button.on { background: var(--surface-3); }
+.fs-row .seg button:focus-visible { outline-offset: -2px; }
+.fs-pick { cursor: pointer; overflow: visible; }
+.fs-pick:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.fs-pick .fs-val { color: var(--on-surface-var); font-size: .9375rem; }
+.fs-pick.set .fs-val { color: var(--primary); font-weight: 600; }
+.fs-pick .material-symbols-outlined { margin: 0; font-size: 22px; color: var(--on-surface-var); flex: none; }
+.fs-sub { margin: 4px 4px -6px; font-size: .8125rem; font-weight: 700; color: var(--on-surface-var); letter-spacing: .02em; }
+.filter-sheet .squad-bar { margin: 0; gap: 8px; }
+.filter-sheet .squad-label { display: none; }
+.filter-sheet button.squad-chip { position: relative; isolation: isolate; height: 44px; padding: 0 14px 0 12px; border-radius: 0; background: transparent; box-shadow: none; font-size: .875rem; }
+.filter-sheet button.squad-chip::before { content: ""; position: absolute; inset: 5px 0; border-radius: 17px; background: var(--surface-2); border: 1px solid var(--outline-var); z-index: -1; }
+.filter-sheet button.squad-chip.on::before { background: color-mix(in srgb, var(--squad) 22%, var(--surface)); border-color: var(--squad); }
+.filter-sheet button.squad-chip.add { padding-left: 8px; }
+.filter-sheet button.squad-chip.add::before { border-style: dashed; }
+.filter-sheet .squad-bar .squad-edit { width: 44px; height: 44px; margin-left: -8px; }
+.menu.fs-menu .menu-item { height: 44px; }
+
+/* PC: popover non modale accanto al pulsante */
+@media (min-width: 761px) {
+  dialog.filter-sheet.pop { position: fixed; inset: auto; margin: 0; width: 360px; max-width: calc(100vw - 16px); padding: 16px 14px 14px; border-radius: 22px; background: var(--surface-2); box-shadow: var(--e3); z-index: 20; }
+  dialog.filter-sheet.pop .fs-body { max-height: calc(100vh - 140px); }
+  dialog.filter-sheet:not([open]) { display: none; }
+}
+@media (max-width: 760px) {
+  dialog.filter-sheet { max-width: 100%; }
+  /* la striscia A–Z sta sotto lo sfondo scurito del foglio */
+  body:has(dialog.filter-sheet[open]) .pl-az { visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.filter-sheet[open] { animation: none; }
+  button.filter-toggle, .filter-sheet button { transition: none; }
+}
+@media (min-width: 761px) {
+  dialog.filter-sheet.pop[open] { display: flex; flex-direction: column; overflow: hidden; }
+  dialog.filter-sheet.pop .fs-body { max-height: none; flex: 1; min-height: 0; }
+}
+@media (min-width: 761px) {
+  dialog.filter-sheet.pop .fs-lbl { white-space: nowrap; flex: 1 0 auto; }
+  dialog.filter-sheet.pop .fs-row .seg button, dialog.filter-sheet.pop .fs-row .seg button + button { min-width: 0; padding: 0 9px; }
+  dialog.filter-sheet.pop .fs-pick .fs-lbl { flex: 1 1 auto; }
+}
