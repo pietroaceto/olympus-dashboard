@@ -274,6 +274,39 @@ const getAvail = (date, pid) => {
   const t = trainingOf(date, pid);
   return t ? { date, playerId: pid, status: "unavailable", training: t } : rawAvail(date, pid);
 };
+// V27: «ha detto no» = è tra i contattati della partita e per quel giorno è segnato non disponibile (disponibilità scritta, non allenamento).
+// Derivato: se torna disponibile, torna «in attesa». Nessun campo nuovo su Firestore.
+const ctDeclined = (m, pid) => (m.contacted || []).includes(pid) && rawAvail(m.date, pid)?.status === "unavailable";
+const ctPending = (m) => (m.contacted || []).filter((id) => !ctDeclined(m, id));
+const ctNo = (m) => (m.contacted || []).filter((id) => ctDeclined(m, id));
+// «3 contattati · 1 no» / «0 in attesa · 2 no»
+function ctLabel(m) {
+  const n = ctPending(m).length, k = ctNo(m).length;
+  if (!n && !k) return "0 contattati";
+  return (n || !k ? `${n} contattat${n === 1 ? "o" : "i"}` : "0 in attesa") + (k ? ` · ${k} no` : "");
+}
+// V27: riga compatta in fondo all'elenco dei contattati: «✕ No: Greco S., Sala G.». I nomi si aprono (profilo) e si trascinano come i contattati
+// (fuori dal pannello = tolto dai contattati); il pulsante rapido «Contattato» della colonna destra fa lo stesso.
+function ctNoLine(m, cls = "") {
+  const ps = ctNo(m).map((id) => state.players.get(id)).filter(Boolean).sort(byName);
+  if (!ps.length) return null;
+  const line = el("div", "ct-no" + (cls ? " " + cls : ""));
+  line.title = `Hanno detto di no (non disponibili ${fmtDayOnly.format(parse(m.date))})`;
+  line.append(icon("close", "ct-no-ic"), el("span", "ct-no-l", "No:"));
+  const nm = el("span", "ct-no-names");
+  ps.forEach((p, i) => {
+    if (i) nm.append(", ");
+    const n = el("span", "ct-no-n", shortName(p).trim());
+    n.draggable = true;
+    n.title = `${p.nome} ${p.cognome} ha detto no · doppio clic: profilo · trascinalo fuori per toglierlo dai contattati`;
+    n.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, n, p.id, { kind: "contacted", matchId: m.id }); });
+    n.addEventListener("dragend", endDrag);
+    n.addEventListener("click", (e) => { e.stopPropagation(); if (e.detail > 1) openPlayerDialog(p.id); else if (csOpen()) csShow(p.id); });
+    nm.append(n);
+  });
+  line.append(nm);
+  return line;
+}
 // cerca prima nella settimana mostrata, poi tra le partite da oggi in poi (scheda "Aperte" al telefono)
 const matchById = (id) => state.matches.find((m) => m.id === id) || state.upcoming.find((m) => m.id === id);
 // tutte le partite caricate (settimana mostrata + da oggi in poi), senza doppioni
@@ -1979,20 +2012,17 @@ async function removeFromContacted(m, pid) {
   });
 }
 
-// Contattato che risponde "non ci sono": esce dai contattati (di tutte le partite di quel giorno)
-// e va negli indisponibili del giorno. Si può annullare.
+// Contattato che risponde "non ci sono": resta tra i contattati (la traccia che gli si è scritto) ma segnato
+// non disponibile per il giorno, quindi per tutte le partite di quel giorno diventa «ha detto no» (V27). Si può annullare.
 async function contactedNotAvailable(m, pid) {
   const p = state.players.get(pid);
   const prevAvail = rawAvail(m.date, pid) ? { ...rawAvail(m.date, pid) } : null;
-  const ctIn = allMatches().filter((x) => x.date === m.date && x.contacted.includes(pid)).map((x) => x.id);
   const b = writeBatch(db);
-  ctIn.forEach((id) => b.update(matchRef(id), { contacted: arrayRemove(pid) }));
-  bSetAvail(b, m.date, pid, "unavailable");
+  bSetAvail(b, m.date, pid, "unavailable"); // V27: i contattati non si toccano
   if (!(await run(() => b.commit()))) return;
-  undoToast(`${fullName(p)} non c'è ${fmtLong.format(parse(m.date))}: ${p && p.sesso === "F" ? "spostata" : "spostato"} negli indisponibili`, async () => {
+  undoToast(`${fullName(p)} non c'è ${fmtLong.format(parse(m.date))}: ha detto no`, async () => {
     const u = writeBatch(db);
     if (prevAvail) u.set(availRef(m.date, pid), prevAvail); else u.delete(availRef(m.date, pid));
-    ctIn.forEach((id) => { if (matchById(id)) u.update(matchRef(id), { contacted: arrayUnion(pid) }); });
     await u.commit();
   });
 }
@@ -2856,7 +2886,7 @@ function tlCard(m) {
   c.setAttribute("role", "button");
   c.setAttribute("aria-pressed", String(sel));
   c.setAttribute("aria-label", `${m.time}, partita ${t.adj}, ${full ? "completa" : `mancano ${4 - m.players.length}`}` +
-    (m.contacted.length ? `, ${m.contacted.length} contattati in attesa` : ""));
+    (m.contacted.length ? `, ${ctPending(m).length} contattati in attesa` + (ctNo(m).length ? `, ${ctNo(m).length} hanno detto no` : "") : "")); // V27
   const head = el("div", "tl-mh");
   // nelle colonne strette il tipo diventa una sigla (M, F, Mx): il nome intero resta nel suggerimento
   const ty = el("span", "tl-type");
@@ -2953,12 +2983,11 @@ function tlCard(m) {
     // aperta di default; se si svuota e poi torna qualcuno, si riapre anche se era stata chiusa a mano
     if (contactedSeen.get(m.id) === 0) state.contactedOpen.delete(m.id);
     const open = state.contactedOpen.has(m.id) ? state.contactedOpen.get(m.id) : true;
-    const n = m.contacted.length;
-    const tg = el("button", "tl-ct-toggle" + (open ? " open" : ""));
+    const tg = el("button", "tl-ct-toggle" + (open ? " open" : "") + (ctNo(m).length ? " has-no" : ""));
     tg.type = "button";
     tg.setAttribute("aria-expanded", String(open));
     tg.title = open ? "Nascondi i contattati" : "Mostra i contattati";
-    tg.append(icon("chevron_right", "tl-ct-chev"), icon("call", "tl-pend"), el("span", "tl-ct-txt", `${n} contattat${n === 1 ? "o" : "i"}`));
+    tg.append(icon("chevron_right", "tl-ct-chev"), icon("call", "tl-pend"), el("span", "tl-ct-txt", ctLabel(m))); // V27: «3 contattati · 1 no»
     tg.addEventListener("click", (e) => {
       e.stopPropagation();
       state.contactedOpen.set(m.id, !open);
@@ -2967,7 +2996,8 @@ function tlCard(m) {
     ctZone.append(tg);
     if (open) {
       const ct = el("div", "tl-ct-list");
-      m.contacted.forEach((id) => ct.append(row(id, asContact, true)));
+      ctPending(m).forEach((id) => ct.append(row(id, asContact, true)));
+      const noL = ctNoLine(m, "tl-no"); if (noL) ct.append(noL); // V27
       ctZone.append(ct);
     }
   } else if (!full || m.players.some((id) => wasContacted(m, id))) {
@@ -3222,7 +3252,7 @@ function matchCard(m, ex = false, detail = false) {
   pick.append(el("span", "match-time", m.time), typeB);
   // sta nell'angolo in alto a destra, dopo le azioni (vedi sotto)
   const status = full ? badge("cnt done", "check", "", "Completa") : badge("cnt miss", "", `–${miss}`, `Mancano ${miss} giocator${miss === 1 ? "e" : "i"}`);
-  if (m.contacted.length) pick.append(badge("ct", "call", String(m.contacted.length), "Contattati"));
+  if (m.contacted.length) pick.append(badge("ct", "call", String(ctPending(m).length), "Contattati in attesa" + (ctNo(m).length ? ` (${ctNo(m).length} no)` : ""))); // V27
   if (m.rating) pick.append(badge("rt", "star", String(m.rating), "Voto di equilibrio"));
   head.append(full ? chevBtn(card, key, def, `Apri/chiudi la partita delle ${m.time}`) : el("span", "chev-sp"), pick);
   // nota: nella settimana solo l'icona (testo al passaggio del mouse), clic = apri
@@ -3616,24 +3646,27 @@ async function setWinner(m, t) {
 
 function contactedBox(m, ex = false) {
   const key = `${ex ? "x" : ""}contacted:${m.id}`;
-  const items = m.contacted.map((id) => state.players.get(id)).filter(Boolean).sort(byName);
+  const items = ctPending(m).map((id) => state.players.get(id)).filter(Boolean).sort(byName); // V27: i «no» stanno nella riga in fondo
+  const noLine = ctNoLine(m);
   // aperto se c'è qualcuno (o nella vista espansa); alla prima persona si riapre anche se era stato chiuso a mano
-  const def = ex || items.length > 0;
-  resetOpenOnFirst(key, items.length);
-  const box = el("div", "contacted" + (items.length ? " has" : ""));
+  const nAll = items.length + (noLine ? ctNo(m).length : 0);
+  const def = ex || nAll > 0;
+  resetOpenOnFirst(key, nAll);
+  const box = el("div", "contacted" + (nAll ? " has" : ""));
   box.classList.toggle("collapsed", !isOpen(key, def));
 
   const head = el("div", "contacted-head col-head");
-  head.append(chevBtn(box, key, def, "Apri/chiudi i contattati"), icon("call", "ct-ic"), el("span", "ct-txt", `${items.length} contattat${items.length === 1 ? "o" : "i"}`),
+  head.append(chevBtn(box, key, def, "Apri/chiudi i contattati"), icon("call", "ct-ic"), el("span", "ct-txt", ctLabel(m)),
     iconBtn("person_add", "Aggiungi ai contattati", () => openPicker({ kind: "contacted", matchId: m.id }), "sm m-only head-add"));
   head.addEventListener("click", (e) => { e.stopPropagation(); toggleOpen(box, key, def); });
 
   const body = el("div", "col-body");
-  if (!items.length) body.append(el("div", "empty", isMobile() ? "Tocca + per aggiungere" : "Trascina qui i giocatori contattati"));
+  if (!nAll) body.append(el("div", "empty", isMobile() ? "Tocca + per aggiungere" : "Trascina qui i giocatori contattati"));
   items.forEach((p) => body.append(playerChip(p, { kind: "contacted", matchId: m.id }, {
     onClick: () => openPlayerDialog(p.id),
     extra: contactBtns(m, p.id),
   })));
+  if (noLine) body.append(noLine);
   box.append(head, body);
 
   // drop: le partite contenitrici non devono reagire
@@ -3934,7 +3967,7 @@ function renderPlayers() {
   // Il livello NON filtra in automatico: si usano i filtri manuali (il banner propone media ±1).
   const lv = sel ? matchLevel(sel) : null;
   const need = sel ? neededSide(sel) : null; // lato che manca alla partita
-  if (sel) arr = arr.filter((p) => eligibleFor(sel, p));
+  if (sel) arr = arr.filter((p) => eligibleFor(sel, p) || ctDeclined(sel, p.id)); // V27: chi ha detto no resta in elenco (con «ha detto no») finché è tra i contattati
   // vista espansa di un giorno al PC: fuori chi gioca già quel giorno e chi ha detto di non esserci
   const day = !sel && state.focusDay && !isMobile() ? state.focusDay : null;
   if (day) {
@@ -4270,7 +4303,8 @@ async function quickUnavailable(p, sel) {
   const prev = rawAvail(sel.date, p.id) ? { ...rawAvail(sel.date, p.id) } : null;
   const inMatches = state.matches.filter((m) => m.date === sel.date && m.players.includes(p.id)).map((m) => m.id);
   if (!(await dropOnZone({ pid: p.id, from: { kind: "panel" } }, sel.date, "unavailable"))) return;
-  undoToast(`${fullName(p)} ${p.sesso === "F" ? "segnata" : "segnato"} non disponibile ${fmtDayOnly.format(parse(sel.date))}`, async () => {
+  const said = sel.contacted.includes(p.id); // V27: se era tra i contattati, ora «ha detto no»
+  undoToast(`${fullName(p)} ${p.sesso === "F" ? "segnata" : "segnato"} non disponibile ${fmtDayOnly.format(parse(sel.date))}${said ? ": ha detto no" : ""}`, async () => {
     const u = writeBatch(db);
     if (prev) u.set(availRef(sel.date, p.id), prev); else u.delete(availRef(sel.date, p.id));
     inMatches.forEach((id) => { if (matchById(id)) u.update(matchRef(id), { players: arrayUnion(p.id) }); });
@@ -4292,11 +4326,12 @@ function quickActs(p, sel) {
       toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} alla partita`, 2500);
     }, { disabled: join.ok ? "" : join.reason, cls: "qa-main" }));
     const done = sel.contacted.includes(p.id);
+    const declined = ctDeclined(sel, p.id); // V27: ha detto no → stato «no», non premuto; il tocco lo toglie dai contattati (resta non disponibile)
     const ctChk = done ? { ok: true } : checkContact(p.id, sel);
-    g.append(quickBtn("ct", done ? "phone_forwarded" : "call", done ? `Contattato per le ${when}: tocca per toglierlo` : `Segna come contattato per le ${when}`, p, async () => {
+    g.append(quickBtn("ct", declined ? "phone_disabled" : done ? "phone_forwarded" : "call", declined ? `Ha detto di no: tocca per toglierlo dai contattati delle ${when}` : done ? `Contattato per le ${when}: tocca per toglierlo` : `Segna come contattato per le ${when}`, p, async () => {
       if (done) await removeFromContacted(sel, p.id);
       else if (await dropOnContacted({ pid: p.id, from: { kind: "panel" } }, sel)) toast(`${fullName(p)} ${p.sesso === "F" ? "segnata" : "segnato"} tra i contattati`, 2500);
-    }, { disabled: ctChk.ok ? "" : ctChk.reason, pressed: done, cls: done ? "on" : "" }));
+    }, { disabled: ctChk.ok ? "" : ctChk.reason, pressed: done && !declined, cls: declined ? "no" : done ? "on" : "" }));
     const av = getAvail(sel.date, p.id);
     const dayTxt = fmtDayOnly.format(parse(sel.date));
     g.append(quickBtn("na", "event_busy", `Segna non disponibile ${dayTxt}`, p, () => quickUnavailable(p, sel),
@@ -4356,7 +4391,8 @@ function playerCard(p, sel, nMatches, aff = 0, rec = null) {
     const a = getAvail(sel.date, p.id);
     const fit = a ? "" : habitFit(sel, p);
     bits.push(el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, sel.date)));
-    if (sel.contacted.includes(p.id)) { const s = el("span", "st-contacted"); s.append(icon("call"), document.createTextNode("contattato")); bits.push(s); }
+    if (ctDeclined(sel, p.id)) { const s = el("span", "st-contacted no"); s.title = "Contattato: ha detto di no"; s.append(icon("close"), document.createTextNode("ha detto no")); bits.push(s); } // V27
+    else if (sel.contacted.includes(p.id)) { const s = el("span", "st-contacted"); s.append(icon("call"), document.createTextNode("contattato")); bits.push(s); }
   }
   bits.forEach((b, i) => { if (i || lettersEl) meta.append(el("span", "pr-sep", "·")); meta.append(b); });
   if (p.note) { if (meta.childNodes.length) meta.append(el("span", "pr-sep", "·")); meta.append(Object.assign(el("span", "pr-note", p.note), { title: p.note })); }
@@ -4767,8 +4803,10 @@ function skdMatchRow(p, m) {
   const miss = el("span", "skd-miss" + (urgent ? " urg" : ""), `−${4 - m.players.length}`); miss.title = `Mancano ${4 - m.players.length} giocatori`;
   l1.append(miss);
   const done = m.contacted.includes(p.id); // V22
+  const declined = ctDeclined(m, p.id); // V27
   if (done) {
-    const ck = el("span", "skd-ct-done"); ck.append(icon("check", "skd-cti"), "Contattato");
+    const ck = el("span", "skd-ct-done" + (declined ? " no" : "")); ck.append(icon(declined ? "close" : "check", "skd-cti"), declined ? "No" : "Contattato");
+    if (declined) ck.title = "Ha detto di no";
     l1.append(ck);
   }
   const l2 = el("span", "skd-ml2");
@@ -8997,11 +9035,12 @@ function agCard(m) {
 }
 function agContacted(m) {
   const zone = el("div", "ag-ct");
-  const ids = m.contacted.filter((id) => state.players.has(id));
+  const ids = ctPending(m).filter((id) => state.players.has(id)); // V27: i «no» in una riga in fondo
+  const noLine = ctNoLine(m);
   const hd = el("div", "ag-ct-h");
-  hd.append(icon("call"), el("span", "", ids.length ? `${ids.length} contattat${ids.length === 1 ? "o" : "i"}` : "Nessun contattato"));
+  hd.append(icon("call"), el("span", "", ids.length || noLine ? ctLabel(m).replace(/^0 contattati$/, "Nessun contattato") : "Nessun contattato"));
   zone.append(hd);
-  if (ids.length) {
+  if (ids.length || noLine) {
     const list = el("div", "ag-ct-list");
     list.setAttribute("role", "list");
     ids.map((id) => state.players.get(id)).sort(byName).forEach((p) => {
@@ -9016,6 +9055,7 @@ function agContacted(m) {
       r.append(bx);
       list.append(r);
     });
+    if (noLine) list.append(noLine);
     zone.append(list);
   } else if (!isMobile()) hd.title = "Trascina qui un giocatore per segnarlo come contattato";
   // tutta la zona accetta il trascinamento: un giocatore della partita torna tra i contattati

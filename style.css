@@ -3790,3 +3790,22 @@ button.urg-dot, button.urg-dot:hover, button.urg-dot:active { background: transp
 }
 @media (min-width: 761px) and (hover: none) { .prow:not(:focus-within) .prow-acts { display: none; } }
 @media (prefers-reduced-motion: reduce) { .prow-acts { transition: none; } }
+
+/* V27: «ha detto no» — una riga compatta in fondo ai contattati, tag e pulsanti con lo stato «no» */
+.ct-no { display: flex; align-items: baseline; gap: 4px; margin-top: 2px; padding: 2px 4px; min-width: 0; font-size: .8125rem; line-height: 1.35; color: var(--on-surface-var); }
+.ct-no .ct-no-ic.material-symbols-outlined { flex: none; align-self: center; font-size: 16px; width: 16px; margin: 0; }
+.ct-no-l { flex: none; font-weight: 500; }
+.ct-no-names { min-width: 0; overflow-wrap: anywhere; }
+.ct-no-n { cursor: grab; text-decoration: line-through; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.ct-no-n:hover { color: var(--on-surface); text-decoration-color: currentColor; }
+.tl-ct-list .ct-no.tl-no { margin-left: -8px; padding: 2px 4px 2px 2px; font-size: .75rem; gap: 3px; }
+.tl-ct-list .ct-no.tl-no .ct-no-ic.material-symbols-outlined { font-size: 14px; width: 14px; }
+.contacted .col-body .ct-no { padding: 4px 6px; }
+.ag-ct-list .ct-no { padding: 2px 2px 0; }
+.st-contacted.no { color: var(--on-surface-var); }
+.st-contacted.no .material-symbols-outlined { font-size: 14px; }
+.skd-ct-done.no { color: var(--on-surface-var); }
+.prow-acts .qa.no { color: var(--on-surface-var); }
+.prow-acts .qa.no .material-symbols-outlined { font-variation-settings: "FILL" 0; }
+button.tl-ct-toggle.has-no .tl-pend { display: none; } /* V27: «2 contattati · 1 no» deve stare nella colonna stretta */
+button.tl-ct-toggle .tl-ct-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
