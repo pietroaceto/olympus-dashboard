@@ -2607,7 +2607,8 @@ dialog.filter-sheet { max-width: 480px; padding: 20px 16px calc(16px + env(safe-
 .fs-row .seg { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; height: 36px; border: 0; border-radius: 12px; background: var(--surface-2); overflow: visible; flex: none; }
 .fs-row .seg button, .fs-row .seg button + button { height: 32px; min-width: 52px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--on-surface); font-size: .8125rem; font-weight: 500; letter-spacing: 0; }
 .fs-row .seg button.on { background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .14), 0 1px 1px rgba(0, 0, 0, .06); font-weight: 700; }
-:root[data-theme="dark"] .fs-row .seg button.on { background: var(--surface-3); }
+:root[data-theme="dark"] .fs-row .seg button.on { background: color-mix(in srgb, var(--primary) 30%, var(--surface-3)); color: var(--on-surface); font-weight: 700; box-shadow: none; } /* FILTRI v9 */
+:root[data-theme="dark"] .fs-row .seg button:not(.on) { color: var(--on-surface-var); }
 .fs-row .seg button:focus-visible { outline-offset: -2px; }
 .fs-pick { cursor: pointer; overflow: visible; }
 .fs-pick:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
@@ -2615,7 +2616,11 @@ dialog.filter-sheet { max-width: 480px; padding: 20px 16px calc(16px + env(safe-
 .fs-pick.set .fs-val { color: var(--primary); font-weight: 600; }
 .fs-pick .material-symbols-outlined { margin: 0; font-size: 22px; color: var(--on-surface-var); flex: none; }
 .fs-sub { margin: 4px 4px -6px; font-size: .8125rem; font-weight: 700; color: var(--on-surface-var); letter-spacing: .02em; }
-.filter-sheet .squad-bar { margin: 0; gap: 8px; }
+.filter-sheet .squad-bar { margin: 0; gap: 0 8px; } /* FILTRI v9: le pastiglie sono alte 44 con 5px di margine per lato: tra le righe restano 10px */
+.squad-unit { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; }
+.filter-sheet .squad-unit button.squad-chip { min-width: 0; flex: 0 1 auto; }
+.filter-sheet button.squad-chip > span:not(.squad-dot):not(.squad-n):not(.material-symbols-outlined) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.filter-sheet .squad-bar > button.squad-chip { max-width: 100%; }
 .filter-sheet .squad-label { display: none; }
 .filter-sheet button.squad-chip { position: relative; isolation: isolate; height: 44px; padding: 0 14px 0 12px; border-radius: 0; background: transparent; box-shadow: none; font-size: .875rem; }
 .filter-sheet button.squad-chip::before { content: ""; position: absolute; inset: 5px 0; border-radius: 17px; background: var(--surface-2); border: 1px solid var(--outline-var); z-index: -1; }
@@ -2623,7 +2628,23 @@ dialog.filter-sheet { max-width: 480px; padding: 20px 16px calc(16px + env(safe-
 .filter-sheet button.squad-chip.add { padding-left: 8px; }
 .filter-sheet button.squad-chip.add::before { border-style: dashed; }
 .filter-sheet .squad-bar .squad-edit { width: 44px; height: 44px; margin-left: -8px; }
-.menu.fs-menu .menu-item { height: 44px; }
+/* FILTRI v9: due pagine nel foglio (la seconda ha le scelte a elenco) */
+.fs-pages { position: relative; overflow: hidden; overflow: clip; display: flex; flex-direction: column; }
+.fs-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; width: 100%; background: inherit; }
+.fs-page-2 { position: absolute; top: 0; left: 0; transform: translateX(100%); visibility: hidden; }
+.fs-pages.p2 .fs-page-2 { position: relative; transform: none; visibility: visible; }
+.fs-pages.p2 #fs-page-main { position: absolute; top: 0; left: 0; transform: translateX(-100%); visibility: hidden; }
+.fs-pages.fs-anim .fs-page-2, .fs-pages.fs-anim #fs-page-main { visibility: visible; transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
+.fs-pages.fs-anim { transition: height 220ms cubic-bezier(.2, .8, .2, 1); }
+.filter-sheet .fs-page .fs-body { flex: 1 1 auto; min-height: 0; }
+.filter-sheet .fs-back { width: 44px; height: 44px; margin-left: -8px; flex: none; color: var(--on-surface); }
+.filter-sheet .fs-back .material-symbols-outlined { font-size: 28px; margin: 0; }
+.filter-sheet .fs-page-2 .fs-head h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-choice { height: 48px; min-height: 48px; cursor: pointer; }
+.fs-choice .material-symbols-outlined { margin: 0; font-size: 22px; color: var(--primary); flex: none; }
+.fs-choice.on { font-weight: 600; }
+.fs-choice:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+@media (hover: hover) { .fs-choice:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); } }
 
 /* PC: popover non modale accanto al pulsante */
 @media (min-width: 761px) {
@@ -2642,7 +2663,9 @@ dialog.filter-sheet { max-width: 480px; padding: 20px 16px calc(16px + env(safe-
 }
 @media (min-width: 761px) {
   dialog.filter-sheet.pop[open] { display: flex; flex-direction: column; overflow: hidden; }
+  dialog.filter-sheet.pop .fs-pages { flex: 1 1 auto; min-height: 0; }
   dialog.filter-sheet.pop .fs-body { max-height: none; flex: 1; min-height: 0; }
+  dialog.filter-sheet.pop .fs-page-2 .fs-lbl { white-space: nowrap; }
 }
 @media (min-width: 761px) {
   dialog.filter-sheet.pop .fs-lbl { white-space: nowrap; flex: 1 0 auto; }

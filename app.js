@@ -671,16 +671,22 @@ function placeFilterPop() {
   const r = $("filter-toggle").getBoundingClientRect();
   filterSheet.style.maxHeight = "";
   const w = filterSheet.offsetWidth, h = filterSheet.offsetHeight;
-  const below = innerHeight - r.bottom - 16, above = r.top - 16;
-  // sotto il pulsante se ci sta (o se sopra c'è meno posto), altrimenti sopra; mai sopra il pulsante stesso
-  const down = h <= below || below >= above;
-  const room = down ? below : above;
-  filterSheet.style.maxHeight = `${Math.min(h, room)}px`;
-  const hh = Math.min(h, room);
-  const left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8));
-  Object.assign(filterSheet.style, { left: `${left}px`, top: `${down ? r.bottom + 8 : r.top - 8 - hh}px` });
+  const below = innerHeight - r.bottom - 16;
+  // FILTRI v9: sotto il pulsante (bordo destro allineato) se sotto ci sono almeno 320px, altrimenti a sinistra del pulsante; mai sopra
+  if (below >= 320) {
+    const hh = Math.min(h, below);
+    filterSheet.style.maxHeight = `${hh}px`;
+    const left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8));
+    Object.assign(filterSheet.style, { left: `${left}px`, top: `${r.bottom + 8}px` });
+  } else {
+    const hh = Math.min(h, innerHeight - 16);
+    filterSheet.style.maxHeight = `${innerHeight - 16}px`;
+    const top = Math.max(8, Math.min(r.top, innerHeight - 8 - hh));
+    Object.assign(filterSheet.style, { left: `${Math.max(8, r.left - w - 8)}px`, top: `${top}px` });
+  }
 }
 function openFilterSheet() {
+  fsShowPage(false, false);
   renderFilterState();
   if (isMobile()) { filterSheet.classList.remove("pop"); filterSheet.showModal(); }
   else { filterSheet.classList.add("pop"); filterSheet.show(); placeFilterPop(); filterSheet.querySelector(".fs-done").focus({ preventScroll: true }); }
@@ -688,10 +694,13 @@ function openFilterSheet() {
 }
 function closeFilterSheet() { if (filterSheet.open) filterSheet.close(); }
 $("filter-toggle").addEventListener("click", () => { filterSheet.open ? closeFilterSheet() : openFilterSheet(); });
-filterSheet.addEventListener("close", () => { $("filter-toggle").setAttribute("aria-expanded", "false"); filterSheet.style.left = filterSheet.style.top = filterSheet.style.maxHeight = ""; });
+filterSheet.addEventListener("close", () => { fsShowPage(false, false); $("filter-toggle").setAttribute("aria-expanded", "false"); filterSheet.style.left = filterSheet.style.top = filterSheet.style.maxHeight = ""; });
 // PC: popover non modale, si chiude con Esc o con un clic fuori
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && filterSheet.open && filterSheet.classList.contains("pop") && !$("menu").matches(":popover-open")) { closeFilterSheet(); $("filter-toggle").focus(); }
+  if (e.key === "Escape" && filterSheet.open && filterSheet.classList.contains("pop") && !$("menu").matches(":popover-open")) {
+    if (fsPage2) { fsBack(); return; } // FILTRI v9: prima si torna alla prima pagina
+    closeFilterSheet(); $("filter-toggle").focus();
+  }
 });
 document.addEventListener("pointerdown", (e) => {
   if (!filterSheet.open || !filterSheet.classList.contains("pop")) return;
@@ -699,15 +708,56 @@ document.addEventListener("pointerdown", (e) => {
   closeFilterSheet();
 }, true);
 addEventListener("resize", () => { if (filterSheet.open) { if (filterSheet.classList.contains("pop") === isMobile()) { closeFilterSheet(); } else placeFilterPop(); } });
-// le righe con il valore a destra aprono un menu; il valore vero sta nelle select nascoste
+// FILTRI v9: le righe con il valore a destra aprono una seconda pagina dentro il foglio; il valore vero sta nelle select nascoste
 const FS_STATE = { "filter-day": "filterDay", "filter-min": "filterMin", "filter-max": "filterMax", "filter-sort": "sortBy" };
+const fsMain = $("fs-page-main"), fsPick = $("fs-page-pick"), fsPages = filterSheet.querySelector(".fs-pages");
+let fsPage2 = false, fsFrom = null, fsTimer = 0;
+const fsReduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// mostra la prima (two=false) o la seconda pagina; animate=false: cambio immediato
+function fsShowPage(two, animate = true) {
+  fsPage2 = two;
+  clearTimeout(fsTimer);
+  const h0 = fsPages.offsetHeight;
+  const go = animate && !fsReduced() && filterSheet.open;
+  fsMain.inert = two; fsPick.inert = !two;
+  fsPages.classList.toggle("p2", two);
+  fsPages.classList.toggle("fs-anim", go);
+  fsPages.style.height = "";
+  if (!go) { if (filterSheet.open && !isMobile()) placeFilterPop(); return; }
+  const h1 = fsPages.offsetHeight;
+  fsPages.style.height = `${h0}px`;
+  fsPages.offsetHeight; // forza il calcolo prima della transizione
+  fsPages.style.height = `${h1}px`;
+  fsTimer = setTimeout(() => { fsPages.style.height = ""; fsPages.classList.remove("fs-anim"); if (filterSheet.open && !isMobile()) placeFilterPop(); }, 240);
+}
+function fsBack() {
+  fsShowPage(false);
+  if (fsFrom) fsFrom.focus({ preventScroll: true });
+}
+$("fs-back").addEventListener("click", fsBack);
+filterSheet.addEventListener("cancel", (e) => { if (fsPage2) { e.preventDefault(); fsBack(); } }); // Esc al telefono
 filterSheet.querySelectorAll(".fs-pick").forEach((row) => row.addEventListener("click", () => {
   const sel = $(row.dataset.for);
-  const opts = [...sel.options];
-  openMenu(row, opts.map((o) => ({
-    icon: o.value === sel.value ? "check" : "", label: o.textContent,
-    onClick: () => { sel.value = o.value; sel.dispatchEvent(new Event("change")); row.focus(); },
-  })), { cls: "scroll fs-menu", selected: opts.findIndex((o) => o.value === sel.value) });
+  fsFrom = row;
+  $("fs-pick-title").textContent = sel.getAttribute("aria-label");
+  $("fs-choices").replaceChildren(...[...sel.options].map((o) => {
+    const on = o.value === sel.value;
+    const b = el("button", "fs-row fs-choice" + (on ? " on" : ""));
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(on));
+    b.append(el("span", "fs-lbl", o.textContent));
+    if (on) b.append(icon("check"));
+    b.addEventListener("click", () => {
+      sel.value = o.value; sel.dispatchEvent(new Event("change"));
+      renderFilterState();
+      fsBack();
+    });
+    return b;
+  }));
+  $("fs-page-pick").querySelector(".fs-body").scrollTop = 0;
+  fsShowPage(true);
+  const cur = $("fs-choices").querySelector(".on");
+  if (cur) { cur.focus({ preventScroll: true }); cur.scrollIntoView({ block: "nearest" }); } else $("fs-back").focus({ preventScroll: true });
 }));
 // Sesso, lato, "non gioca da": scelte a pulsanti
 const SEG_KEYS = { sex: "filterSex", side: "filterSide", idle: "filterIdle" };
@@ -7097,10 +7147,12 @@ function renderSquadBar() {
     b.title = on ? "Mostra tutti i giocatori" : `Mostra solo i componenti di ${sq.name}`;
     b.append(el("span", "squad-dot"), el("span", "", sq.name), el("span", "squad-n", String(sq.members.length)));
     b.addEventListener("click", () => { state.filterSquad = on ? "" : sq.id; renderPlayers(); });
-    const wrap = [b];
-    if (on) wrap.push(iconBtn("edit", `Modifica ${sq.name}`, () => openSquadDialog(sq.id), "sm squad-edit"));
-    return wrap;
-  }).flat();
+    if (!on) return b;
+    // FILTRI v9: pastiglia e matita restano insieme (non vanno a capo separate)
+    const unit = el("span", "squad-unit");
+    unit.append(b, iconBtn("edit", `Modifica ${sq.name}`, () => openSquadDialog(sq.id), "sm squad-edit"));
+    return unit;
+  });
   const add = el("button", "squad-chip add");
   add.type = "button";
   add.append(icon("add"), el("span", "", "Squadra"));

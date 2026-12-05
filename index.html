@@ -448,6 +448,9 @@
   <!-- telefono: nuova cosa da fare (dal + in basso), appoggiata sopra la tastiera -->
   <!-- FILTRI v8: filtri e ordine dei giocatori. Telefono: foglio dal basso; PC: popover accanto al pulsante -->
   <dialog id="filter-sheet" class="filter-sheet" aria-labelledby="fs-title">
+    <!-- FILTRI v9: due pagine nello stesso foglio; le scelte a elenco (giorno, livelli, ordine) aprono la seconda -->
+    <div class="fs-pages">
+    <div class="fs-page" id="fs-page-main">
     <div class="fs-head">
       <h2 id="fs-title">Filtri e ordine</h2>
       <button id="filter-reset" class="text-btn fs-reset" type="button" disabled>Azzera</button>
@@ -467,12 +470,12 @@
         </div>
       </div>
       <div class="fs-group">
-        <button type="button" class="fs-row fs-pick" data-for="filter-day" aria-haspopup="menu"><span class="fs-lbl">Giorno abituale</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
-        <button type="button" class="fs-row fs-pick" data-for="filter-min" aria-haspopup="menu"><span class="fs-lbl">Livello da</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
-        <button type="button" class="fs-row fs-pick" data-for="filter-max" aria-haspopup="menu"><span class="fs-lbl">Livello a</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
-        <button type="button" class="fs-row fs-pick" data-for="filter-sort" aria-haspopup="menu"><span class="fs-lbl">Ordina per</span><span class="fs-val"></span><span class="material-symbols-outlined">unfold_more</span></button>
+        <button type="button" class="fs-row fs-pick" data-for="filter-day"><span class="fs-lbl">Giorno abituale</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
+        <button type="button" class="fs-row fs-pick" data-for="filter-min"><span class="fs-lbl">Livello da</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
+        <button type="button" class="fs-row fs-pick" data-for="filter-max"><span class="fs-lbl">Livello a</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
+        <button type="button" class="fs-row fs-pick" data-for="filter-sort"><span class="fs-lbl">Ordina per</span><span class="fs-val"></span><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
-      <!-- le scelte vere restano queste: i menu le impostano e la logica di sempre le legge -->
+      <!-- le scelte vere restano queste: la seconda pagina le imposta e la logica di sempre le legge -->
       <div hidden>
         <select id="filter-day" aria-label="Giorno abituale"><option value="">Tutti</option></select>
         <select id="filter-min" aria-label="Livello da"><option value="">Tutti</option></select>
@@ -488,6 +491,16 @@
       </div>
       <h3 class="fs-sub">Squadre</h3>
       <div id="squad-bar" class="squad-bar"></div>
+    </div>
+    </div>
+    <div class="fs-page fs-page-2" id="fs-page-pick" inert>
+      <div class="fs-head">
+        <button type="button" class="icon-btn fs-back" id="fs-back" aria-label="Indietro"><span class="material-symbols-outlined">chevron_left</span></button>
+        <h2 id="fs-pick-title"></h2>
+        <button type="button" class="primary fs-done" data-close>Fine</button>
+      </div>
+      <div class="fs-body"><div class="fs-group" id="fs-choices" role="group" aria-labelledby="fs-pick-title"></div></div>
+    </div>
     </div>
   </dialog>
 
