@@ -2465,13 +2465,35 @@ function dayColumn(date, ex = false) {
 // PC: una colonna per giorno, le partite attaccate una sotto l'altra in ordine di orario (senza righe orarie)
 // REDESIGN v3: PC, fascia «Da completare» sopra le colonne: le partite incomplete della settimana in ordine di urgenza
 function weekQueueBand(dates) {
-  const list = state.matches.filter((m) => m.date >= todayStr && dates.includes(m.date) && m.players.length < 4)
+  // V21: la fascia copre la settimana mostrata e la successiva; le partite si uniscono per id (state.matches ha la precedenza su state.upcoming)
+  const ws1 = dates[0], ws2 = fmt(addDays(parse(dates[0]), 7));
+  const ws2end = fmt(addDays(parse(dates[0]), 14));
+  const byId = new Map();
+  [...state.upcoming, ...state.matches].forEach((m) => byId.set(m.id, m)); // le ultime sovrascrivono: vince state.matches
+  const all = [...byId.values()].filter((m) => m.date >= todayStr && m.date >= ws1 && m.date < ws2end && m.players.length < 4)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  const wk1 = all.filter((m) => m.date < ws2), wk2 = all.filter((m) => m.date >= ws2);
+  const todayWs = fmt(weekStartOf(parse(todayStr)));
+  const rangeShort = (start) => {
+    const a = parse(start), z = addDays(a, WEEK_DAYS - 1), mo = (d) => fmtDayMonth.format(d).replace(/^\d+\s*/, "").replace(".", "");
+    return a.getMonth() === z.getMonth() ? `${a.getDate()}–${z.getDate()} ${mo(z)}` : `${a.getDate()} ${mo(a)} – ${z.getDate()} ${mo(z)}`;
+  };
+  const rangeLong = (start) => {
+    const a = parse(start), z = addDays(a, WEEK_DAYS - 1), mo = new Intl.DateTimeFormat("it-IT", { month: "long" });
+    return a.getMonth() === z.getMonth() ? `dal ${a.getDate()} al ${z.getDate()} ${mo.format(z)}` : `dal ${a.getDate()} ${mo.format(a)} al ${z.getDate()} ${mo.format(z)}`;
+  };
+  const labelOf = (start) => start === todayWs ? "questa settimana" : start === fmt(addDays(parse(todayWs), 7)) ? "la prossima" : rangeShort(start);
+  const sepOf = (start) => start === todayWs ? "Questa sett." : start === fmt(addDays(parse(todayWs), 7)) ? "Sett. prossima" : rangeShort(start);
   const band = el("div", "tl-queue");
-  const free = list.reduce((n, m) => n + 4 - m.players.length, 0);
+  const free = all.reduce((n, m) => n + 4 - m.players.length, 0);
   const h = el("div", "tlq-head");
-  h.append(icon("pending_actions"), el("strong", "", "Da completare"),
-    el("span", "tlq-sum", list.length ? `${list.length} partit${list.length === 1 ? "a" : "e"} · ${free} post${free === 1 ? "o libero" : "i liberi"}` : "Tutte le partite della settimana sono complete"));
+  const sum = el("span", "tlq-sum");
+  if (!all.length) sum.textContent = `Tutte complete, ${labelOf(ws1)} e ${labelOf(ws2)}`;
+  else {
+    const part = (n, start) => { const s = el("span", "tlq-wk" + (n ? "" : " zero")); s.append(el("b", "", String(n)), ` ${labelOf(start)}`); return s; };
+    sum.append(part(wk1.length, ws1), " · ", part(wk2.length, ws2), ` · ${free} post${free === 1 ? "o libero" : "i liberi"}`);
+  }
+  h.append(icon("pending_actions"), el("strong", "", "Da completare"), sum);
   band.append(h);
   // REDESIGN v4: una sola riga con scorrimento orizzontale (scroll-snap); la sfumatura a destra c'è solo se c'è altro da vedere
   const row = el("div", "tlq-row");
@@ -2480,17 +2502,36 @@ function weekQueueBand(dates) {
   row.addEventListener("scroll", sync, { passive: true });
   requestAnimationFrame(sync);
   new ResizeObserver(sync).observe(row);
-  list.forEach((m) => {
+  const pill = (m) => {
     const d = parse(m.date), t = TYPES[m.type] || TYPES.X, miss = 4 - m.players.length;
     const b = el("button", `tlq-pill g${urgencyOf(m.date)}` + (m.id === state.selectedMatchId ? " on" : ""));
     b.type = "button";
     b.setAttribute("aria-pressed", String(m.id === state.selectedMatchId));
     b.title = `${capFirst(fmtLong.format(d))}, ${m.time}, partita ${t.adj}: mancano ${miss}`;
-    b.append(el("b", "tlq-time", m.time), el("span", "tlq-day", fmtWeekday.format(d).replace(".", "")), el("span", `tlq-type type-${m.type}`, t.short), seatDots(m));
-    b.addEventListener("click", (e) => { e.stopPropagation(); selectMatch(m.id); });
-    row.append(b);
-  });
-  if (list.length) { wrap.append(row); band.append(wrap); }
+    // V21: nome del giorno e numero («Lun 7») su tutte le pastiglie, così quelle della settimana dopo non sono ambigue
+    b.append(el("b", "tlq-time", m.time), el("span", "tlq-day", `${fmtWeekday.format(d).replace(".", "")} ${d.getDate()}`), el("span", `tlq-type type-${m.type}`, t.short), seatDots(m));
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (dates.includes(m.date)) { selectMatch(m.id); return; }
+      // V21: partita di un'altra settimana: si porta la vista lì (come le frecce) e si seleziona quando i dati della settimana sono arrivati (vedi subscribeWeek)
+      const delta = Math.round((weekStartOf(d) - state.weekStart) / (7 * 864e5));
+      changeWeek(delta);
+      state.pendingSelectId = m.id;
+      if (matchById(m.id) && state.matches.some((x) => x.id === m.id)) selectNewMatch(m.id);
+    });
+    return b;
+  };
+  wk1.forEach((m) => row.append(pill(m)));
+  if (wk2.length) {
+    const sep = el("div", "tlq-sep");
+    sep.setAttribute("role", "separator");
+    sep.setAttribute("aria-orientation", "vertical");
+    sep.setAttribute("aria-label", `Settimana ${rangeLong(ws2)}, ${wk2.length} da completare`);
+    sep.append(el("span", "", `${sepOf(ws2)} · ${wk2.length}`));
+    row.append(sep);
+    wk2.forEach((m) => row.append(pill(m)));
+  }
+  if (all.length) { wrap.append(row); band.append(wrap); }
   return band;
 }
 function renderTimeline(dates) {

@@ -3437,3 +3437,11 @@ dialog.player-sheet.sv #ps-page-main { display: none; }
   body, #app { -webkit-user-select: none; user-select: none; }
   input, textarea, select, [contenteditable=""], [contenteditable="true"], dialog, dialog *, .selectable, .selectable * { -webkit-user-select: text; user-select: text; }
 }
+
+/* V21: fascia «Da completare» su due settimane */
+@media (min-width: 761px) {
+  .tlq-wk b { font-weight: 700; }
+  .tlq-wk.zero, .tlq-wk.zero b { color: var(--on-surface-var); }
+  .tlq-sep { flex: none; align-self: stretch; display: flex; align-items: center; margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--outline-var);
+    font-size: .75rem; font-weight: 600; color: var(--on-surface-var); white-space: nowrap; scroll-snap-align: start; user-select: none; }
+}
