@@ -191,15 +191,12 @@
       </div>
       <button type="button" id="picker-done" class="tonal">Fatto</button>
     </div>
+    <div id="picker-box" class="pk-box" hidden></div> <!-- V28: la partita in breve -->
     <div class="search">
       <span class="material-symbols-outlined">search</span>
       <input id="picker-search" type="search" placeholder="Cerca giocatore…" autocomplete="off">
     </div>
-    <div class="filters">
-      <label>Giorno <select id="picker-day"><option value="">Tutti</option></select></label>
-      <label>Livello da <select id="picker-min"><option value="">–</option></select></label>
-      <label>a <select id="picker-max"><option value="">–</option></select></label>
-    </div>
+    <div id="picker-pills" class="pl-pills pk-pills" role="group" aria-label="Filtri" hidden></div> <!-- V28: pastiglie al posto delle tendine -->
     <div id="picker-list"></div>
   </dialog>
 

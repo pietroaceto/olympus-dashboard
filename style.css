@@ -3809,3 +3809,135 @@ button.urg-dot, button.urg-dot:hover, button.urg-dot:active { background: transp
 .prow-acts .qa.no .material-symbols-outlined { font-variation-settings: "FILL" 0; }
 button.tl-ct-toggle.has-no .tl-pend { display: none; } /* V27: «2 contattati · 1 no» deve stare nella colonna stretta */
 button.tl-ct-toggle .tl-ct-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ==================================================================
+ *  V28 (solo telefono): tocco sulla riga della partita = apri/chiudi; Disponibili/Indisponibili con le righe nuove
+ * ================================================================== */
+@media (max-width: 760px) {
+  /* V28: la riga in alto è un unico bersaglio da ≥44px; le azioni restano pulsanti a parte */
+  .match-head { min-height: 44px; cursor: pointer; }
+  button.match-select { min-height: 44px; cursor: pointer; }
+  .match-head > .chev-btn { width: 44px; height: 44px; margin: -2px -6px -2px -12px; }
+  .match-head > .chev-btn .chev { transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+  .match-acts .icon-btn, .match-head .note-btn { width: 36px; height: 44px; border-radius: 18px; }
+  .match-acts { gap: 0; margin-right: -2px; }
+  /* chiusa: niente azioni (restano le icone/riassunto), come le complete */
+  .match.collapsed .match-acts { display: none; }
+  .match.collapsed .match-head > .badge.cnt { margin-left: auto; }
+  .match.collapsed .match-sum { display: grid; padding: 0 4px 4px 38px; cursor: pointer; }
+  .match-sum-open .ms-line { font-size: .875rem; color: var(--on-surface-var); line-height: 1.4; row-gap: 0; }
+  .match-sum-open .ms-names { color: var(--on-surface); }
+  .match-sum-open .ms-ct { color: var(--on-info-container); }
+  :root[data-theme="dark"] .match-sum-open .ms-ct { color: color-mix(in srgb, var(--info) 55%, #fff); }
+  /* righe dei giocatori: bersaglio da 44px */
+  .match .slots > .chip, .match .team-list > .chip, .match .team-none > .chip, .contacted .col-body > .chip { min-height: 44px; }
+  .match .chip .rm-btn, .zone-body .chip .rm-btn { width: 44px; height: 44px; }
+
+  /* Disponibili / Indisponibili: stessa lista unita delle righe dentro la partita (pallino del sesso, divisori, niente barretta né ombra) */
+  .zone-body { gap: 0; padding-right: 0; max-height: 280px; background: var(--surface); border: 1px solid var(--outline-var);
+    border-radius: var(--r-sm); overflow-y: auto; overscroll-behavior: contain; }
+  .zone-body > .empty { padding: 10px 12px; }
+  .zone-body > .chip { border: 0; border-top: 1px solid var(--outline-var); border-radius: 0; box-shadow: none;
+    min-height: 44px; padding: 0 0 0 10px; gap: 8px; font-size: .875rem; background: transparent; }
+  .zone-body > .chip:not(:has(.icon-btn)) { padding-right: 10px; }
+  .zone-body > :first-child { border-top: 0; }
+  .zone-body > .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--male); }
+  .zone-body > .chip.sex-F::before { background: var(--female); }
+  .zone-body > .chip:hover { box-shadow: none; background: var(--surface-1); }
+  .zone-body .chip .chip-name { flex: 0 1 auto; }
+  .zone-body .chip:not(:has(.chip-sub)) .chip-name { flex: 1; }
+  .zone-body .chip .chip-sub { flex: 1; min-width: 0; font-size: .75rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .zone-body .chip .chip-level { font-size: .6875rem; padding: 2px 6px; }
+  .zone-body .chip .side { font-size: .6875rem; }
+}
+@media (max-width: 760px) {
+  .zone-body .chip :is(.chip-level, .side), .match .chip :is(.chip-level, .side) { font-size: .75rem; }
+  .zone-body .chip .chip-sub { font-size: .75rem; }
+}
+
+/* ==================================================================
+ *  V28: foglio «Manca N» ridisegnato (telefono e PC): riquadro della partita, pastiglie, gruppi, righe come nella scheda Giocatori
+ * ================================================================== */
+dialog.picker[open] { gap: 0; }
+dialog.picker .sheet-head { margin-bottom: 10px; flex: none; }
+dialog.picker .sheet-title p { font-size: .875rem; color: var(--on-surface-var); }
+dialog.picker .search { flex: none; margin: 8px 0 4px; }
+dialog.picker .search input { background: var(--surface); border: 1px solid var(--outline-var); }
+dialog.picker .search input:focus { border-color: var(--primary); }
+.pk-box[hidden], .pk-pills[hidden] { display: none; }
+.pk-box { flex: 0 1 auto; min-height: 0; max-height: 30%; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--outline-var)); }
+.pk-in { display: grid; gap: 6px; padding: 10px 12px; }
+.pk-pl { display: grid; gap: 4px; }
+.pk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.pk-tl { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: .75rem; font-weight: 700;
+  background: var(--surface); color: var(--on-surface); border: 1px solid var(--outline-var); }
+.pk-p { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: .875rem; font-weight: 500; color: var(--on-surface); }
+.pk-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--male); }
+.pk-p.sex-F .pk-dot { background: var(--female); }
+.pk-p .side, .pk-p .chip-level { font-size: .75rem; font-variant-numeric: tabular-nums; }
+.pk-p .chip-level { padding: 1px 6px; font-weight: 600; color: var(--on-surface); background: var(--surface); }
+.pk-none { font-size: .875rem; color: var(--on-surface-var); }
+.pk-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: .8125rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+.pk-f + .pk-f::before { content: "·"; margin-right: 10px; }
+.pk-facts .pk-need { color: var(--warn-text); font-weight: 600; }
+.pk-ct { font-size: .8125rem; line-height: 1.4; color: var(--on-info-container); }
+:root[data-theme="dark"] .pk-ct { color: color-mix(in srgb, var(--info) 60%, #fff); }
+.pk-ct-l { font-weight: 600; }
+/* pastiglie di filtro: una fila che scorre */
+dialog.picker .pk-pills { flex: none; margin: 0 -16px 2px; padding: 0 16px; -webkit-mask-image: none; mask-image: none; scroll-padding-inline: 16px; }
+/* elenco a gruppi */
+#picker-list { display: block; gap: 0; }
+.pk-sec { margin: 0 0 10px; }
+.pk-grp { position: sticky; top: -4px; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 8px 4px 6px; background: var(--surface-2);
+  font-size: .8125rem; font-weight: 600; color: var(--on-surface-var); }
+.pk-n { font-weight: 500; font-variant-numeric: tabular-nums; }
+.pk-item { transition: height .2s cubic-bezier(.2,.8,.2,1), opacity .2s; }
+.pk-item.pk-out { opacity: 0; }
+.pk-item.has-wa > .pcard { padding-right: 60px; }
+.pk-item .wa { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; z-index: 3; }
+.pk-item .wa svg { width: 26px; height: 26px; }
+.pk-item .pcard { -webkit-user-select: none; user-select: none; }
+.pk-item .pcard:active { background: var(--surface-1); }
+.pk-item.rec > .pcard:active { background: var(--rec-bg); }
+.pk-item.pk-done > .pcard { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
+.pk-item.pk-done .pr-av { background: var(--primary); color: var(--on-primary); }
+.pk-item.pk-done .pr-av .material-symbols-outlined { font-size: 22px; margin: 0; font-variation-settings: "wght" 600; }
+.pk-item .pcard-rec { align-items: center; font-size: .75rem; }
+.pk-st-n { color: var(--on-surface-var); }
+.pk-item .pr-meta { white-space: nowrap; overflow: hidden; }
+.pk-item .pr-top .pcard-name { font-size: 1rem; }
+@media (min-width: 761px) {
+  .pk-item > .pcard { min-height: 52px; padding: 6px 12px; }
+  .pk-item .pr-av { width: 32px; height: 32px; font-size: .75rem; }
+  .pk-item .pr-top .pcard-name { font-size: .9375rem; }
+  .pk-item .pr-top .side, .pk-item .pr-top .chip-level, .pk-item .pr-meta { font-size: .75rem; }
+  dialog.picker .pk-pills { margin: 0 -8px 2px; padding: 0 8px; overflow-x: auto; }
+  button.pl-pill { height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .pk-item { transition: none; } }
+.pk-sec .pl-group { margin-right: 0; }
+.pk-item > .pcard { padding-right: 60px; } /* colonna del livello sempre allineata, c'è o no WhatsApp */
+@media (max-width: 760px) {
+  /* V28: presenti su una riga intera (a capo se servono, mai troncati); contattati sulla riga sotto */
+  .match-sum-open .ms-line { flex-wrap: wrap; column-gap: 6px; }
+  .match-sum-open .ms-names { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .match-sum-open .ms-ct { white-space: nowrap; }
+}
+@media (max-width: 760px) {
+  .match.collapsed .match-sum-open { grid-template-columns: minmax(0, 1fr); padding-right: 8px; }
+  .match-sum-open .ms-line { min-width: 0; }
+}
+.pk-item .st-habit-no { color: var(--warn-text); }
+@media (max-width: 760px) {
+  /* V28: bersagli da 44px */
+  .match .chip .icon-btn.sm.rm-btn, .zone-body .chip .icon-btn.sm.rm-btn { width: 44px; height: 44px; }
+  .zone-head .head-add, .contacted-head .head-add, .day.m-sel .zone-head .head-add { width: 44px !important; height: 44px !important; }
+  .contacted .chip .icon-btn.sm:is(.yes-btn, .no-btn) { width: 44px; height: 44px; }
+}
+dialog.picker .search input::placeholder { color: var(--on-surface-var); opacity: 1; }
+@media (max-width: 760px) { #picker-done { min-height: 44px; } }
+@media (min-width: 761px) {
+  .pk-item .pcard-rec { display: flex; }
+  .pk-item.rec .pr-top .pcard-name::after { content: none; }
+}
