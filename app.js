@@ -2235,6 +2235,11 @@ function queueRow(m) {
   item.dataset.id = m.id;
   return item;
 }
+// V24: il campo può essere fuori dal documento mentre un gruppo è in costruzione: si tiene il riferimento
+let _todoForm = null;
+const todoForm = () => _todoForm || (_todoForm = document.getElementById("todo-form"));
+const todoInput = () => todoForm().querySelector("#todo-input");
+let dfM = null; // V24: gruppo Promemoria del telefono
 function renderOpenList() {
   const today = fmt(new Date());
   const open = state.upcoming.filter((m) => m.date >= today && m.players.length < 4)
@@ -2268,26 +2273,28 @@ function renderOpenList() {
   if (allClear) {
     const e = el("div", "oq-empty");
     e.append(icon("task_alt"), el("strong", "", "Tutto organizzato"), el("span", "", "Nessuna partita da completare e niente da fare."));
-    const add = el("button", "oq-link df-addlink");
-    add.type = "button";
-    add.append(icon("add"), el("span", "", "Aggiungi promemoria"));
-    add.addEventListener("click", () => openTodoSheet());
-    e.append(add);
-    parts.push(e);
+    parts.push(e); // V24: il campo «Aggiungi…» sta nel gruppo Promemoria, sempre presente
+
   }
+  // V24: gruppo persistente come al PC (campo condiviso #todo-form, nodo non ricreato: il fuoco e il testo scritto restano), richiudibile («todo-m»)
   const dfGroup = () => {
-    if (!dfd.totalOpen) return null; // niente da fare aperto: il gruppo non compare
-    const grp = el("section", "df-group");
-    grp.setAttribute("aria-label", "Promemoria");
-    const h = el("div", "df-head"), box = el("div", "df-list");
-    grp.append(h, box);
-    dfFill(h, box, dfd, false);
-    return grp;
+    if (!dfM) {
+      const sec = el("section", "df-group df-m");
+      sec.setAttribute("aria-label", "Promemoria");
+      dfM = { sec, head: el("div", "df-head col-head"), list: el("div", "df-list") };
+      dfM.head.dataset.collapse = "1";
+      dfM.head.addEventListener("click", () => toggleOpen(sec, "todo-m", true));
+      sec.append(dfM.head, dfM.list, todoForm());
+    }
+    if (todoForm().parentNode !== dfM.sec) dfM.sec.append(todoForm());
+    dfM.sec.classList.toggle("collapsed", !isOpen("todo-m", true));
+    if (!dfEditing) dfFill(dfM.head, dfM.list, dfd, false, dfM.sec);
+    return dfM.sec;
   };
   // REDESIGN v4: ordine di urgenza: Oggi, Domani, Da fare, Questa settimana, Più avanti
   const order = [0, 1, "df", 2, 3];
   order.forEach((g) => {
-    if (g === "df") { const d = dfGroup(); if (d) parts.push(d); return; }
+    if (g === "df") { parts.push(dfGroup()); return; }
     const list = open.filter((m) => urgencyOf(m.date) === g);
     if (!list.length) return;
     const grp = el("section", `oq-group g${g}`);
@@ -2301,14 +2308,14 @@ function renderOpenList() {
     grp.append(box);
     parts.push(grp);
   });
-  if (!allClear && !dfd.totalOpen) {
-    const add = el("button", "oq-link df-addlink");
-    add.type = "button";
-    add.append(icon("add"), el("span", "", "Aggiungi promemoria"));
-    add.addEventListener("click", () => openTodoSheet());
-    parts.push(add);
-  }
-  $("open-list").replaceChildren(...parts);
+  // V24: il gruppo non si stacca mai dal DOM (togliere un nodo a fuoco lo fa perdere): si sostituiscono solo gli altri
+  const ol = $("open-list");
+  const gi = parts.indexOf(dfM?.sec);
+  if (gi >= 0 && dfM.sec.parentNode === ol) {
+    [...ol.childNodes].forEach((n) => { if (n !== dfM.sec) n.remove(); });
+    parts.slice(0, gi).forEach((n) => ol.insertBefore(n, dfM.sec));
+    parts.slice(gi + 1).forEach((n) => ol.append(n));
+  } else ol.replaceChildren(...parts);
 }
 
 function playerChip(p, from, opts = {}) {
@@ -3059,9 +3066,13 @@ function renderCtx() {
   // V23: se una riga è in modifica, il riattacco della colonna le toglierebbe il fuoco (e il focusout salverebbe): lo si rimette subito
   const ed = dfEditing ? document.querySelector("input.df-edit") : null;
   const edSel = ed ? [ed.selectionStart, ed.selectionEnd] : null;
+  // V24: lo stesso vale per il campo «Aggiungi…» (resta a fuoco dopo l'invio per scrivere il promemoria successivo)
+  const ti = document.activeElement === todoInput() ? todoInput() : null;
+  const tiSel = ti ? [ti.selectionStart, ti.selectionEnd] : null;
   dfReflow = true;
   body.replaceChildren(dfPcSection(), ...parts);
   if (ed?.isConnected) { ed.focus(); ed.setSelectionRange(edSel[0], edSel[1]); }
+  if (ti?.isConnected && document.activeElement !== ti) { ti.focus({ preventScroll: true }); ti.setSelectionRange(tiSel[0], tiSel[1]); }
   dfReflow = false;
 }
 
@@ -6212,7 +6223,7 @@ function attachMentions(input) {
   });
 }
 attachMentions(notesBox);
-attachMentions($("todo-input"));
+attachMentions(todoInput());
 
 /* ------------------------------------------------------------------ *
  *  TODO list condivisa (documento notes/todo) con assegnazioni
@@ -6390,13 +6401,14 @@ function dfNewText(t, clean, assignees) {
 }
 let dfReflow = false; // V23
 let dfEditing = null; // V23: id del promemoria in modifica al PC: la lista non si ridisegna finché non finisce
-function dfStartEdit(li, t) {
+function dfStartEdit(li, t, pc = true) {
   if (dfEditing && document.querySelector(".df-row.editing")) return;
   dfEditing = t.id;
   li.classList.add("editing");
   const txt = li.querySelector(".df-text");
   const input = Object.assign(el("input", "df-edit"), { type: "text", value: dfText(t), maxLength: 200, autocomplete: "off" });
   input.setAttribute("aria-label", "Modifica promemoria");
+  if (!pc) input.enterKeyHint = "done"; // V24: tastiera del telefono: «Fine» salva
   const pick = urgPicker(t.urg || 0);
   txt.replaceChildren(input, pick.el);
   txt.classList.add("is-edit");
@@ -6409,6 +6421,7 @@ function dfStartEdit(li, t) {
     const urg = pick.get();
     const changed = save && clean && (clean !== dfText(t) || urg !== (t.urg || 0));
     dfEditing = null;
+    document.removeEventListener("pointerdown", outside, true); // V24
     if (changed) {
       const mentions = mentionsIn(clean);
       const assignees = [...new Set([...(t.assignees || []), ...mentions])];
@@ -6424,8 +6437,12 @@ function dfStartEdit(li, t) {
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
   });
   li.addEventListener("focusout", (e) => { if (dfReflow || !li.isConnected) return; if (!li.contains(e.relatedTarget)) finish(true); });
+  // V24: al telefono toccare un punto vuoto non toglie sempre il fuoco al campo (iOS): il tocco fuori salva comunque
+  const outside = (e) => { if (!li.contains(e.target)) finish(true); };
+  if (!pc) document.addEventListener("pointerdown", outside, true);
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
+  if (!pc) setTimeout(() => { if (li.isConnected) li.scrollIntoView({ block: "center", behavior: "smooth" }); }, 120); // V24: la riga sopra la tastiera
 }
 function dfRow(r, pc) {
   if (r.kind === "auto") {
@@ -6474,7 +6491,7 @@ function dfRow(r, pc) {
   txt.classList.add("df-editable");
   if (!fresh) txt.addEventListener("click", (e) => {
     if (li.classList.contains("editing")) return;
-    if (pc) dfStartEdit(li, t); else openTodoSheet(t);
+    dfStartEdit(li, t, pc); // V24: anche al telefono la modifica è nella riga (il foglio non serve più)
   });
   return li;
 }
@@ -6512,14 +6529,13 @@ function dfSeg() {
   return seg;
 }
 // riempie intestazione e righe del gruppo (telefono: al massimo 4 righe e «Vedi tutte»; PC: tutte)
-function dfFill(headBox, listBox, d, pc) {
+function dfFill(headBox, listBox, d, pc, sec) {
   const h = el("h3", "", "Promemoria");
-  if (pc) h.append(el("span", "muted", ` ${d.count}`));
+  h.append(el("span", "muted", ` ${d.count}`)); // V24: il numero anche al telefono
   const seg = dfSeg();
-  if (pc) { // V20: al PC il gruppo si chiude come «Livelli da rivedere»: chevron a sinistra, il selettore non apre/chiude
-    seg.addEventListener("click", (e) => e.stopPropagation());
-    headBox.replaceChildren(chevBtn(dfPc.sec, "todo-pc", true, "Apri/chiudi i promemoria"), h, seg);
-  } else headBox.replaceChildren(h, seg);
+  // V20/V24: il gruppo si chiude (PC: «todo-pc», telefono: «todo-m»): chevron a sinistra, il selettore non apre/chiude
+  seg.addEventListener("click", (e) => e.stopPropagation());
+  headBox.replaceChildren(chevBtn(sec, pc ? "todo-pc" : "todo-m", true, "Apri/chiudi i promemoria"), h, seg);
   const rows = [];
   const LIMIT = 4;
   const more = !pc && d.list.length > LIMIT;
@@ -6549,13 +6565,6 @@ function dfFill(headBox, listBox, d, pc) {
     b.addEventListener("click", () => { dfShowAll = false; renderTodoGroups(); });
     rows.push(b);
   }
-  if (!pc) {
-    const add = el("button", "df-add");
-    add.type = "button";
-    add.append(icon("add"), el("span", "", "Aggiungi promemoria"));
-    add.addEventListener("click", () => openTodoSheet());
-    rows.push(add);
-  }
   listBox.replaceChildren(...rows);
 }
 // PC: gruppo persistente in cima alla colonna destra (il campo #todo-form resta lo stesso, così non perde il testo scritto)
@@ -6567,16 +6576,17 @@ function dfPcSection() {
     dfPc = { sec, head: el("div", "df-head col-head"), list: el("div", "df-list") };
     dfPc.head.dataset.collapse = "1"; // V20: intestazione cliccabile (cursore a mano)
     dfPc.head.addEventListener("click", () => toggleOpen(sec, "todo-pc", true));
-    sec.append(dfPc.head, dfPc.list, $("todo-form"));
+    sec.append(dfPc.head, dfPc.list, todoForm());
   }
+  if (todoForm().parentNode !== dfPc.sec) dfPc.sec.append(todoForm()); // V24: il campo torna qui se era nel gruppo del telefono
   dfPc.sec.classList.toggle("collapsed", !isOpen("todo-pc", true)); // V20
-  if (!dfEditing) dfFill(dfPc.head, dfPc.list, dfData(), true);
+  if (!dfEditing) dfFill(dfPc.head, dfPc.list, dfData(), true, dfPc.sec);
   return dfPc.sec;
 }
 function renderTodoGroups() {
   if (dfEditing && !document.querySelector(".df-row.editing")) dfEditing = null; // V23: la riga in modifica è sparita (es. cambio di layout): sblocca
   renderOpenList();
-  if (dfPc && !isMobile() && !dfEditing) dfFill(dfPc.head, dfPc.list, dfData(), true);
+  if (dfPc && !isMobile() && !dfEditing) dfFill(dfPc.head, dfPc.list, dfData(), true, dfPc.sec);
 }
 
 // chi è taggato con @Nome viene assegnato; dal pannello del telefono anche chi è stato toccato
@@ -6590,19 +6600,34 @@ async function addTodo(text, extra = [], urg = 0) {
   }
   return ok;
 }
-$("todo-form").addEventListener("submit", async (e) => {
+todoForm().addEventListener("submit", async (e) => {
   e.preventDefault();
-  const input = $("todo-input");
+  const input = todoInput();
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
   const u = todoUrg.get();
   todoUrg.set(0);
+  syncTyping(); // V24: dopo l'invio il campo resta a fuoco (si scrive il successivo): i pallini restano, spenti
+  input.focus();
   await addTodo(text, [], u);
 });
 const todoUrg = urgPicker(0); // V23: pallini accanto al campo «Aggiungi…»
 $("todo-urg").replaceWith(todoUrg.el);
 todoUrg.el.id = "todo-urg";
+// V24: i pallini dell'urgenza compaiono solo mentre si scrive: campo a fuoco (o fuoco su un pallino) oppure testo già dentro.
+// Il pallino non ruba il fuoco (mousedown annullato in urgPicker) e, se comunque lo prende, il fuoco resta nel form: i pallini restano.
+// Perso il fuoco con il campo vuoto spariscono e l'urgenza scelta si azzera (non resta un valore invisibile).
+function syncTyping(focusGone = false, related = null) {
+  const f = todoForm(), i = todoInput();
+  const inside = focusGone ? !!(related && f.contains(related)) : f.contains(document.activeElement);
+  const on = inside || !!i.value.trim();
+  f.classList.toggle("typing", on);
+  if (!on) todoUrg.set(0);
+}
+todoForm().addEventListener("focusin", () => syncTyping());
+todoForm().addEventListener("focusout", (e) => syncTyping(true, e.relatedTarget));
+todoInput().addEventListener("input", () => syncTyping());
 
 /* Telefono: "+" in basso → pannello "Nuova cosa da fare".
    La tastiera non sposta l'app: il pannello si appoggia sopra di lei (visualViewport). */
@@ -7115,7 +7140,7 @@ document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.addEventLis
 $("fab").addEventListener("click", () => {
   if (state.tab === "week") setFabMenu($("fab-menu").hidden);
   else if (state.tab === "players") openPlayerDialog();
-  else if (state.tab === "todo") openTodoSheet();
+  else if (state.tab === "todo") focusTodoAdd(); // V24: niente più foglio
   else if (state.tab === "open") openMatchDialog(todayStr); // REDESIGN v3
   else if (state.tab === "notes") $("general-notes").focus(); // REDESIGN v3: il cerchio apre la scrittura delle note
 });
@@ -7127,6 +7152,20 @@ document.querySelectorAll("#squad-seg [data-tab]").forEach((b) => b.addEventList
   if (b.dataset.tab === "notes") renderBell();
 }));
 setTab(state.tab);
+// V24: «+» sulla scheda Da fare: apre il gruppo Promemoria se chiuso, porta in vista il campo «Aggiungi…» e gli dà il fuoco
+function focusTodoAdd() {
+  if (state.tab !== "open") { setTab("open"); scrollMainTop(false); }
+  if (dfM && !isOpen("todo-m", true)) setOpen(dfM.sec, "todo-m", true);
+  const f = todoForm(), i = todoInput();
+  i.focus({ preventScroll: true });
+  f.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+// V24: la tastiera del telefono non deve coprire il campo (o la riga) in uso
+window.visualViewport?.addEventListener("resize", () => {
+  if (!isMobile()) return;
+  const a = document.activeElement;
+  if (a && (a.id === "todo-input" || a.classList?.contains("df-edit"))) setTimeout(() => a.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
+});
 
 /* Menu ⋮ in alto: collaboratori, WhatsApp, pulizia ed esci (cose che si usano di rado), al PC e al telefono */
 // TOPBAR v5: lo stesso menu si apre dal cerchio avatar (telefono e PC), con in più la voce del tema

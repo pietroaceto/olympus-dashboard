@@ -3532,3 +3532,39 @@ input.df-edit { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-size:
 #todo-form .urg-pick { margin-right: -2px; }
 @media (prefers-reduced-motion: reduce) { .urg-fill { transition: none; } }
 button.urg-dot, button.urg-dot:hover, button.urg-dot:active { background: transparent; box-shadow: none; }
+
+/* V24: pallini dell'urgenza solo mentre si scrive; gruppo Promemoria del telefono come quello del PC */
+#todo-form .urg-pick { max-width: 0; opacity: 0; overflow: hidden; visibility: hidden; margin-right: 0;
+  transition: max-width .15s ease-out, opacity .15s ease-out, visibility 0s linear .15s; }
+#todo-form.typing .urg-pick { max-width: 96px; opacity: 1; visibility: visible; transition-delay: 0s; }
+@media (min-width: 761px) { #todo-form.typing .urg-pick { max-width: 68px; } }
+@media (prefers-reduced-motion: reduce) { #todo-form .urg-pick { transition: none; } }
+@media (max-width: 760px) {
+  .df-group #todo-form { display: flex !important; position: static; inset: auto; z-index: auto; margin: 0; min-height: 56px; padding: 0 6px 0 16px;
+    border-radius: 0; box-shadow: none; border-top: 1px solid var(--outline-var); }
+  :root .df-group #todo-form, :root .df-group #todo-form:focus-within { background: transparent !important; box-shadow: none; }
+  :root .df-group #todo-form:focus-within { background: color-mix(in srgb, var(--primary) 6%, transparent) !important; }
+  .df-group #todo-form > .material-symbols-outlined { display: block; }
+  .df-group #todo-form input { padding: 14px 0; }
+  /* campo stretto: mentre si scrive il «+» cede il posto e «Aggiungi» diventa un cerchio con la freccia (il nome resta per i lettori di schermo) */
+  .df-group #todo-form.typing > .material-symbols-outlined { display: none; }
+  .df-group #todo-form button[type="submit"] { font-size: 0; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; margin-left: 2px; }
+  .df-group #todo-form button[type="submit"]::before { content: "arrow_upward"; font-family: "Material Symbols Outlined"; font-size: 24px; line-height: 1; font-feature-settings: "liga"; }
+  .df-group #todo-form .urg-dot { width: 40px; }
+  .df-group #todo-form.typing .urg-pick { max-width: 80px; }
+  .df-m .df-head { gap: 4px; padding-left: 8px; cursor: pointer; }
+  .df-m .df-head h3 { flex: 1; min-width: 0; white-space: nowrap; }
+  .df-m .df-head .chev-btn { width: 44px; height: 44px; }
+  .df-m .df-head .chev-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+  .df-m.collapsed > :not(.col-head), .df-m.collapsed > #todo-form { display: none !important; }
+  .df-m.collapsed .df-seg { display: none; }
+  input.df-edit { height: 44px; font-size: 1rem; padding: 0 12px; border-radius: 12px; }
+  .df-text.is-edit { padding: 0; }
+}
+/* V24 PC: stessa idea del telefono: scrivendo, il «+» cede il posto e «Aggiungi» diventa un cerchio con la freccia, così il testo non si taglia */
+@media (min-width: 761px) {
+  #todo-form.typing > .material-symbols-outlined { display: none; }
+  #todo-form button[type="submit"] { font-size: 0; width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: var(--on-primary); }
+  #todo-form button[type="submit"]::before { content: "arrow_upward"; font-family: "Material Symbols Outlined"; font-size: 20px; line-height: 1; font-feature-settings: "liga"; }
+  #todo-form button[type="submit"]:hover { background: color-mix(in srgb, var(--primary), var(--on-primary) 12%); }
+}
