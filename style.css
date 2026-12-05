@@ -3230,6 +3230,15 @@ dialog.player-sheet.sv #ps-page-main { display: none; }
   .tl-head .tl-add + .tl-add { margin-left: 0; }
 }
 
+/* V17: allineamenti della testata dei giorni al PC
+   - a 0 la pastiglia non ha bordo né freccia: niente rientro a sinistra, così l'icona sta in colonna con il nome del giorno
+   - riassunto: la spunta di «completa» resta sulla stessa linea del testo (niente inline-flex che sposta la riga) */
+@media (min-width: 761px) {
+  .tl-head button.tl-free.zero { padding: 0 8px 0 0; }
+  .tl-head .tl-status .st-done { display: inline; }
+  .tl-head .tl-status .st-done .material-symbols-outlined { font-size: 13px; line-height: 1; vertical-align: -2px; margin-right: 2px; }
+}
+
 /* V16: giorno corrente evidente al PC */
 @media (min-width: 761px) {
   .tl-head.today { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
