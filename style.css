@@ -2093,16 +2093,24 @@ button.todo-person.on .material-symbols-outlined { font-size: 20px; width: 20px;
  *  TELEFONO
  * ================================================================== */
 @media (max-width: 760px) {
-  .layout { padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important; }
+  /* distanza della capsula dal fondo: come le app iOS, appena sopra la lineetta della Home (spazio sicuro 34px → 22px); senza spazio sicuro 12px */
+  :root { --nav-b: max(12px, calc(env(safe-area-inset-bottom, 0px) - 12px)); }
+  .layout { padding-bottom: calc(var(--nav-b) + 96px) !important; }
+  .toast { bottom: calc(var(--nav-b) + 74px) !important; }
+  .fab-menu { bottom: calc(var(--nav-b) + 3px + 56px + 14px); }
 
   /* ---------- barra a capsula sospesa ---------- */
-  .bottom-nav { left: 12px; right: calc(12px + 56px + 8px); bottom: calc(12px + env(safe-area-inset-bottom)); height: 62px;
+  .bottom-nav { left: 12px; right: calc(12px + 56px + 8px); bottom: var(--nav-b); height: 62px;
     padding: 5px; border-radius: 31px; grid-template-columns: 14fr 11fr 10fr 10fr; gap: 0;
     background: color-mix(in srgb, var(--surface) 72%, transparent);
     -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
     border: .5px solid var(--outline-var); box-shadow: 0 10px 28px rgba(0, 0, 0, .16), 0 2px 8px rgba(0, 0, 0, .10); isolation: isolate; }
   :root[data-theme="dark"] .bottom-nav { box-shadow: 0 10px 28px rgba(0, 0, 0, .4), 0 2px 8px rgba(0, 0, 0, .3); }
   .standalone .bottom-nav::after { display: none; }
+  /* lineetta dell'iPhone per tornare alla Home: sempre visibile nell'app aperta dalla Home, sotto la capsula
+     (sul body e non sulla capsula: la sfocatura della capsula sposterebbe il riferimento del «fixed») */
+  .standalone body::after { content: ""; position: fixed; z-index: 7; left: 50%; bottom: 8px; transform: translateX(-50%);
+    width: 134px; height: min(5px, env(safe-area-inset-bottom, 0px)); border-radius: 3px; background: var(--on-surface); pointer-events: none; }
   /* pastiglia attiva: scorre da una voce all'altra */
   .nav-pill { position: absolute; z-index: -1; top: 5px; bottom: 5px; left: 5px; border-radius: 26px;
     width: calc((100% - 10px) * 14 / 45); background: color-mix(in srgb, var(--primary) 16%, transparent);
@@ -2122,7 +2130,7 @@ button.todo-person.on .material-symbols-outlined { font-size: 20px; width: 20px;
   @media (prefers-reduced-motion: reduce) { .nav-pill { transition: none; } }
 
   /* il «+» è un cerchio staccato, a destra della capsula */
-  .fab, .fab.round { right: 12px; bottom: calc(15px + env(safe-area-inset-bottom)); width: 56px; height: 56px; padding: 0; justify-content: center;
+  .fab, .fab.round { right: 12px; bottom: calc(var(--nav-b) + 3px); width: 56px; height: 56px; padding: 0; justify-content: center;
     border-radius: 50%; background: var(--primary); color: var(--on-primary); box-shadow: 0 8px 22px rgba(0, 0, 0, .22), 0 2px 6px rgba(0, 0, 0, .14); }
   .fab:focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: 3px; }
   .fab #fab-label { display: none; }
