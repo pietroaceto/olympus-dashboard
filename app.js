@@ -2323,11 +2323,17 @@ function tlCard(m) {
     const p = state.players.get(pid);
     const r = el("div", `tl-slot sex-${p ? p.sesso : "M"}${pending ? " pending" : ""}`);
     if (!p) { r.append(el("span", "tl-dot"), el("span", "tl-nm", "?")); return r; }
-    r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}` + (pending ? " · contattato, in attesa di risposta" : "") + " (trascinalo per spostarlo)";
+    r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}` + (pending ? " · contattato, in attesa di risposta" : "") + "\nDoppio clic: profilo · trascinalo per spostarlo";
     r.append(el("span", "tl-dot"), // anche i contattati hanno il pallino del sesso: serve per i misti
       el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`), el("span", "tl-lv", fmtLevel(p.livello)));
     if (pending) { const bx = el("span", "tl-ct-btns"); bx.append(...contactBtns(m, pid)); r.append(bx); }
     r.draggable = true;
+    // clic: apre la partita nel pannello; doppio clic: il profilo del giocatore
+    r.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.detail > 1) openPlayerDialog(pid);
+      else if (state.selectedMatchId !== m.id) selectMatch(m.id);
+    });
     r.addEventListener("dragstart", (ev) => { ev.stopPropagation(); startDrag(ev, r, pid, from); });
     r.addEventListener("dragend", endDrag);
     return r;
@@ -2338,12 +2344,17 @@ function tlCard(m) {
   const emptyRow = (sx = "") => {
     const r = el("button", `tl-slot empty${sx === "F" ? " sex-F" : ""}`);
     r.type = "button";
-    r.title = sx === "F" ? "Manca una donna: scegli una giocatrice compatibile" : sx === "M" ? "Manca un uomo: scegli un giocatore compatibile" : "Scegli un giocatore compatibile";
+    r.title = (sx === "F" ? "Manca una donna" : sx === "M" ? "Manca un uomo" : "Posto libero") + "\nDoppio clic: scegli chi metterci";
     const nm = el("span", "tl-nm");
     if (sx) nm.append(el("span", "slot-sx", sx === "F" ? "♀" : "♂"), " ");
     nm.append("posto libero");
     r.append(el("span", "tl-dot"), nm);
-    r.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
+    // clic: apre la partita nel pannello; doppio clic: la scelta del giocatore per quel posto
+    r.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.detail > 1) openPicker({ kind: "match", matchId: m.id });
+      else if (state.selectedMatchId !== m.id) selectMatch(m.id);
+    });
     return r;
   };
   const slots = el("div", "tl-slots");
@@ -2423,7 +2434,7 @@ function tlCard(m) {
     c.append(ctZone);
   }
   contactedSeen.set(m.id, m.contacted.length);
-  c.addEventListener("click", () => selectMatch(m.id));
+  c.addEventListener("click", (e) => { if (e.detail <= 1) selectMatch(m.id); }); // il doppio clic non la richiude
   c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); selectMatch(m.id); } });
   matchDropTarget(c, m);
   return c;
