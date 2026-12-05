@@ -4127,9 +4127,18 @@ function rowOpenStats(pid, from) {
   rowClick = { pid, t: now };
   openPlayerStats(pid, from);
 }
-$("players-list").addEventListener("dblclick", (e) => {
-  if (isMobile() || e.target.closest(".wa-act, .st-act") || !e.target.closest(".prow")) return;
-  const pid = rowClick.pid && performance.now() - rowClick.t < 900 ? rowClick.pid : e.target.closest(".prow").dataset.pid;
+// V21: se il primo clic fa comparire il riquadro statistiche, il secondo cade sul riquadro (fuori dall'elenco):
+// quel clic non deve premere nulla e il doppio clic va comunque al giocatore del primo clic
+const rowRecent = (ms) => !isMobile() && rowClick.pid && performance.now() - rowClick.t < ms;
+document.addEventListener("click", (e) => {
+  if (!rowRecent(400) || !e.target.closest?.("#side-col") || e.target.closest("#players-list")) return;
+  e.preventDefault(); e.stopPropagation();
+}, true);
+document.addEventListener("dblclick", (e) => {
+  if (isMobile() || !e.target.closest?.("#side-col") || e.target.closest(".wa-act, .st-act")) return;
+  const row = e.target.closest("#players-list .prow");
+  if (!row && !rowRecent(900)) return;
+  const pid = rowRecent(900) ? rowClick.pid : row.dataset.pid;
   getSelection()?.removeAllRanges();
   openPlayerDialog(pid);
 });
