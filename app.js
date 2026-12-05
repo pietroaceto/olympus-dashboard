@@ -2322,7 +2322,7 @@ function tlCard(m) {
     const r = el("div", `tl-slot sex-${p ? p.sesso : "M"}${pending ? " pending" : ""}`);
     if (!p) { r.append(el("span", "tl-dot"), el("span", "tl-nm", "?")); return r; }
     r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}` + (pending ? " · contattato, in attesa di risposta" : "") + " (trascinalo per spostarlo)";
-    r.append(pending ? icon("call", "tl-pend") : el("span", "tl-dot"),
+    r.append(el("span", "tl-dot"), // anche i contattati hanno il pallino del sesso: serve per i misti
       el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`), el("span", "tl-lv", fmtLevel(p.livello)));
     if (pending) { const bx = el("span", "tl-ct-btns"); bx.append(...contactBtns(m, pid)); r.append(bx); }
     r.draggable = true;
@@ -2332,11 +2332,15 @@ function tlCard(m) {
   };
   const inMatch = { kind: "match", matchId: m.id };
   const asContact = { kind: "contacted", matchId: m.id };
-  const emptyRow = () => {
-    const r = el("button", "tl-slot empty");
+  // posto libero: quelli da donna sono rosa con ♀, così si vede subito dove mancano le donne
+  const emptyRow = (sx = "") => {
+    const r = el("button", `tl-slot empty${sx === "F" ? " sex-F" : ""}`);
     r.type = "button";
-    r.title = "Scegli un giocatore compatibile";
-    r.append(el("span", "tl-dot"), el("span", "tl-nm", "posto libero"));
+    r.title = sx === "F" ? "Manca una donna: scegli una giocatrice compatibile" : sx === "M" ? "Manca un uomo: scegli un giocatore compatibile" : "Scegli un giocatore compatibile";
+    const nm = el("span", "tl-nm");
+    if (sx) nm.append(el("span", "slot-sx", sx === "F" ? "♀" : "♂"), " ");
+    nm.append("posto libero");
+    r.append(el("span", "tl-dot"), nm);
     r.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
     return r;
   };
@@ -2346,14 +2350,20 @@ function tlCard(m) {
       const ids = teamIds(m, tm);
       const pr = el("div", "tl-pair" + (win === tm ? " won" : ""));
       ids.forEach((id) => pr.append(row(id, inMatch)));
-      for (let k = ids.length; k < 2; k++) pr.append(emptyRow());
+      const have = new Set(ids.map((x) => state.players.get(x)?.sesso));
+      const free = m.type === "X" ? ["M", "F"].filter((x) => !have.has(x)) : ["M", "M"].map(() => (m.type === "F" ? "F" : "M"));
+      for (let k = ids.length; k < 2; k++) pr.append(emptyRow(free[k - ids.length] || ""));
       if (win === tm) { const w = icon("emoji_events", "tl-win"); w.title = `Ha vinto la coppia ${tm}`; pr.append(w); }
       slots.append(pr);
     });
     m.players.filter((id) => !m.teams[id]).forEach((id) => slots.append(row(id, inMatch)));
   } else {
     m.players.forEach((id) => slots.append(row(id, inMatch)));
-    for (let k = m.players.length; k < 4; k++) slots.append(emptyRow()); // i posti restano liberi finché nessuno conferma
+    // posti liberi per sesso, come nel pannello: prima gli uomini che mancano, poi le donne
+    const need = t.need || { M: 4, F: 0 };
+    const cnt = (x) => m.players.filter((id) => state.players.get(id)?.sesso === x).length;
+    const free = [...Array(Math.max(0, need.M - cnt("M"))).fill("M"), ...Array(Math.max(0, need.F - cnt("F"))).fill("F")];
+    for (let k = m.players.length; k < 4; k++) slots.append(emptyRow(free[k - m.players.length] || "")); // i posti restano liberi finché nessuno conferma
   }
   c.append(slots);
   // contattati (in attesa di risposta): sotto i posti, chiusi in una riga che si apre con la freccia.
@@ -2756,11 +2766,11 @@ function flatBox(m, t) {
     const p = pool[sx].shift();
     if (p) box.append(matchChip(p, m));
     else {
-      const sl = el("button", "slot-empty");
+      const sl = el("button", `slot-empty sex-${sx}`);
       sl.type = "button";
       sl.title = "Scegli un giocatore compatibile";
       sl.setAttribute("aria-label", `Posto libero per ${sx === "M" ? "un uomo" : "una donna"}: scegli un giocatore`);
-      sl.append(icon("add_circle", "slot-add"), document.createTextNode(sx === "M" ? "♂ posto libero" : "♀ posto libero"));
+      sl.append(icon("add_circle", "slot-add"), el("span", "slot-sx", sx === "M" ? "♂" : "♀"), document.createTextNode(" posto libero"));
       sl.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
       box.append(sl);
     }
@@ -2846,11 +2856,13 @@ function teamBlock(m, t, freeSlots) {
   // se i posti mostrati sono meno di quelli mancanti, nel misto il sesso non è ancora deciso
   const open = m.type === "X" && need.length > freeSlots;
   need.slice(0, freeSlots).map((sx) => (open ? "" : sx)).forEach((sx) => {
-    const sl = el("button", "slot-empty");
+    const sl = el("button", `slot-empty${sx ? " sex-" + sx : ""}`);
     sl.type = "button";
     sl.title = `Scegli un giocatore per la coppia ${t}`;
     sl.setAttribute("aria-label", `Posto libero nella coppia ${t}` + (sx ? ` per ${sx === "M" ? "un uomo" : "una donna"}` : "") + ": scegli un giocatore");
-    sl.append(icon("add_circle", "slot-add"), document.createTextNode(sx === "M" ? "♂ posto libero" : sx === "F" ? "♀ posto libero" : "posto libero"));
+    sl.append(icon("add_circle", "slot-add"));
+    if (sx) sl.append(el("span", "slot-sx", sx === "M" ? "♂" : "♀"));
+    sl.append(document.createTextNode(sx ? " posto libero" : "posto libero"));
     sl.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id, team: t }); });
     list.append(sl);
   });

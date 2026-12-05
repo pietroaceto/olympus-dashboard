@@ -1165,7 +1165,7 @@ select.fav-add { margin: 0; }
   .tl-win { position: absolute; left: -1px; top: 50%; transform: translateY(-50%); font-size: 15px; color: var(--star); font-variation-settings: "FILL" 1; }
   .tl-pair + .tl-pair .tl-win { top: calc(50% + 2px); } /* la seconda coppia ha il bordo tratteggiato sopra */
   /* contattato in attesa: occupa un posto libero, in corsivo con il telefono */
-  .tl-slot.pending { color: var(--on-info-container); background: color-mix(in srgb, var(--info-container) 70%, transparent); padding-right: 4px; }
+  .tl-slot.pending { color: var(--on-info-container); background: color-mix(in srgb, var(--info-container) 70%, transparent); padding: 0 4px 0 5px; }
   .tl-slot.pending .tl-nm { font-style: italic; }
   .tl-slot.pending .tl-lv { color: inherit; }
   .tl-pend { font-size: 13px; width: 13px; margin-left: 1px; }
@@ -1553,4 +1553,19 @@ button.les-head .material-symbols-outlined { margin: 0; }
 @media (max-width: 760px) {
   .les-row { min-height: 44px; font-size: .875rem; }
   .les-kind { font-size: .8125rem; }
+}
+
+/* posti liberi da donna: tutto in un rosa tenue (scritta, segno ♀, tratteggio, ⊕),
+   smorzato verso il grigio, così si riconoscono senza accendere la scheda */
+:root { --female-soft: var(--female); } /* tema chiaro: rosa pieno, si legge bene sul chiaro */
+:root[data-theme="dark"] { --female-soft: color-mix(in oklab, var(--female) 55%, var(--on-surface-var)); } /* scuro: rosa tenue */
+button.slot-empty.sex-F, button.slot-empty.sex-F:hover { border-color: color-mix(in srgb, var(--female-soft) 70%, transparent); color: var(--female-soft); }
+button.slot-empty.sex-F:hover { background: color-mix(in srgb, var(--female) 7%, var(--surface)); }
+button.slot-empty.sex-F .slot-add, .sex-F .slot-sx { color: var(--female-soft); }
+button.tl-slot.empty.sex-F, button.tl-slot.empty.sex-F:hover { color: var(--female-soft); }
+button.tl-slot.empty.sex-F:hover { background: color-mix(in srgb, var(--female) 7%, transparent); }
+.slot-sx { font-style: normal; }
+@media (max-width: 760px) {
+  button.slot-empty.sex-F { border-color: var(--female-soft); }
+  button.slot-empty.sex-F:active { background: color-mix(in srgb, var(--female) 12%, var(--surface)); }
 }
