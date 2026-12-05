@@ -2159,7 +2159,9 @@ function renderTimeline(dates) {
   const now = new Date();
   const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   dates.forEach((date) => {
-    const col = el("div", "tl-col" + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : ""));
+    const tomorrow = fmt(addDays(parse(todayStr), 1));
+    const col = el("div", "tl-col" + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : "") +
+      (date === todayStr || date === tomorrow ? " urg" : "")); // oggi e domani: le partite da completare risaltano di più
     // partite e allenamenti insieme, in ordine di orario
     const list = [...state.matches.filter((m) => m.date === date), ...state.weekTr.filter((t) => t.date === date), ...slotGhostsOn(date)]
       .sort((a, b) => a.time.localeCompare(b.time));
@@ -2519,7 +2521,7 @@ function renderCtx() {
       if (wm) matchDropTarget(r, wm);
       sec.append(r);
     });
-    parts.push(sec);
+    parts.unshift(sec); // il lavoro principale: in cima
   }
   if (!parts.length && !callbackList().length && ![...state.players.values()].some((p) => levelSuggestion(p))) {
     parts.push(el("p", "ctx-empty", "Tutto a posto: le partite della settimana sono complete."));
@@ -2564,7 +2566,8 @@ function matchCard(m, ex = false, detail = false) {
   const key = `${detail ? "d" : ex ? "x" : ""}match:${m.id}`;
   const def = true; // aperta di default: nella settimana si vede subito chi gioca
   const full = m.players.length >= 4;
-  const card = el("div", `match ${full ? "full" : "open"}${m.id === state.selectedMatchId ? " selected" : ""}`);
+  const soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1)); // oggi o domani: da completare con urgenza
+  const card = el("div", `match ${full ? "full" : "open"}${!full && soon ? " urg" : ""}${m.id === state.selectedMatchId ? " selected" : ""}`);
   card.dataset.id = m.id;
   card.classList.toggle("collapsed", !isOpen(key, def));
 
