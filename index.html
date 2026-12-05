@@ -467,6 +467,23 @@
   </dialog>
 
   <!-- DIALOG NOTA DELLA PARTITA -->
+  <!-- telefono: nuova cosa da fare (dal + in basso), appoggiata sopra la tastiera -->
+  <dialog id="todo-sheet" class="todo-sheet">
+    <form id="todo-sheet-form" novalidate>
+      <h2>Nuova cosa da fare</h2>
+      <input id="todo-sheet-input" placeholder="Cosa c'è da fare?" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="Cosa c'è da fare">
+      <div class="todo-sheet-who">
+        <span class="todo-sheet-lbl">Assegna a</span>
+        <div id="todo-sheet-people" class="todo-people"></div>
+      </div>
+      <div class="actions">
+        <button type="button" class="text-btn" data-close>Fine</button>
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Aggiungi</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="note-dialog" class="note-dialog">
     <form id="note-form" novalidate>
       <h2>Nota della partita</h2>

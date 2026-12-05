@@ -4629,20 +4629,78 @@ function renderTodos() {
   $("todo-list").replaceChildren(...(rows.length ? rows : [el("li", "empty", empty)]));
 }
 
+// chi è taggato con @Nome viene assegnato; dal pannello del telefono anche chi è stato toccato
+async function addTodo(text, extra = []) {
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const assignees = [...new Set([...mentionsIn(text), ...extra])];
+  const ok = await editTodos((xs) => [...xs, { id, text, done: false, assignees }]);
+  if (ok) {
+    offerNotify(assignees.filter((u) => u !== auth.currentUser.uid), "Hai assegnato a");
+    pushNotifs(assignees, () => ({ kind: "todo", text, todoId: id }));
+  }
+  return ok;
+}
 $("todo-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("todo-input");
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
-  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const assignees = [...mentionsIn(text)]; // chi è taggato con @Nome viene assegnato
-  const ok = await editTodos((xs) => [...xs, { id, text, done: false, assignees }]);
-  if (ok) {
-    offerNotify(assignees.filter((u) => u !== auth.currentUser.uid), "Hai assegnato a");
-    pushNotifs(assignees, () => ({ kind: "todo", text, todoId: id }));
-  }
+  await addTodo(text);
 });
+
+/* Telefono: "+" in basso → pannello "Nuova cosa da fare".
+   La tastiera non sposta l'app: il pannello si appoggia sopra di lei (visualViewport). */
+const todoSheet = $("todo-sheet");
+const todoPick = new Set();
+function renderTodoPeople() {
+  const box = $("todo-sheet-people");
+  box.replaceChildren(...collabList().map((c) => {
+    const b = el("button", "todo-person" + (todoPick.has(c.uid) ? " on" : ""));
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(todoPick.has(c.uid)));
+    const av = el("span", "avatar", initials(c.name));
+    paint(av, c.uid);
+    b.append(todoPick.has(c.uid) ? icon("check") : av, document.createTextNode(c.name || "?"));
+    b.addEventListener("click", () => {
+      todoPick.has(c.uid) ? todoPick.delete(c.uid) : todoPick.add(c.uid);
+      renderTodoPeople();
+      $("todo-sheet-input").focus();
+    });
+    return b;
+  }));
+  todoSheet.querySelector(".todo-sheet-who").hidden = !box.children.length;
+}
+function placeTodoSheet() {
+  const vv = window.visualViewport;
+  const kb = vv ? Math.max(0, window.innerHeight - (vv.offsetTop + vv.height)) : 0;
+  todoSheet.style.setProperty("--kb", `${kb}px`);
+  todoSheet.classList.toggle("kb", kb > 40);
+}
+function openTodoSheet() {
+  todoPick.clear();
+  $("todo-sheet-input").value = "";
+  renderTodoPeople();
+  todoSheet.showModal();
+  placeTodoSheet();
+  $("todo-sheet-input").focus();
+}
+window.visualViewport?.addEventListener("resize", () => { if (todoSheet.open) placeTodoSheet(); });
+window.visualViewport?.addEventListener("scroll", () => { if (todoSheet.open) placeTodoSheet(); });
+todoSheet.addEventListener("close", () => { window.scrollTo(0, 0); todoSheet.style.removeProperty("--kb"); });
+$("todo-sheet-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("todo-sheet-input");
+  const text = input.value.trim();
+  if (!text) { input.focus(); return; }
+  const who = [...todoPick];
+  input.value = "";
+  todoPick.clear();
+  renderTodoPeople();
+  input.focus(); // resta aperto: si possono scrivere più cose di fila
+  if (await addTodo(text, who)) toast("Aggiunta", 1500);
+});
+attachMentions($("todo-sheet-input"));
 todoClear.addEventListener("click", () => editTodos((xs) => xs.filter((t) => !t.done)));
 
 /* ------------------------------------------------------------------ *
@@ -5006,11 +5064,11 @@ function setTab(t) {
   document.body.dataset.tab = t;
   try { localStorage.setItem(TAB_STORE, t); } catch { /* ignora */ }
   document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  const fab = { week: ["add", "Partita"], players: ["person_add", "Giocatore"] }[t];
+  const fab = { week: ["add", "Partita"], players: ["person_add", "Giocatore"], todo: ["add", "Cosa da fare"] }[t];
   $("fab").hidden = !fab;
   // nella scheda Oggi il pulsante è solo un + rotondo: apre la scelta tra partita e allenamento
-  $("fab").classList.toggle("round", t === "week");
-  $("fab").setAttribute("aria-label", t === "week" ? "Nuova partita o allenamento" : fab ? `Nuovo ${fab[1].toLowerCase()}` : "");
+  $("fab").classList.toggle("round", t === "week" || t === "todo");
+  $("fab").setAttribute("aria-label", t === "week" ? "Nuova partita o allenamento" : t === "todo" ? "Nuova cosa da fare" : fab ? `Nuovo ${fab[1].toLowerCase()}` : "");
   $("fab").setAttribute("aria-haspopup", t === "week" ? "menu" : "false");
   setFabMenu(false);
   if (fab) { $("fab").querySelector(".material-symbols-outlined").textContent = fab[0]; $("fab-label").textContent = fab[1]; }
@@ -5048,6 +5106,7 @@ document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.addEventLis
 $("fab").addEventListener("click", () => {
   if (state.tab === "week") setFabMenu($("fab-menu").hidden);
   else if (state.tab === "players") openPlayerDialog();
+  else if (state.tab === "todo") openTodoSheet();
 });
 setTab(state.tab);
 

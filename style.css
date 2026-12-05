@@ -1971,3 +1971,26 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
   #todo-form, #todo-form:focus-within { background: var(--surface); }
   :root[data-theme="dark"] #todo-form, :root[data-theme="dark"] #todo-form:focus-within { background: var(--surface-3); }
 }
+
+/* nuova cosa da fare dal telefono: pannello dal basso, persone da toccare */
+dialog.todo-sheet { max-width: 480px; }
+.todo-sheet h2 { margin: 0 0 12px; }
+#todo-sheet-input { font-size: 1.0625rem; padding: 14px 16px; border-radius: 14px; border-color: var(--outline-var); background: var(--surface-1); }
+.todo-sheet-who { margin-top: 14px; }
+.todo-sheet-lbl { display: block; font-size: .8125rem; color: var(--on-surface-var); margin-bottom: 8px; }
+.todo-people { display: flex; flex-wrap: wrap; gap: 8px; }
+button.todo-person { height: 36px; padding: 0 14px 0 4px; gap: 8px; border-radius: 18px; border: 1px solid var(--outline-var);
+  background: transparent; color: var(--on-surface); font-size: .875rem; font-weight: 500; }
+button.todo-person .avatar { width: 28px; height: 28px; font-size: .625rem; }
+button.todo-person.on { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; padding-left: 8px; }
+button.todo-person.on .material-symbols-outlined { font-size: 20px; width: 20px; }
+.todo-sheet .actions { margin-top: 18px; }
+@media (max-width: 760px) {
+  /* il campo in basso sparisce: si aggiunge dal + */
+  #todo-form { display: none !important; }
+  .todo-box { padding-bottom: 96px; }
+  /* sopra la tastiera: il pannello sale solo di quanto lei occupa */
+  dialog.todo-sheet { transform: translateY(calc(-1 * var(--kb, 0px))); transition: transform .18s ease-out; }
+  dialog.todo-sheet.kb { border-radius: 28px; padding-bottom: 12px; }
+  button.todo-person { height: 40px; padding-right: 16px; }
+}
