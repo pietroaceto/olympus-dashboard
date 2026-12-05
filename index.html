@@ -69,26 +69,28 @@
         <section id="open-list" class="open-list m-only" aria-label="Partite aperte"></section>
         <div class="notes-row">
           <section class="notes surface">
-            <h2 class="col-head" data-collapse="notes"><span class="chev"></span> Note generali</h2>
+            <h2 class="col-head sec-head" data-collapse="notes" data-label="Note generali"><span class="chev"></span><span class="material-symbols-outlined sec-ic" aria-hidden="true">sticky_note_2</span>Note generali<span id="notes-status" class="sec-status" aria-live="polite"></span></h2>
             <div class="hl-wrap">
               <div id="notes-hl" class="hl-backdrop" aria-hidden="true"></div>
               <textarea id="general-notes" rows="7" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise). Scrivi @ per menzionare un collaboratore…"></textarea>
             </div>
             <div id="notes-mentions" class="mentions" hidden></div>
-            <div id="notes-status" class="hint"></div>
           </section>
           <section class="todo surface">
-            <h2 class="col-head" data-collapse="todo"><span class="chev"></span> Cose da fare <span id="todo-count" class="muted"></span></h2>
-            <div id="todo-filter" class="seg">
+            <h2 class="col-head sec-head" data-collapse="todo" data-label="Cose da fare"><span class="chev"></span><span class="material-symbols-outlined sec-ic" aria-hidden="true">checklist</span>Cose da fare <span id="todo-count" class="muted"></span></h2>
+            <div id="todo-filter" class="seg chips">
               <button type="button" data-f="all">Tutte</button>
               <button type="button" data-f="mine">Assegnate a me</button>
             </div>
-            <form id="todo-form">
-              <input id="todo-input" placeholder="Aggiungi… (@Nome per assegnare)" maxlength="200" autocomplete="off">
-              <button type="submit" class="icon-btn filled" title="Aggiungi" aria-label="Aggiungi"><span class="material-symbols-outlined">add</span></button>
-            </form>
-            <ul id="todo-list"></ul>
-            <button id="todo-clear" class="text-btn" hidden>Togli le completate</button>
+            <div class="todo-box">
+              <form id="todo-form">
+                <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                <input id="todo-input" placeholder="Aggiungi… (@Nome per assegnare)" maxlength="200" autocomplete="off" aria-label="Nuova cosa da fare">
+                <button type="submit" class="text-btn small" title="Aggiungi">Aggiungi</button>
+              </form>
+              <ul id="todo-list"></ul>
+            </div>
+            <button id="todo-clear" class="text-btn small" hidden>Togli le completate</button>
           </section>
         </div>
       </div>

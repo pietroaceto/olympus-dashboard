@@ -437,7 +437,7 @@ document.querySelectorAll("[data-collapse]").forEach((h) => {
   const box = h.parentElement;
   box.classList.toggle("collapsed", !isOpen(key, true));
   const chev = h.querySelector(".chev");
-  if (chev) chev.replaceWith(chevBtn(box, key, true, `Apri/chiudi ${h.textContent.trim().replace(/\s*\(.*$/, "")}`));
+  if (chev) chev.replaceWith(chevBtn(box, key, true, `Apri/chiudi ${h.dataset.label || h.textContent.trim().replace(/\s*\(.*$/, "")}`));
   h.addEventListener("click", () => toggleOpen(box, key, true));
 });
 
@@ -4571,13 +4571,14 @@ async function toggleAssignee(t, uid) {
   }
 }
 
+const todoClear = $("todo-clear"); // si sposta nella riga "Fatte" dell'elenco: va tenuto anche quando non è nella pagina
 function renderTodos() {
   const me = auth.currentUser?.uid;
   const mine = (t) => (t.assignees || []).includes(me);
   const all = [...state.todos];
   const openMine = all.filter((t) => !t.done && mine(t)).length;
   const open = all.filter((t) => !t.done).length;
-  $("todo-count").textContent = all.length ? `(${open}${openMine ? ` · ${openMine} per te` : ""})` : "";
+  $("todo-count").textContent = all.length ? `${open}${openMine ? ` · ${openMine} per te` : ""}` : "";
   // barra sotto (telefono): quante sono da fare; rossa se almeno una è assegnata a te, grigia altrimenti
   const nb = $("nav-todo-badge");
   nb.hidden = !open;
@@ -4591,7 +4592,7 @@ function renderTodos() {
   document.querySelectorAll("#todo-filter [data-f]").forEach((b) => b.classList.toggle("on", b.dataset.f === state.todoFilter));
 
   const items = all.filter((t) => state.todoFilter === "all" || mine(t)).sort((a, b) => Number(a.done) - Number(b.done));
-  $("todo-clear").hidden = !items.some((t) => t.done);
+  todoClear.hidden = !items.some((t) => t.done);
   const rows = items.map((t) => {
     const li = el("li", (t.done ? "done" : "") + (mine(t) ? " mine" : ""));
     li.dataset.id = t.id;
@@ -4607,11 +4608,24 @@ function renderTodos() {
       { icon: "delete", label: "Elimina", onClick: () => editTodos((xs) => xs.filter((y) => y.id !== t.id)) },
     ]), "sm");
     const txt = el("span", "todo-text");
-    txt.append(richText(t.text));
+    // chi è assegnato si vede dall'avatar a destra: nel testo il "@Nome" non si ripete
+    let shown = t.text;
+    (t.assignees || []).forEach((u) => {
+      const n = state.collab[u]?.name;
+      if (n) shown = shown.replace(new RegExp(`\\s*@${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "giu"), "");
+    });
+    txt.append(richText(shown.trim() ? shown.trim() : t.text));
     li.append(cb, txt, who, more);
     return li;
   });
-  const empty = state.todoFilter === "mine" ? "Niente assegnato a te 🎉" : "Niente da fare 🎉";
+  const empty = state.todoFilter === "mine" ? "Niente assegnato a te" : "Niente da fare";
+  // le fatte in fondo, sotto una riga "Fatte N" con il comando per toglierle
+  const nDone = items.filter((t) => t.done).length;
+  if (nDone) {
+    const sep = el("li", "todo-sep");
+    sep.append(el("span", "", `Fatte ${nDone}`), todoClear);
+    rows.splice(rows.length - nDone, 0, sep);
+  }
   $("todo-list").replaceChildren(...(rows.length ? rows : [el("li", "empty", empty)]));
 }
 
@@ -4629,7 +4643,7 @@ $("todo-form").addEventListener("submit", async (e) => {
     pushNotifs(assignees, () => ({ kind: "todo", text, todoId: id }));
   }
 });
-$("todo-clear").addEventListener("click", () => editTodos((xs) => xs.filter((t) => !t.done)));
+todoClear.addEventListener("click", () => editTodos((xs) => xs.filter((t) => !t.done)));
 
 /* ------------------------------------------------------------------ *
  *  Note: etichette colorate sotto i tag @Nome.

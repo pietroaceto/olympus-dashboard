@@ -1845,3 +1845,129 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
   .match-head > .chev-sp { width: 40px; height: 40px; margin: -4px -4px -4px -10px; }
   .match.collapsed .sum-note { margin-left: 8px; }
 }
+
+/* ------------------------------------------------------------------
+   Note generali e cose da fare: stesso linguaggio delle schede partita
+   (titolo con icona e conteggio, riquadri bordati, righe separate da un filo)
+   ------------------------------------------------------------------ */
+.notes h2.sec-head, .todo h2.sec-head { gap: 6px; font-size: .9375rem; font-weight: 600; margin-bottom: 10px; min-height: 32px; }
+.sec-head .sec-ic { font-size: 19px; color: var(--on-surface-var); }
+.sec-head #todo-count { font-weight: 500; }
+.sec-status { margin-left: auto; font-size: .75rem; font-weight: 400; color: var(--on-surface-var); }
+
+/* note: un foglio bordato come gli elenchi delle partite */
+.notes .hl-wrap { border-radius: var(--r-sm); }
+.notes .hl-wrap textarea { border-color: var(--outline-var); border-radius: var(--r-sm); }
+.notes .hl-wrap textarea:hover { border-color: var(--outline); }
+.notes .hl-wrap textarea:focus { border-color: var(--primary); }
+.notes .mentions { margin-top: 10px; gap: 6px; font-size: .75rem; color: var(--on-surface-var); }
+.notes .mention-chip { padding: 2px 10px 2px 2px; font-size: .8125rem; color: var(--on-surface); border: 1px solid var(--outline-var); background: var(--surface); }
+.notes .mention-chip .avatar { width: 22px; height: 22px; font-size: .625rem; }
+.notes .mention-chip.me { background: var(--primary-container); border-color: transparent; }
+
+/* filtro: due pastiglie piccole invece del segmentato grande */
+.seg.chips { border: 0; gap: 6px; overflow: visible; margin-bottom: 10px; }
+.seg.chips button { height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--outline-var); color: var(--on-surface-var); }
+.seg.chips button + button { border-left: 1px solid var(--outline-var); }
+.seg.chips button.on { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; font-weight: 500; }
+
+/* elenco: la riga per aggiungere è la prima riga del riquadro */
+.todo-box { background: var(--surface); border: 1px solid var(--outline-var); border-radius: var(--r-sm); overflow: hidden; }
+#todo-form { margin: 0; gap: 8px; padding: 0 6px 0 12px; min-height: 44px; }
+#todo-form > .material-symbols-outlined { font-size: 20px; color: var(--primary); }
+#todo-form input { border: 0; box-shadow: none; padding: 10px 0; background: transparent; font-size: .875rem; min-width: 0; }
+#todo-form input:focus { box-shadow: none; }
+#todo-form button { flex: none; }
+#todo-form:focus-within { background: color-mix(in srgb, var(--primary) 6%, transparent); }
+#todo-list { max-height: 320px; }
+#todo-list li { gap: 10px; min-height: 44px; padding: 4px 4px 4px 12px; border-radius: 0; border-top: 1px solid var(--outline-var); font-size: .875rem; }
+#todo-list li:hover { background: color-mix(in srgb, var(--on-surface) 4%, transparent); }
+#todo-list li.mine:not(.done) { background: var(--mine-bg); }
+#todo-list li.empty { color: var(--on-surface-var); justify-content: center; }
+#todo-list li .avatars .avatar { width: 24px; height: 24px; font-size: .625rem; }
+#todo-list li .icon-btn.sm { width: 32px; height: 32px; color: var(--on-surface-var); }
+#todo-list li.todo-sep { min-height: 32px; padding: 0 6px 0 12px; background: var(--surface-1); font-size: .75rem; font-weight: 500; color: var(--on-surface-var); }
+#todo-list li.todo-sep:hover { background: var(--surface-1); }
+#todo-list li.todo-sep #todo-clear { margin: 0 0 0 auto; height: 28px; font-size: .75rem; }
+@media (max-width: 760px) {
+  .notes h2.sec-head, .todo h2.sec-head { font-size: 1.0625rem; }
+  #todo-form { min-height: 52px; }
+  #todo-form input { font-size: 1rem; }
+  #todo-list li { min-height: 52px; font-size: .9375rem; }
+  #todo-list li .icon-btn.sm { width: 40px; height: 40px; }
+  .seg.chips button { height: 32px; }
+}
+/* "Aggiungi" compare solo quando c'è del testo: il segnaposto resta leggibile per intero */
+#todo-form:has(input:placeholder-shown) button[type="submit"] { display: none; }
+
+/* cose da fare: spunta tonda, come nelle app di promemoria */
+#todo-list input[type=checkbox] { -webkit-appearance: none; appearance: none; flex: none; width: 22px; height: 22px; margin: 0;
+  border-radius: 50%; border: 2px solid var(--outline); background: transparent center / 14px no-repeat; cursor: pointer;
+  transition: background-color .15s ease-out, border-color .15s ease-out; }
+#todo-list input[type=checkbox]:hover { border-color: var(--primary); }
+#todo-list input[type=checkbox]:checked { background-color: var(--primary); border-color: var(--primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:root[data-theme="dark"] #todo-list input[type=checkbox]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23003731' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#todo-list input[type=checkbox]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+#todo-list li.done .todo-text { text-decoration: none; }
+
+/* ------------------------------------------------------------------
+   Telefono: note e cose da fare come pagine di un'app, non come riquadri
+   ------------------------------------------------------------------ */
+@media (max-width: 760px) {
+  .notes, .todo { background: transparent; box-shadow: none; border: 0; border-radius: 0; padding: 4px 16px 24px; }
+  .notes h2.sec-head, .todo h2.sec-head { pointer-events: none; font-size: 1.75rem; font-weight: 600; letter-spacing: -.01em; margin: 8px 0 14px; min-height: 0; gap: 8px; }
+  .notes h2.sec-head .chev-btn, .todo h2.sec-head .chev-btn, .sec-head .sec-ic { display: none; }
+  .sec-head #todo-count { font-size: 1.75rem; font-weight: 400; color: var(--on-surface-var); }
+  .sec-status { align-self: center; font-size: .8125rem; }
+
+  /* filtro: controllo segmentato a tutta larghezza */
+  .seg.chips { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; margin-bottom: 16px; border-radius: 10px; background: var(--surface-2); }
+  .seg.chips button, .seg.chips button + button { height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--on-surface); font-size: .875rem; font-weight: 500; }
+  .seg.chips button.on { background: var(--surface); color: var(--on-surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 1px 1px rgba(0, 0, 0, .06); }
+  :root[data-theme="dark"] .seg.chips button.on { background: var(--surface-3); }
+
+  /* elenco a gruppi: righe su fondo pieno, angoli tondi solo in cima e in fondo a ogni gruppo */
+  .todo-box { background: transparent; border: 0; border-radius: 0; overflow: visible; padding-bottom: 76px; }
+  #todo-list { gap: 0; }
+  #todo-list li { background: var(--surface-1); border-top: 0; padding: 6px 4px 6px 16px; gap: 14px; min-height: 56px; font-size: 1rem; position: relative; }
+  #todo-list li + li:not(.todo-sep)::before { content: ""; position: absolute; top: 0; left: 52px; right: 0; height: 1px; background: var(--outline-var); }
+  .todo-sep + li::before { display: none; }
+  #todo-list li:first-child, #todo-list .todo-sep + li { border-radius: 14px 14px 0 0; }
+  #todo-list li:last-child, #todo-list li:has(+ .todo-sep) { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
+  #todo-list li:first-child:last-child, #todo-list li:first-child:has(+ .todo-sep), #todo-list .todo-sep + li:last-child { border-radius: 14px; }
+  #todo-list li:hover { background: var(--surface-1); }
+  #todo-list li.mine:not(.done) { background: var(--mine-bg); }
+  #todo-list li.todo-sep, #todo-list li.todo-sep:hover { background: transparent; min-height: 0; padding: 22px 4px 8px 16px; font-size: .8125rem; font-weight: 600;
+    letter-spacing: .04em; text-transform: uppercase; color: var(--on-surface-var); }
+  #todo-list li.todo-sep #todo-clear { text-transform: none; letter-spacing: 0; font-size: .875rem; height: 32px; }
+  #todo-list li.empty { background: transparent; min-height: 120px; color: var(--on-surface-var); }
+  #todo-list input[type=checkbox] { width: 24px; height: 24px; }
+  #todo-list li .avatars .avatar { width: 28px; height: 28px; font-size: .6875rem; }
+
+  /* scrivere: barra in basso, sopra le sezioni, come una chat */
+  #todo-form { position: fixed; z-index: 5; left: 12px; right: 12px; bottom: calc(88px + env(safe-area-inset-bottom)); margin: 0;
+    min-height: 52px; padding: 0 6px 0 16px; border-radius: 26px; background: var(--surface-3);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .16), 0 1px 3px rgba(0, 0, 0, .1); }
+  #todo-form:focus-within { background: var(--surface-3); box-shadow: 0 4px 16px rgba(0, 0, 0, .16), inset 0 0 0 2px var(--primary); }
+  #todo-form > .material-symbols-outlined { display: none; }
+  #todo-form input { font-size: 1rem; padding: 14px 0; }
+  #todo-form button[type="submit"] { height: 40px; padding: 0 16px; border-radius: 20px; background: var(--primary); color: var(--on-primary); font-size: .875rem; }
+  body:not([data-tab="todo"]) #todo-form { display: none; }
+
+  /* note: un foglio pieno, senza bordo */
+  .notes .hl-wrap { background: var(--surface-1); border-radius: 14px; }
+  .notes .hl-wrap textarea, .notes .hl-wrap textarea:hover { border-color: transparent; border-radius: 14px; }
+  .notes .hl-wrap textarea:focus { border-color: transparent; box-shadow: inset 0 0 0 2px var(--primary); }
+  .hl-backdrop, .hl-wrap textarea { font-size: 16px; line-height: 24px; padding: 14px 16px; }
+  .notes .mentions { margin-top: 14px; font-size: .8125rem; }
+}
+@media (max-width: 760px) {
+  /* le righe stanno un gradino sopra lo sfondo della pagina (che è surface-1) */
+  #todo-list li:not(.todo-sep):not(.empty), .notes .hl-wrap { background: var(--surface); }
+  :root[data-theme="dark"] #todo-list li:not(.todo-sep):not(.empty), :root[data-theme="dark"] .notes .hl-wrap { background: var(--surface-2); }
+  #todo-list li.mine:not(.done) { background: var(--mine-bg); }
+  #todo-form, #todo-form:focus-within { background: var(--surface); }
+  :root[data-theme="dark"] #todo-form, :root[data-theme="dark"] #todo-form:focus-within { background: var(--surface-3); }
+}
