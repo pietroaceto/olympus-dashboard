@@ -1769,3 +1769,20 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
   .match.detail .chip:has(.rm-btn) { padding-right: 8px; }
   .match.detail .chip:not(:has(.move-btn)) .rm-btn { right: 2px; }
 }
+
+/* priorità delle partite da completare: piene oggi e domani, tenui nei giorni dopo (pastiglie, badge, "manca N") */
+.tl-match.open .tl-miss, .ctx-tag:not(.urg) { background: var(--warn-container); color: var(--on-warn-container); }
+.tl-col.urg .tl-match.open .tl-miss, .ctx-tag.urg { background: var(--todo-bg); color: var(--todo-fg); }
+.match.open:not(.urg) .badge.cnt.miss { background: var(--warn-container); color: var(--on-warn-container); }
+.match.open.urg .badge.cnt.miss { background: var(--todo-bg); color: var(--todo-fg); }
+/* tema scuro: l'arancio di oggi e domani più acceso, così si distingue da quello dei giorni dopo */
+:root[data-theme="dark"] .tl-col.urg .tl-match.open,
+:root[data-theme="dark"] .match.detail.open.urg { background: color-mix(in srgb, var(--warn) 30%, var(--surface));
+  border-color: var(--warn); }
+:root[data-theme="dark"] .tl-match.open:not(.tl-col.urg *),
+:root[data-theme="dark"] .match.detail.open:not(.urg) { background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
+@media (max-width: 760px) {
+  :root[data-theme="dark"] .match.open.urg:not(.selected) { background: color-mix(in srgb, var(--warn) 30%, var(--surface));
+    box-shadow: var(--e1), inset 0 0 0 1px var(--warn); }
+  :root[data-theme="dark"] .match.open:not(.urg):not(.selected) { background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
+}

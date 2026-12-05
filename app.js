@@ -2447,6 +2447,13 @@ function tlCard(m) {
  *  - "N liberi" di un giorno: disponibili e indisponibili (ci si trascina dentro)
  *  - altrimenti: cosa c'è da fare questa settimana
  * ------------------------------------------------------------------ */
+// "Oggi" o "Domani" al posto della data, per le partite più vicine (altrimenti null)
+function relDay(date) {
+  if (date === todayStr) return "Oggi";
+  if (date === fmt(addDays(parse(todayStr), 1))) return "Domani";
+  return null;
+}
+
 function renderCtx() {
   const head = $("ctx-head"), body = $("ctx-body");
   if (isMobile()) { head.replaceChildren(); body.replaceChildren(); return; }
@@ -2465,7 +2472,7 @@ function renderCtx() {
     const h2 = el("h2", "ctx-match-title");
     h2.append(el("span", "", sel.time), el("span", `badge type-${sel.type}`, t.label));
     const sub = el("div", "ctx-sub");
-    sub.append(el("p", "", `${capFirst(fmtWeekday.format(d))} ${fmtDayMonth.format(d)} · 90 min`), matchActs(sel));
+    sub.append(el("p", "", `${relDay(sel.date) || `${capFirst(fmtWeekday.format(d))} ${fmtDayMonth.format(d)}`} · 90 min`), matchActs(sel));
     head.replaceChildren(el("div", "ctx-title"), close(() => selectMatch(sel.id)));
     head.firstChild.append(h2, sub);
     body.replaceChildren(matchCard(sel, true, true));
@@ -2527,11 +2534,13 @@ function renderCtx() {
       r.type = "button";
       r.title = here ? "Seleziona: il pannello mostra i giocatori compatibili" : "Apri la settimana di questa partita";
       const when = el("span", "ctx-when");
-      when.append(el("b", "", m.time), document.createTextNode(`${fmtWeekday.format(parse(m.date))} ${parse(m.date).getDate()}`));
+      when.append(el("b", "", m.time), document.createTextNode(relDay(m.date) || `${fmtWeekday.format(parse(m.date))} ${parse(m.date).getDate()}`));
       const main = el("span", "ctx-main");
       main.append(el("span", "ctx-l1", (TYPES[m.type] || TYPES.X).label),
         el("span", "ctx-l2", m.players.length ? m.players.map((x) => state.players.get(x)?.cognome || "?").join(", ") : "ancora nessuno"));
-      r.append(when, main, el("span", "ctx-tag", `manca ${4 - m.players.length}`));
+      // pieno se è oggi o domani, tenue se c'è ancora tempo (come nella settimana)
+      const soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1));
+      r.append(when, main, el("span", "ctx-tag" + (soon ? " urg" : ""), `manca ${4 - m.players.length}`));
       const wm = here && matchById(m.id);
       r.addEventListener("click", () => (wm ? selectMatch(m.id) : openMatchWeek(m)));
       if (wm) matchDropTarget(r, wm);
