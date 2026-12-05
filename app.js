@@ -2678,8 +2678,9 @@ function matchSummary(m) {
 function matchCard(m, ex = false, detail = false) {
   const t = TYPES[m.type] || TYPES.X;
   const key = `${detail ? "d" : ex ? "x" : ""}match:${m.id}`;
-  const def = true; // aperta di default: nella settimana si vede subito chi gioca
   const full = m.players.length >= 4;
+  // aperta di default; al telefono le complete partono chiuse (basta il riassunto), si aprono col tocco
+  const def = !(full && !ex && !detail && isMobile());
   const soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1)); // oggi o domani: da completare con urgenza
   const card = el("div", `match ${full ? "full" : isGone(m) ? "gone" : "open"}${!full && soon ? " urg" : ""}${m.id === state.selectedMatchId ? " selected" : ""}`);
   card.dataset.id = m.id;
