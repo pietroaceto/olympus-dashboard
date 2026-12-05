@@ -2144,11 +2144,11 @@ function renderOpenList() {
   const parts = [];
   const free = open.reduce((n, m) => n + 4 - m.players.length, 0);
   const head = el("header", "oq-title");
-  head.append(el("h2", "", "Da completare"));
+  head.append(el("h2", "", "Da fare"));
   // REDESIGN v4: riga di stato «5 partite · 15 posti liberi · 3 da fare» (le cose da fare aperte del filtro attivo)
   const sumBits = [];
   if (open.length) sumBits.push(`${open.length} partit${open.length === 1 ? "a" : "e"}`, `${free} post${free === 1 ? "o libero" : "i liberi"}`);
-  if (dfd.count) sumBits.push(`${dfd.count} da fare`);
+  if (dfd.count) sumBits.push(`${dfd.count} promemoria`);
   const allClear = !open.length && !dfd.totalOpen;
   head.append(el("p", "oq-sum", sumBits.length ? sumBits.join(" · ") : "Tutto organizzato"));
   parts.push(head);
@@ -2157,7 +2157,7 @@ function renderOpenList() {
     e.append(icon("task_alt"), el("strong", "", "Tutto organizzato"), el("span", "", "Nessuna partita da completare e niente da fare."));
     const add = el("button", "oq-link df-addlink");
     add.type = "button";
-    add.append(icon("add"), el("span", "", "Aggiungi cosa da fare"));
+    add.append(icon("add"), el("span", "", "Aggiungi promemoria"));
     add.addEventListener("click", () => openTodoSheet());
     e.append(add);
     parts.push(e);
@@ -2165,7 +2165,7 @@ function renderOpenList() {
   const dfGroup = () => {
     if (!dfd.totalOpen) return null; // niente da fare aperto: il gruppo non compare
     const grp = el("section", "df-group");
-    grp.setAttribute("aria-label", "Da fare");
+    grp.setAttribute("aria-label", "Promemoria");
     const h = el("div", "df-head"), box = el("div", "df-list");
     grp.append(h, box);
     dfFill(h, box, dfd, false);
@@ -2191,7 +2191,7 @@ function renderOpenList() {
   if (!allClear && !dfd.totalOpen) {
     const add = el("button", "oq-link df-addlink");
     add.type = "button";
-    add.append(icon("add"), el("span", "", "Aggiungi cosa da fare"));
+    add.append(icon("add"), el("span", "", "Aggiungi promemoria"));
     add.addEventListener("click", () => openTodoSheet());
     parts.push(add);
   }
@@ -4917,7 +4917,7 @@ function dfDoneRow(t) {
 function dfSeg() {
   const seg = el("div", "df-seg");
   seg.setAttribute("role", "group");
-  seg.setAttribute("aria-label", "Quali cose da fare");
+  seg.setAttribute("aria-label", "Quali promemoria");
   [["mine", "Mie"], ["all", "Tutte"]].forEach(([k, lb]) => {
     const b = el("button", state.dfScope === k ? "on" : "", lb);
     b.type = "button";
@@ -4934,7 +4934,7 @@ function dfSeg() {
 }
 // riempie intestazione e righe del gruppo (telefono: al massimo 4 righe e «Vedi tutte»; PC: tutte)
 function dfFill(headBox, listBox, d, pc) {
-  const h = el("h3", "", "Da fare");
+  const h = el("h3", "", "Promemoria");
   if (pc) h.append(el("span", "muted", ` ${d.count}`));
   headBox.replaceChildren(h, dfSeg());
   const rows = [];
@@ -4969,7 +4969,7 @@ function dfFill(headBox, listBox, d, pc) {
   if (!pc) {
     const add = el("button", "df-add");
     add.type = "button";
-    add.append(icon("add"), el("span", "", "Aggiungi cosa da fare"));
+    add.append(icon("add"), el("span", "", "Aggiungi promemoria"));
     add.addEventListener("click", () => openTodoSheet());
     rows.push(add);
   }
@@ -4980,7 +4980,7 @@ let dfPc = null;
 function dfPcSection() {
   if (!dfPc) {
     const sec = el("section", "df-group df-pc");
-    sec.setAttribute("aria-label", "Da fare");
+    sec.setAttribute("aria-label", "Promemoria");
     dfPc = { sec, head: el("div", "df-head"), list: el("div", "df-list") };
     sec.append(dfPc.head, dfPc.list, $("todo-form"));
   }

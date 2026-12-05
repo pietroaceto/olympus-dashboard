@@ -895,7 +895,10 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
 
   /* elenco giocatori a tutta pagina */
   .panel { position: static; max-height: none; box-shadow: none; background: transparent; padding: 4px 0; }
-  .panel > h2.col-head { pointer-events: none; padding: 0 4px; font-size: 1.25rem; font-weight: 500; }
+  .panel > h2.col-head { pointer-events: none; padding: 6px 4px 6px; font-size: 2.125rem; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
+  .panel > h2.col-head #players-count { font-weight: 400; color: var(--on-surface-var); }
+  /* il titolo prima di tutto (anche prima di «Livelli da rivedere»); testo a 16px dal bordo come gli altri titoli */
+  .panel > h2.col-head { order: -1; padding-left: 8px; }
   .panel > h2 .chev-btn, .panel .hint { display: none; }
   #players-list { max-height: none; overflow: visible; gap: 6px; }
   /* scheda giocatore: nome ben leggibile (17 come il testo di iOS), riga sotto a 13, tutte alte uguali */
@@ -1917,9 +1920,11 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
    ------------------------------------------------------------------ */
 @media (max-width: 760px) {
   .notes, .todo { background: transparent; box-shadow: none; border: 0; border-radius: 0; padding: 4px 16px 24px; }
-  .notes h2.sec-head, .todo h2.sec-head { pointer-events: none; font-size: 1.75rem; font-weight: 600; letter-spacing: -.01em; margin: 8px 0 14px; min-height: 0; gap: 8px; }
+  /* titoli delle pagine al telefono: tutti come «Da fare» (grande, scuro); il numero accanto resta grigio e leggero */
+  .notes h2.sec-head, .todo h2.sec-head { pointer-events: none; font-size: 2.125rem; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; margin: 6px 0 14px; min-height: 0; gap: 8px; }
+  .notes h2.sec-head { margin-left: -8px; } /* testo del titolo a 16px dal bordo, come «Da fare» e «Giocatori» */
   .notes h2.sec-head .chev-btn, .todo h2.sec-head .chev-btn, .sec-head .sec-ic { display: none; }
-  .sec-head #todo-count { font-size: 1.75rem; font-weight: 400; color: var(--on-surface-var); }
+  .sec-head #todo-count { font-size: inherit; font-weight: 400; color: var(--on-surface-var); }
   .sec-status { align-self: center; font-size: .8125rem; }
 
   /* filtro: controllo segmentato a tutta larghezza */
