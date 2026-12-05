@@ -2380,6 +2380,13 @@ function tlCard(m) {
     for (let k = m.players.length; k < 4; k++) slots.append(emptyRow(free[k - m.players.length] || "")); // i posti restano liberi finché nessuno conferma
   }
   c.append(slots);
+  // giocata e completa: risultato e voto di equilibrio in una riga, senza aprire il pannello
+  if (full && m.date <= todayStr && ((m.sets || []).length || m.rating)) {
+    const r = el("div", "tl-res");
+    if ((m.sets || []).length) r.append(el("span", "tl-sets", m.sets.map((x) => `${x.a}-${x.b}`).join(" ")));
+    if (m.rating) { const st = el("span", "tl-rt"); st.title = "Voto di equilibrio"; st.append(icon("star"), String(m.rating)); r.append(st); }
+    c.append(r);
+  }
   // contattati (in attesa di risposta): sotto i posti, chiusi in una riga che si apre con la freccia.
   // Tutta la zona accetta il trascinamento: un giocatore della partita torna tra i contattati
   const ctZone = el("div", "tl-ct");
@@ -2637,6 +2644,37 @@ function matchActs(m) {
   return acts;
 }
 
+// Riassunto di una partita completa a scheda chiusa: coppie (o i quattro cognomi) e risultato
+function matchSummary(m) {
+  const box = el("div", "match-sum");
+  const nm = (id) => {
+    const p = state.players.get(id);
+    const s = el("span", `ms-p sex-${p ? p.sesso : "M"}`);
+    if (m.type === "X") s.append(el("span", "ms-dot"));
+    s.append(document.createTextNode(p ? p.cognome : "?"));
+    return s;
+  };
+  const w = matchWinner(m);
+  if (teamsComplete(m)) {
+    const line = el("div", "ms-line ms-teams");
+    TEAMS.forEach((tm, i) => {
+      if (i) line.append(el("span", "ms-vs", "vs"));
+      const pr = el("span", "ms-pair" + (w === tm ? " won" : ""));
+      teamIds(m, tm).forEach((id, k) => { if (k) pr.append(el("span", "ms-sep", "–")); pr.append(nm(id)); });
+      if (w === tm) pr.append(icon("emoji_events", "ms-win"));
+      line.append(pr);
+    });
+    box.append(line);
+    const sets = m.sets || [];
+    if (sets.length) box.append(el("div", "ms-line ms-score", sets.map((x) => `${x.a}-${x.b}`).join("  ")));
+  } else {
+    const line = el("div", "ms-line");
+    m.players.forEach((id, k) => { if (k) line.append(el("span", "ms-sep", "·")); line.append(nm(id)); });
+    box.append(line);
+  }
+  return box;
+}
+
 function matchCard(m, ex = false, detail = false) {
   const t = TYPES[m.type] || TYPES.X;
   const key = `${detail ? "d" : ex ? "x" : ""}match:${m.id}`;
@@ -2645,7 +2683,8 @@ function matchCard(m, ex = false, detail = false) {
   const soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1)); // oggi o domani: da completare con urgenza
   const card = el("div", `match ${full ? "full" : isGone(m) ? "gone" : "open"}${!full && soon ? " urg" : ""}${m.id === state.selectedMatchId ? " selected" : ""}`);
   card.dataset.id = m.id;
-  card.classList.toggle("collapsed", !isOpen(key, def));
+  // si chiudono solo le complete: quelle da organizzare restano sempre aperte
+  card.classList.toggle("collapsed", full && !isOpen(key, def));
 
   // intestazione sempre visibile: orario, tipo, posti occupati, contattati
   const head = el("div", "match-head col-head");
@@ -2672,7 +2711,7 @@ function matchCard(m, ex = false, detail = false) {
   const status = full ? badge("cnt done", "check", "", "Completa") : badge("cnt miss", "", `–${miss}`, `Mancano ${miss} giocator${miss === 1 ? "e" : "i"}`);
   if (m.contacted.length) pick.append(badge("ct", "call", String(m.contacted.length), "Contattati"));
   if (m.rating) pick.append(badge("rt", "star", String(m.rating), "Voto di equilibrio"));
-  head.append(chevBtn(card, key, def, `Apri/chiudi la partita delle ${m.time}`), pick);
+  head.append(full ? chevBtn(card, key, def, `Apri/chiudi la partita delle ${m.time}`) : el("span", "chev-sp"), pick);
   // nota: nella settimana solo l'icona (testo al passaggio del mouse), clic = apri
   // azioni a vista (niente menu ⋮), da sinistra: copia, nota, elimina, modifica.
   // Nelle colonne strette della settimana al PC solo la nota, se c'è: il resto è nel pannello della partita (clic sulla scheda).
@@ -2682,6 +2721,11 @@ function matchCard(m, ex = false, detail = false) {
   else if (wide) head.append(matchActs(m));
   else if (m.nota) head.append(noteBtn(m));
   head.append(status);
+  // nota presente: a scheda chiusa un segno (si legge aprendola)
+  if (m.nota) { const n = icon("sticky_note_2", "sum-note"); n.title = "C'è una nota"; pick.append(n); }
+
+  // completa e chiusa: riassunto da leggere al posto delle azioni (giocatori, coppie, risultato)
+  const sum = full ? matchSummary(m) : null;
 
   // corpo: slot dei giocatori e lista dei contattati
   const body = el("div", "match-body col-body");
@@ -2746,11 +2790,14 @@ function matchCard(m, ex = false, detail = false) {
   if (played && full) body.append(ratingBox(m));
   // giocata e completa: i contattati non servono più (se ce n'è qualcuno restano visibili)
   if (!(played && full && !m.contacted.length)) body.append(contactedBox(m, ex));
-  card.append(head, body);
+  card.append(head, ...(sum ? [sum] : []), body);
 
   if (detail) card.classList.add("detail");
-  // selezione = filtro giocatori compatibili
-  if (!detail) card.addEventListener("click", () => selectMatch(m.id));
+  // selezione = filtro giocatori compatibili; completa e chiusa: il tocco la apre
+  if (!detail) card.addEventListener("click", () => {
+    if (sum && card.classList.contains("collapsed")) toggleOpen(card, key, def);
+    else selectMatch(m.id);
+  });
   hoverExpand(card, key);
   matchDropTarget(card, m);
   return card;

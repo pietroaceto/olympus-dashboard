@@ -1810,3 +1810,38 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
 @media (max-width: 760px) {
   .match .rating { margin: 12px 0 0 4px; }
 }
+
+/* partita completa chiusa: riassunto da leggere, niente azioni */
+.match-sum, .match .sum-note { display: none; }
+.match.collapsed .match-sum { display: grid; gap: 2px; padding: 0 4px 2px 32px; cursor: pointer; }
+.match.collapsed.full .match-acts { display: none; }
+.match.collapsed .sum-note { display: inline-block; font-size: 16px; color: var(--star); font-variation-settings: "FILL" 1; }
+.ms-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 2px; font-size: .875rem; color: var(--on-surface); line-height: 1.35; }
+.ms-sep, .ms-vs { color: var(--on-surface-var); }
+.ms-vs { font-size: .75rem; margin: 0 2px; }
+.ms-pair { display: inline-flex; align-items: center; gap: 5px; }
+.ms-pair.won { font-weight: 600; }
+.ms-win { font-size: 16px; color: var(--star); font-variation-settings: "FILL" 1; }
+.ms-p { display: inline-flex; align-items: center; gap: 4px; }
+.ms-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--male); }
+.ms-p.sex-F .ms-dot { background: var(--female); }
+.ms-score { font-size: .8125rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; letter-spacing: .02em; word-spacing: .4em; }
+@media (max-width: 760px) {
+  .match.collapsed .match-sum { padding: 0 4px 2px 36px; }
+  .ms-line { font-size: .9375rem; }
+}
+/* tocco: il cerchio della freccia non resta acceso dopo averla premuta */
+@media (hover: none) { button.chev-btn:hover { background: transparent; } }
+
+/* settimana al PC: risultato e voto sotto i giocatori delle partite giocate */
+.tl-res { display: flex; align-items: center; gap: 6px; padding: 3px 2px 0; margin-top: 1px; border-top: 1px solid var(--outline-var);
+  font-size: .6875rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+.tl-rt { margin-left: auto; display: inline-flex; align-items: center; gap: 1px; color: var(--on-surface); font-weight: 500; }
+.tl-rt .material-symbols-outlined { font-size: 13px; color: var(--star); font-variation-settings: "FILL" 1; }
+/* partite da organizzare: niente freccia, ma lo stesso spazio così gli orari restano in colonna */
+.match-head > .chev-sp { flex: none; width: 24px; height: 24px; margin-top: 2px; }
+.match.collapsed .sum-note { margin-left: 6px; }
+@media (max-width: 760px) {
+  .match-head > .chev-sp { width: 40px; height: 40px; margin: -4px -4px -4px -10px; }
+  .match.collapsed .sum-note { margin-left: 8px; }
+}
