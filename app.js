@@ -741,7 +741,8 @@ function subscribeNotes() {
 // sotto il foglio: chi ha scritto per ultimo e quando (le note sono condivise)
 function renderNotesMeta(d) {
   const p = $("notes-meta");
-  const ts = d?.updatedAt?.toMillis ? d.updatedAt.toMillis() : d?.updatedAt;
+  const raw = d?.updatedAt?.toMillis ? d.updatedAt.toMillis() : d?.updatedAt;
+  const ts = Number.isFinite(raw) ? raw : null; // appena salvato l'orario del server non c'è ancora
   const who = d?.updatedBy ? (Object.values(state.collab).find((c) => c.email === d.updatedBy)?.name || d.updatedBy.split("@")[0]) : "";
   p.textContent = ts || who ? `Modificata${who ? ` da ${who}` : ""}${ts ? ` · ${noteWhen(ts)}` : ""}` : "";
   p.hidden = !p.textContent;
@@ -4876,12 +4877,14 @@ function renderBell() {
   badge.hidden = !unread;
   badge.textContent = unread > 99 ? "99+" : String(unread);
   $("notif-btn").title = unread ? `${unread} notifiche non lette` : "Notifiche";
-  // telefono: menzioni nelle note non ancora viste = numero rosso su "Note"; aprendo la scheda si segnano come lette
+  // telefono: finché il tuo @Nome è nelle note generali, "@" rosso su "Note" (sparisce quando il tag viene tolto).
+  // Aprendo la scheda la notifica della campanella si segna come letta, il segno in basso resta.
   const noteIds = visibleNotifs().filter((n) => !n.read && n.kind === "note").map((n) => n.id);
+  const tagged = mentionsIn(state.notesText || "").has(auth.currentUser?.uid);
   const nb = $("nav-notes-badge");
-  nb.hidden = !noteIds.length;
-  nb.textContent = String(noteIds.length);
-  nb.closest("button").setAttribute("aria-label", noteIds.length ? `Note: ti hanno menzionato` : "Note");
+  nb.hidden = !tagged;
+  nb.textContent = "@";
+  nb.closest("button").setAttribute("aria-label", tagged ? "Note: ti hanno menzionato" : "Note");
   if (noteIds.length && state.tab === "notes" && window.matchMedia("(max-width: 760px)").matches) markRead(noteIds);
   $("notif-btn").querySelector(".material-symbols-outlined").textContent = unread ? "notifications_active" : "notifications";
   if ($("notif-panel").matches(":popover-open")) renderNotifPanel();
