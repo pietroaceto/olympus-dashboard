@@ -1711,8 +1711,61 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
 .st-gone { color: var(--on-surface-var); }
 .tl-match.gone .tl-miss, .match.gone .badge.cnt.miss { background: var(--surface-3); color: var(--on-surface-var); }
 .match.gone button.slot-miss { background: var(--surface-1); color: var(--on-surface-var); font-weight: 400; }
-.match.gone .sx-pill { background: var(--outline); }
 .match.gone .match-warn { color: var(--on-surface-var); }
 @media (min-width: 761px) {
   .match.detail.gone, .match.detail.gone.selected { background: var(--surface-1); }
+}
+
+/* pannello al PC: le azioni finiscono sotto la ✕, allineate al bordo destro */
+@media (min-width: 761px) {
+  .ctx-head:has(.ctx-match-title) { position: relative; }
+  .ctx-head:has(.ctx-match-title) > .ctx-close { position: absolute; top: 0; right: 0; }
+  .ctx-title h2.ctx-match-title { padding-right: 40px; min-height: 32px; }
+  .ctx-sub .match-acts { margin: 0; }
+}
+/* pannello al PC, partita con le coppie: per ogni coppia una riga d'intestazione (lettera, livello, vittoria,
+   precedenti; pollici a destra) sopra i due giocatori, invece della colonna stretta che lasciava spazi vuoti */
+@media (min-width: 761px) {
+  .match.detail .teams { gap: 10px; }
+  .match.detail .team { display: flex; flex-direction: column; gap: 4px; }
+  .match.detail .team + .sr-only + .team { padding-top: 10px; }
+  .match.detail .team-tag { flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; min-height: 30px;
+    padding: 0 0 0 2px; background: transparent; color: var(--on-surface-var); font-size: .8125rem; line-height: 1; }
+  .match.detail .team-info { display: flex; align-items: center; gap: 8px; order: 1; }
+  .match.detail .team-extra { display: contents; }
+  .match.detail .team-letter { order: 0; } .match.detail .team-lv { order: 1; } .match.detail .team-tag .team-win { order: 2; margin-right: -4px; }
+  .match.detail .team-rec { order: 4; } .match.detail .team-tag .team-fav { order: 5; }
+  .match.detail .team-votes { display: flex; order: 2; margin-left: auto; gap: 2px; }
+  .match.detail .team-letter { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--surface-3); color: var(--on-surface); font-size: .8125rem; }
+  .match.detail .team-lv::before { content: "livello "; font-weight: 400; }
+  .match.detail .team-rec::after { content: " insieme"; font-weight: 400; }
+  .match.detail .team-tag .team-win { font-size: 18px; }
+  .match.detail .team.won .team-tag { background: transparent; color: var(--ok); }
+  .match.detail .team.won .team-letter { background: var(--ok-container); color: var(--on-ok-container); }
+  .match.detail .team.won .team-info::after { content: "vince"; order: 3; font-weight: 500; }
+  .match.detail .team-tag .team-fav { font-size: 16px; }
+  .match.detail .team-tag button.team-vote { width: 30px; height: 30px; border-radius: 50%; }
+  .match.detail .team-tag button.team-vote .material-symbols-outlined { font-size: 18px; }
+  /* risultato in evidenza, "Togli le coppie" discreto, voto di equilibrio in fondo */
+  .match.detail .score-line { font-size: .8125rem; margin: 0 0 10px; }
+  .match.detail .score-sets { font-size: 1rem; }
+  .match.detail button.split-btn.unsplit { align-self: flex-start; border: 0; background: transparent; color: var(--on-surface-var);
+    height: 28px; padding: 0 6px; font-weight: 400; }
+  .match.detail .rating { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--outline-var); }
+}
+/* al PC le azioni su ogni giocatore (sposta, togli) compaiono al passaggio del mouse */
+@media (min-width: 761px) and (hover: hover) {
+  /* nascoste non occupano posto: lato e livello restano tutti allineati a destra; al passaggio compaiono sopra */
+  .match.detail .chip { position: relative; }
+  .match.detail .chip :is(.move-btn, .rm-btn) { position: absolute; top: 50%; transform: translateY(-50%); margin: 0;
+    opacity: 0; pointer-events: none; transition: opacity .12s; background: var(--surface-1); }
+  .match.detail .chip .rm-btn { right: 4px; }
+  .match.detail .chip .move-btn { right: 36px; }
+  .match.detail .chip .move-btn + .rm-btn { right: 4px; }
+  .match.detail .chip:hover .chip-level, .match.detail .chip:focus-within .chip-level,
+  .match.detail .chip:has(.move-btn):hover .chip-side, .match.detail .chip:has(.move-btn):focus-within .chip-side { visibility: hidden; }
+  .match.detail .chip:hover :is(.move-btn, .rm-btn), .match.detail .chip:focus-within :is(.move-btn, .rm-btn) { opacity: 1; pointer-events: auto; }
+  .match.detail .chip:has(.rm-btn) { padding-right: 8px; }
+  .match.detail .chip:not(:has(.move-btn)) .rm-btn { right: 2px; }
 }

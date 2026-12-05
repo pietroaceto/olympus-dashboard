@@ -2672,7 +2672,7 @@ function matchCard(m, ex = false, detail = false) {
     const w = el("div", "match-warn");
     w.append(icon("event_busy"), document.createTextNode(`Giocata incompleta: era ${m.players.length}/4`));
     body.append(w);
-  } else if (played && full) body.append(ratingBox(m));
+  }
   if (played && teamsComplete(m)) body.append(scoreLine(m));
 
   if (m.nota) {
@@ -2706,7 +2706,10 @@ function matchCard(m, ex = false, detail = false) {
     h.append(icon("history"), document.createTextNode(txt));
     body.append(h);
   }
-  body.append(contactedBox(m, ex));
+  // equilibrio: si vota dopo aver visto risultato e coppie
+  if (played && full) body.append(ratingBox(m));
+  // giocata e completa: i contattati non servono più (se ce n'è qualcuno restano visibili)
+  if (!(played && full && !m.contacted.length)) body.append(contactedBox(m, ex));
   card.append(head, body);
 
   if (detail) card.classList.add("detail");
