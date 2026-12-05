@@ -481,6 +481,12 @@ function renderUserName() {
   const box = $("user-email");
   box.textContent = name || u.email;
   box.title = `${u.email}\nImpostazioni: come aprire WhatsApp`;
+  // TOPBAR v5: cerchio con le iniziali (come gli avatar dei collaboratori)
+  const av = $("avatar-btn");
+  av.textContent = initials(name || u.email);
+  // TOPBAR v5: finché i collaboratori non sono arrivati colorIdx ricadrebbe su un colore calcolato dall'uid (diverso da quello salvato): fondo neutro, poi il colore vero, una volta sola
+  if (state.collab[u.uid] && Number.isInteger(state.collab[u.uid].color)) paint(av, u.uid);
+  else { av.style.background = "var(--surface-3)"; av.style.color = "var(--on-surface-var)"; av.style.removeProperty("--tag-bg"); }
 }
 const onErr = (err) => { console.error(err); toast("Errore di lettura dati: " + explain(err), 9000); };
 
@@ -1989,6 +1995,11 @@ function render() {
   $("week-label").textContent = `${fmtDayMonth.format(s)} – ${fmtDayMonth.format(e)} ${e.getFullYear()}`;
   const ws = matchesStatus(state.matches);
   $("week-status").replaceChildren(...(ws ? [ws] : []));
+  // TOPBAR v5: riga di stato sotto «Settimana» (senza anno) e pastiglia «Oggi» solo se la settimana non contiene oggi
+  $("wh-sub").replaceChildren(document.createTextNode(`${fmtDayMonth.format(s)} – ${fmtDayMonth.format(e)}`),
+    ...(ws ? [document.createTextNode(" · "), ...[...ws.childNodes].map((n) => n.cloneNode(true))] : []));
+  $("wh-today").hidden = dates.includes(todayStr);
+  requestAnimationFrame(updateTopbar);
   renderDays(dates);
   renderCtx();
   renderPlayers();
@@ -5508,14 +5519,49 @@ document.querySelectorAll("#squad-seg [data-tab]").forEach((b) => b.addEventList
 setTab(state.tab);
 
 /* Menu ⋮ in alto: collaboratori, WhatsApp, pulizia ed esci (cose che si usano di rado), al PC e al telefono */
-$("more-btn").addEventListener("click", () => openMenu($("more-btn"), [
-  { icon: "account_circle", label: [state.collab[auth.currentUser?.uid]?.name, auth.currentUser?.email].filter(Boolean).join(" · ") || "Account", onClick: () => {} },
-  { icon: "group", label: "Collaboratori", onClick: () => $("collab-btn").click() },
-  { icon: "sports_tennis", label: "Allenatori Playtomic", onClick: () => openPtDialog() },
-  { icon: "chat", label: "Come aprire WhatsApp", onClick: () => openWaModeMenu($("more-btn")) },
-  { icon: "cleaning_services", label: "Pulizia dati vecchi", onClick: () => $("cleanup").click() },
-  { icon: "logout", label: "Esci", onClick: () => signOut(auth) },
-]));
+// TOPBAR v5: lo stesso menu si apre dal cerchio avatar (telefono e PC), con in più la voce del tema
+function openAccountMenu(anchor) {
+  const dark = document.documentElement.dataset.theme === "dark";
+  openMenu(anchor, [
+    { icon: "account_circle", label: [state.collab[auth.currentUser?.uid]?.name, auth.currentUser?.email].filter(Boolean).join(" · ") || "Account", onClick: () => {} },
+    { icon: dark ? "light_mode" : "dark_mode", label: dark ? "Tema chiaro" : "Tema scuro", onClick: () => $("theme-btn").click() },
+    { icon: "group", label: "Collaboratori", onClick: () => $("collab-btn").click() },
+    { icon: "sports_tennis", label: "Allenatori Playtomic", onClick: () => openPtDialog() },
+    { icon: "chat", label: "Come aprire WhatsApp", onClick: () => openWaModeMenu(anchor) },
+    { icon: "cleaning_services", label: "Pulizia dati vecchi", onClick: () => $("cleanup").click() },
+    { icon: "logout", label: "Esci", onClick: () => signOut(auth) },
+  ]);
+}
+$("more-btn").addEventListener("click", () => openAccountMenu($("avatar-btn")));
+$("avatar-btn").addEventListener("click", () => openAccountMenu($("avatar-btn")));
+
+/* TOPBAR v5: barra in alto che cambia con lo scorrimento (classe «scrolled» sul body) e titolo piccolo al centro (telefono) */
+const TB_TITLES = { open: "Da fare", week: "Settimana", players: "Giocatori", notes: "Note", todo: "Promemoria" };
+const TB_BIG = { open: "#open-list .oq-title h2", week: "#wh-title", players: "#players-panel > h2.col-head", notes: ".notes h2.sec-head", todo: ".todo h2.sec-head" };
+function updateTopbar() {
+  const lay = document.querySelector("#app > .layout");
+  const y = isMobile() ? (lay ? lay.scrollTop : 0) : window.scrollY;
+  document.body.classList.toggle("scrolled", y > 4);
+  // TOPBAR v5b: striscia dei giorni appiccicata sotto la barra → il filo lo porta lei, non la barra
+  const ds = $("day-strip");
+  document.body.classList.toggle("strip-stuck", isMobile() && state.tab === "week" && ds.getBoundingClientRect().height > 0 && ds.getBoundingClientRect().top <= $("app").querySelector(".topbar").getBoundingClientRect().bottom + 1);
+  const tb = $("tb-title");
+  let show = false;
+  if (isMobile()) {
+    const big = document.querySelector(TB_BIG[state.tab] || "");
+    const barBottom = $("app").querySelector(".topbar").getBoundingClientRect().bottom;
+    const br = big && big.getBoundingClientRect();
+    show = !!br && br.height > 0 && br.bottom < barBottom + 4; // titolo nascosto o non ancora disegnato: niente titolo piccolo
+  }
+  tb.textContent = TB_TITLES[state.tab] || "";
+  tb.classList.toggle("on", show);
+}
+document.querySelector("#app > .layout").addEventListener("scroll", updateTopbar, { passive: true });
+addEventListener("scroll", updateTopbar, { passive: true });
+addEventListener("resize", updateTopbar);
+new MutationObserver(updateTopbar).observe(document.body, { attributes: true, attributeFilter: ["data-tab"] });
+$("wh-today").addEventListener("click", () => $("today-week").click());
+updateTopbar();
 
 /* Striscia dei giorni: un giorno alla volta, frecce per la settimana */
 function renderDayStrip(dates) {

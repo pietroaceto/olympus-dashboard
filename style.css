@@ -2329,3 +2329,87 @@ button.df-row.auto > .material-symbols-outlined:last-child { color: var(--on-sur
   button.tlq-pill.g0.on, button.tlq-pill.g1.on { background: var(--urg-fill); color: var(--on-urg-fill); }
   button.tlq-pill:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 }
+
+/* ===== Barra in alto 2026-12: telefono da app (titolo piccolo, avatar, settimana nella sua scheda), PC con capsula ‹ Oggi › (ex topbar.css) ===== */
+/* TOPBAR v5: barra in alto rifatta (telefono e PC). Caricato dopo style.css. */
+:root { --tb-hairline: var(--outline-var); --tb-glass: color-mix(in srgb, var(--surface-1) 78%, transparent); --tb-h: 64px; }
+
+/* comune: elementi che stanno solo nel menu dell'avatar */
+#theme-btn, #user-email, #more-btn, #collab-btn, #cleanup, #logout { display: none !important; }
+
+.topbar { background: var(--surface-1); box-shadow: none; border-bottom: 1px solid transparent; flex-wrap: nowrap; min-height: var(--tb-h); }
+body.scrolled .topbar { border-bottom-color: var(--tb-hairline); }
+.topbar .left, .topbar .right { flex-wrap: nowrap; min-width: 0; }
+.topbar .left { gap: 20px; flex: 1 1 auto; }
+.topbar .right { gap: 8px; flex: none; }
+.tb-title { display: none; }
+
+/* cerchio avatar */
+.avatar-btn { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+  font: 700 .875rem/1 Roboto, system-ui, sans-serif; letter-spacing: .02em; border: 0; cursor: pointer; }
+.avatar-btn:focus-visible, .topbar button:focus-visible, .wh-today:focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 55%, transparent); outline-offset: 2px; }
+
+/* PC: capsula della settimana */
+.weeknav { gap: 14px; white-space: nowrap; }
+.wk-pill { display: inline-flex; align-items: center; gap: 0; height: 40px; padding: 0 2px; border-radius: 999px; background: var(--surface-2); }
+.wk-pill .icon-btn { width: 36px; height: 36px; }
+.wk-pill #today-week { height: 36px; padding: 0 14px; border: 0; background: transparent; color: var(--primary); font-weight: 600; border-radius: 999px; }
+.wk-pill #today-week:hover { background: var(--surface-3); }
+.weeknav #week-label { margin: 0; font-size: 1.125rem; font-weight: 600; }
+.weeknav .week-status { margin: 0; }
+.week-head, .day-strip.m-only { }
+
+@media (min-width: 761px) {
+  .week-head { display: none; }
+}
+@media (max-width: 1180px) and (min-width: 761px) {
+  .weeknav .week-status { display: none; }
+  .topbar .left { gap: 12px; }
+}
+@media (max-width: 900px) and (min-width: 761px) {
+  .wordmark { display: none; }
+}
+
+/* ---------------- telefono ---------------- */
+@media (max-width: 760px) {
+  :root { --tb-h: calc(56px + env(safe-area-inset-top, 0px)); }
+  body { background: var(--surface-1); }
+  /* la barra galleggia sopra il contenuto che scorre: il contenuto parte sotto di lei */
+  #app:not([hidden]) > .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 8; height: var(--tb-h); min-height: 0;
+    padding: env(safe-area-inset-top, 0px) 8px 0 16px; background: var(--surface-1); display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+  #app:not([hidden]) > .layout { padding-top: var(--tb-h); }
+  body.scrolled .topbar { background: var(--surface-1); }
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    body.scrolled .topbar { background: var(--tb-glass); -webkit-backdrop-filter: saturate(1.4) blur(16px); backdrop-filter: saturate(1.4) blur(16px); }
+  }
+  .topbar .left { gap: 0; justify-content: flex-start; }
+  .topbar .weeknav, .topbar .wordmark { display: none; }
+  .topbar .logo { width: 34px; height: 34px; }
+  .topbar .right { justify-content: flex-end; gap: 4px; }
+  .topbar #add-player, .topbar #side-toggle { display: none; }
+  .topbar #notif-btn { width: 44px; height: 44px; }
+  .tb-title { display: block; margin: 0; font-size: 1.0625rem; font-weight: 600; line-height: 1.2; color: var(--on-surface); text-align: center; white-space: nowrap;
+    opacity: 0; transform: translateY(4px); pointer-events: none; transition: opacity .2s ease-out, transform .2s ease-out; }
+  .tb-title.on { opacity: 1; transform: none; }
+
+  /* scheda Settimana: titolo grande, riga di stato, «Oggi», striscia dei giorni (che resta appiccicata sotto la barra) */
+  .week-head { padding: 6px 8px 10px; }
+  body:not([data-tab="week"]) .week-head { display: none; }
+  .wh-row { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .wh-row h2 { margin: 0; font-size: 2.125rem; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; color: var(--on-surface); }
+  .wh-sub { margin: 4px 0 0; font-size: 1rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+  .wh-sub .st-todo { color: var(--warn-text); }
+  /* TOPBAR v5b: pastiglia piccola (32px visibili), area di tocco 44px con ::before trasparente; margini negativi: la riga del titolo (min 44px) non cambia altezza */
+  .wh-today { position: relative; height: 32px; padding: 0 14px; margin: -6px 0; border-radius: 999px; background: transparent; color: var(--primary); border: 1px solid var(--outline-var); font: 600 .875rem/1 Roboto, system-ui, sans-serif; cursor: pointer; flex: none; }
+  .wh-today::before { content: ""; position: absolute; inset: -6px -4px; }
+  .wh-today[hidden] { display: none; }
+  /* TOPBAR v5b: barra e striscia sono un blocco unico: nella scheda Settimana il filo sta solo sotto la striscia (classe strip-stuck, messa da updateTopbar) (stesso fondo sfocato/pieno della barra), la barra non ne ha */
+  /* top:0 perché lo scorrimento parte già sotto il padding della pagina (= altezza barra): con var(--tb-h) la striscia restava 56px sotto la barra */
+  .day-strip { top: 0; margin: 0 -8px; padding-left: 12px; padding-right: 12px; background: var(--surface-1); box-shadow: none; border-bottom: 1px solid var(--tb-hairline); }
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    body.strip-stuck .day-strip { background: var(--tb-glass); -webkit-backdrop-filter: saturate(1.4) blur(16px); backdrop-filter: saturate(1.4) blur(16px); }
+  }
+  body.strip-stuck .topbar { border-bottom-color: transparent; }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) { .tb-title { transition: none; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tb-title { transition: none; } }

@@ -34,34 +34,43 @@
 
   <!-- APP -->
   <div id="app" hidden>
+    <!-- TOPBAR v5: barra rifatta -->
     <header class="topbar">
       <div class="left">
         <h1><img src="logo/olympus-simbolo-verde.svg" class="logo" alt=""><span class="wordmark"><b>Olympus</b> <span>Planner</span></span></h1>
         <div class="weeknav">
-          <button id="prev-week" class="icon-btn" title="Settimana precedente" aria-label="Settimana precedente"><span class="material-symbols-outlined">chevron_left</span></button>
-          <button id="today-week" class="outlined">Oggi</button>
-          <button id="next-week" class="icon-btn" title="Settimana successiva" aria-label="Settimana successiva"><span class="material-symbols-outlined">chevron_right</span></button>
+          <div class="wk-pill" role="group" aria-label="Settimana">
+            <button id="prev-week" class="icon-btn" title="Settimana precedente" aria-label="Settimana precedente"><span class="material-symbols-outlined">chevron_left</span></button>
+            <button id="today-week" class="outlined">Oggi</button>
+            <button id="next-week" class="icon-btn" title="Settimana successiva" aria-label="Settimana successiva"><span class="material-symbols-outlined">chevron_right</span></button>
+          </div>
           <span id="week-label"></span>
           <span id="week-status" class="week-status" aria-live="polite"></span>
         </div>
       </div>
+      <h2 id="tb-title" class="tb-title" aria-hidden="true"></h2>
       <div class="right">
-        <span id="user-email" title="Impostazioni: come aprire WhatsApp"></span>
+        <button id="add-player" class="primary"><span class="material-symbols-outlined">person_add</span> Giocatore</button>
         <button id="side-toggle" class="icon-btn pc-only" type="button" aria-pressed="false" aria-controls="side-col"><span class="material-symbols-outlined">right_panel_close</span></button>
-        <button id="theme-btn" class="icon-btn" type="button" aria-label="Cambia tema"><span class="material-symbols-outlined">dark_mode</span></button>
         <button id="notif-btn" class="icon-btn bell" aria-label="Notifiche"><span class="material-symbols-outlined">notifications</span><span id="notif-badge" class="badge-count" hidden></span></button>
+        <button id="avatar-btn" class="avatar-btn" type="button" aria-label="Account e impostazioni" aria-haspopup="menu"></button>
+        <span id="user-email" title="Impostazioni: come aprire WhatsApp"></span>
+        <button id="theme-btn" class="icon-btn" type="button" aria-label="Cambia tema"><span class="material-symbols-outlined">dark_mode</span></button>
         <button id="collab-btn" class="icon-btn" title="Collaboratori: nomi per i tag e telefoni WhatsApp" aria-label="Collaboratori"><span class="material-symbols-outlined">group</span></button>
         <button id="cleanup" class="icon-btn" title="Pulizia: elimina partite e disponibilità più vecchie di 30 giorni (con backup)" aria-label="Pulizia"><span class="material-symbols-outlined">cleaning_services</span></button>
         <button id="logout" class="icon-btn" title="Esci" aria-label="Esci"><span class="material-symbols-outlined">logout</span></button>
-        <button id="add-player" class="primary"><span class="material-symbols-outlined">person_add</span> Giocatore</button>
         <button id="more-btn" class="icon-btn" aria-label="Altro" title="Collaboratori, pulizia, esci…"><span class="material-symbols-outlined">more_vert</span></button>
       </div>
     </header>
 
-    <!-- smartphone: striscia dei giorni della settimana -->
-    <nav id="day-strip" class="day-strip m-only" aria-label="Giorni della settimana"></nav>
-
     <div class="layout">
+      <!-- TOPBAR v5: telefono, scheda Settimana: titolo grande, riga di stato, «Oggi», poi la striscia dei giorni (dentro la pagina che scorre) -->
+      <div id="week-head" class="week-head m-only">
+        <div class="wh-row"><h2 id="wh-title">Settimana</h2><button id="wh-today" type="button" class="wh-today">Oggi</button></div>
+        <p id="wh-sub" class="wh-sub" aria-live="polite"></p>
+      </div>
+      <nav id="day-strip" class="day-strip m-only" aria-label="Giorni della settimana"></nav>
+
       <!-- colonna principale: settimana e, subito sotto, note generali e cose da fare affiancate -->
       <div class="main-col">
         <section id="days" class="days"></section>
