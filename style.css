@@ -1804,3 +1804,9 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
 .tl-unk { color: var(--outline); }
 .ctx-add { margin-left: auto; display: inline-flex; color: var(--primary); }
 .ctx-add .material-symbols-outlined { font-size: 20px; }
+
+/* voto di equilibrio: a scheda aperta le stelle sono già in fondo, niente doppione nel titolo */
+.match:not(.collapsed) .badge.rt { display: none; }
+@media (max-width: 760px) {
+  .match .rating { margin: 12px 0 0 4px; }
+}
