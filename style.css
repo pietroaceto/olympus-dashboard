@@ -1786,3 +1786,12 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
     box-shadow: var(--e1), inset 0 0 0 1px var(--warn); }
   :root[data-theme="dark"] .match.open:not(.urg):not(.selected) { background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
 }
+
+/* allievi delle lezioni non nell'archivio: grigi come gli altri nomi, corsivo e sottolineatura a puntini
+   ("nome non collegato"); il promemoria sta in "Da fare", non nella settimana */
+.tl-lesson .tl-slot.unknown, .les-nm.unknown { color: var(--on-surface-var); font-style: italic; }
+.tl-lesson .tl-slot.unknown .tl-nm, .les-nm.unknown { text-decoration: underline dotted color-mix(in srgb, var(--on-surface-var) 70%, transparent);
+  text-underline-offset: 3px; }
+.tl-unk { color: var(--outline); }
+.ctx-add { margin-left: auto; display: inline-flex; color: var(--primary); }
+.ctx-add .material-symbols-outlined { font-size: 20px; }

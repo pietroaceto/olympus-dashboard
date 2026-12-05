@@ -2548,6 +2548,33 @@ function renderCtx() {
     });
     parts.unshift(sec); // il lavoro principale: in cima
   }
+  // allievi delle lezioni (da Playtomic) che non sono nell'archivio: si sistemano con calma, qui c'è il promemoria
+  const unk = allTrainings().filter((t) => t.lesson && t.date >= todayStr && lessonUnknown(t).length)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  if (unk.length) {
+    const n = unk.reduce((k, t) => k + lessonUnknown(t).length, 0);
+    const sec = el("section", "ctx-sec");
+    const h3 = el("h3");
+    h3.append(icon("person_search"), document.createTextNode(`Allievi da collegare `), el("span", "muted", String(n)));
+    sec.append(h3);
+    // un nome per riga: il clic apre subito "Nuovo giocatore" con nome e cognome già scritti
+    unk.forEach((t) => lessonUnknown(t).forEach((nm) => {
+      const r = el("button", "ctx-row link");
+      r.type = "button";
+      r.title = `Crea "${nm}" come nuovo giocatore e mettilo nella lezione`;
+      const when = el("span", "ctx-when");
+      when.append(el("b", "", t.time), document.createTextNode(relDay(t.date) || `${fmtWeekday.format(parse(t.date))} ${parse(t.date).getDate()}`));
+      const co = coachById(t.coachId);
+      const main = el("span", "ctx-main");
+      main.append(el("span", "ctx-l1", nm), el("span", "ctx-l2", co ? `Lezione con ${co.name}` : "Lezione"));
+      const add = el("span", "ctx-add");
+      add.append(icon("person_add"));
+      r.append(when, main, add);
+      r.addEventListener("click", () => newPlayerForLessonName(t, nm));
+      sec.append(r);
+    }));
+    parts.push(sec);
+  }
   if (!parts.length && !callbackList().length && ![...state.players.values()].some((p) => levelSuggestion(p))) {
     parts.push(el("p", "ctx-empty", "Tutto a posto: le partite della settimana sono complete."));
   }
@@ -5284,10 +5311,23 @@ function trainingCard(t) {
  *  diverse: colore dell'allenatore, "Lezione doppia", icona della lezione.
  *  Arrivano da Playtomic Manager con importPlaytomic (più sotto).
  * ------------------------------------------------------------------ */
-const COACH_COLORS = ["#e5484d", "#0090ff", "#f76b15", "#8e4ec6", "#12a594", "#d6409f", "#e2a336", "#46a758", "#3e63dd", "#00a2c7", "#ad7f58", "#60646c", "#e93d82", "#8f1f4b", "#1d6f42", "#0b5f73", "#b45309", "#5b2a86", "#7a8c1f", "#1e3a8a"];
+// colori degli allenatori: lontani da quelli che hanno un significato (arancio = da organizzare, verde = disponibile,
+// rosa e blu = donna e uomo, rosso = errore), così le lezioni restano sullo sfondo
+const COACH_COLORS = ["#8e4ec6", "#00a2c7", "#0b5f73", "#5b2a86", "#60646c", "#8a7d55", "#8f1f4b", "#6e56cf", "#2f7d8c", "#7c6f99", "#4b5563", "#9a8478"];
 let ptPaletteFor = null; // allenatore di cui si sta scegliendo il colore
-const coachList = () => Object.entries(state.pt.coaches || {}).map(([id, c]) => ({ id, name: c.name || "Allenatore", color: c.color || COACH_COLORS[0] }))
-  .sort((a, b) => a.name.localeCompare(b.name, "it"));
+// un colore scelto con la tavolozza vecchia (arancio, verde, rosa, blu, rosso) si confonde con i colori che hanno un significato:
+// si mostra al suo posto il primo libero della tavolozza nuova (sempre lo stesso, finché non se ne sceglie un altro)
+const coachList = () => {
+  const list = Object.entries(state.pt.coaches || {}).map(([id, c]) => ({ id, name: c.name || "Allenatore", color: c.color || COACH_COLORS[0] }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const used = new Set(list.map((c) => c.color).filter((x) => COACH_COLORS.includes(x)));
+  list.forEach((c) => {
+    if (COACH_COLORS.includes(c.color)) return;
+    c.color = COACH_COLORS.find((x) => !used.has(x)) || COACH_COLORS[0];
+    used.add(c.color);
+  });
+  return list.sort((a, b) => a.name.localeCompare(b.name, "it"));
+};
 const coachById = (id) => coachList().find((c) => c.id === id) || null;
 const lessonSize = (t) => Math.max(t.ptSize || 0, (t.ptNames || []).length, t.players.length);
 function lessonLabel(t, short = false) {
@@ -5319,6 +5359,19 @@ function newPlayerFromLesson(t, nm, rowEl) {
     if (!(await assignLessonName(t, nm, pid, rowEl))) return;
     const p = state.players.get(pid);
     toast(`${p ? `${p.nome} ${p.cognome}` : nm} creato e aggiunto alla lezione`, 2500);
+  });
+  const f = $("player-form");
+  (prefill.cognome ? f.elements.sesso : f.elements.cognome).focus();
+}
+// Da "Da fare": stesso giocatore nuovo, ma senza aprire la lezione
+function newPlayerForLessonName(t, nm) {
+  const w = capWords(nm.trim().replace(/\s+/g, " ")).split(" ");
+  const prefill = { nome: w[0] || "", cognome: w.slice(1).join(" ") };
+  openPlayerDialog(null, prefill, async (pid) => {
+    const ok = await run(() => updateDoc(matchRef(t.id), { players: arrayUnion(pid), ptUnknown: arrayRemove(nm), updatedAt: serverTimestamp() }));
+    if (!ok) return;
+    const p = state.players.get(pid);
+    toast(`${p ? `${p.nome} ${p.cognome}` : nm} creato e aggiunto alla lezione delle ${t.time}`, 2500);
   });
   const f = $("player-form");
   (prefill.cognome ? f.elements.sesso : f.elements.cognome).focus();
