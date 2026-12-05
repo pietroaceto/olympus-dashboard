@@ -2291,7 +2291,8 @@ function tlCard(m) {
   const t = TYPES[m.type] || TYPES.X;
   const full = m.players.length >= 4;
   const sel = m.id === state.selectedMatchId;
-  const c = el("div", `tl-match ${full ? "full" : "open"}${sel ? " sel" : ""}`);
+  // passata e mai completata: neutra, non c'è più niente da organizzare
+  const c = el("div", `tl-match ${full ? "full" : isGone(m) ? "gone" : "open"}${sel ? " sel" : ""}`);
   c.dataset.id = m.id;
   c.tabIndex = 0;
   c.setAttribute("role", "button");
@@ -2340,9 +2341,9 @@ function tlCard(m) {
   };
   const inMatch = { kind: "match", matchId: m.id };
   const asContact = { kind: "contacted", matchId: m.id };
-  // posto libero: quelli da donna sono rosa con ♀, così si vede subito dove mancano le donne
+  // posto libero: rosa con ♀ se manca una donna, blu con ♂ se manca un uomo
   const emptyRow = (sx = "") => {
-    const r = el("button", `tl-slot empty${sx === "F" ? " sex-F" : ""}`);
+    const r = el("button", `tl-slot empty${sx ? " sex-" + sx : ""}`);
     r.type = "button";
     r.title = (sx === "F" ? "Manca una donna" : sx === "M" ? "Manca un uomo" : "Posto libero") + "\nDoppio clic: scegli chi metterci";
     const nm = el("span", "tl-nm");
@@ -2460,9 +2461,13 @@ function renderCtx() {
   if (sel) {
     const d = parse(sel.date);
     const t = TYPES[sel.type] || TYPES.X;
-    const h2 = el("h2", "", `${sel.time} · ${t.label}`);
+    // titolo = intestazione della partita: orario e tipo nel suo colore; sotto, giorno e azioni
+    const h2 = el("h2", "ctx-match-title");
+    h2.append(el("span", "", sel.time), el("span", `badge type-${sel.type}`, t.label));
+    const sub = el("div", "ctx-sub");
+    sub.append(el("p", "", `${capFirst(fmtWeekday.format(d))} ${fmtDayMonth.format(d)} · 90 min`), matchActs(sel));
     head.replaceChildren(el("div", "ctx-title"), close(() => selectMatch(sel.id)));
-    head.firstChild.append(h2, el("p", "", `${capFirst(fmtLong.format(d))} · 90 minuti`));
+    head.firstChild.append(h2, sub);
     body.replaceChildren(matchCard(sel, true, true));
     return;
   }
@@ -2540,18 +2545,22 @@ function renderCtx() {
   body.replaceChildren(...parts);
 }
 
-// Partite complete e da completare (servono per giorno, settimana e striscia dei giorni)
+// Partita passata che non è mai arrivata a 4: non è più "da completare"
+function isGone(m) { return m.players.length < 4 && m.date < todayStr; }
+// Partite complete, da completare e passate incomplete (servono per giorno, settimana e striscia dei giorni)
 function matchCounts(matches) {
-  const todo = matches.filter((m) => m.players.length < 4).length;
-  return { total: matches.length, todo };
+  const todo = matches.filter((m) => m.players.length < 4 && !isGone(m)).length;
+  const gone = matches.filter(isGone).length;
+  return { total: matches.length, todo, gone };
 }
 // "2 partite · 1 da completare" oppure "2 partite · complete"
 function matchesStatus(matches) {
-  const { total, todo } = matchCounts(matches);
+  const { total, todo, gone } = matchCounts(matches);
   if (!total) return null;
   const s = el("span", "match-status-line");
   s.append(document.createTextNode(`${total} partit${total === 1 ? "a" : "e"} · `));
   if (todo) s.append(el("span", "st-todo", `${todo} da completare`));
+  else if (gone) s.append(el("span", "st-gone", `${gone} incomplet${gone === 1 ? "a" : "e"}`));
   else {
     const ok = el("span", "st-done");
     ok.append(icon("check"), document.createTextNode(total === 1 ? "completa" : "complete"));
@@ -2572,13 +2581,33 @@ function ratingBox(m) {
 }
 
 // detail = dettaglio nel pannello al PC: sempre aperta, il clic non toglie la selezione
+// pulsante della nota: pieno se c'è, con il puntino se è nuova
+function noteBtn(m) {
+  const unread = m.nota && noteUnread(m);
+  const nb = iconBtn("sticky_note_2", "", () => openNoteDialog(m), "note-btn" + (m.nota ? " has-note" : "") + (unread ? " unread" : ""));
+  nb.title = m.nota ? `${unread ? "Nota nuova" : "Nota"} · ${noteAuthor(m)}\n${m.nota}` : "Aggiungi una nota";
+  nb.setAttribute("aria-label", m.nota ? (unread ? "Nota nuova della partita: apri" : "Nota della partita: apri") : "Aggiungi una nota alla partita");
+  return nb;
+}
+// azioni a vista, da sinistra: copia, nota, modifica, elimina
+function matchActs(m) {
+  const acts = el("div", "match-acts");
+  acts.append(
+    iconBtn("content_copy", "Copia il messaggio per WhatsApp", () => copyMatch(m), "act-copy"),
+    noteBtn(m),
+    iconBtn("edit", "Modifica orario e tipo", () => openMatchDialog(m.date, m), "act-edit"),
+    iconBtn("delete", `Elimina la partita delle ${m.time}`, () => deleteMatch(m), "del-btn"),
+  );
+  return acts;
+}
+
 function matchCard(m, ex = false, detail = false) {
   const t = TYPES[m.type] || TYPES.X;
   const key = `${detail ? "d" : ex ? "x" : ""}match:${m.id}`;
   const def = true; // aperta di default: nella settimana si vede subito chi gioca
   const full = m.players.length >= 4;
   const soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1)); // oggi o domani: da completare con urgenza
-  const card = el("div", `match ${full ? "full" : "open"}${!full && soon ? " urg" : ""}${m.id === state.selectedMatchId ? " selected" : ""}`);
+  const card = el("div", `match ${full ? "full" : isGone(m) ? "gone" : "open"}${!full && soon ? " urg" : ""}${m.id === state.selectedMatchId ? " selected" : ""}`);
   card.dataset.id = m.id;
   card.classList.toggle("collapsed", !isOpen(key, def));
 
@@ -2600,33 +2629,26 @@ function matchCard(m, ex = false, detail = false) {
   pick.title = selected ? "Togli la selezione" : "Seleziona: il pannello mostra i giocatori compatibili";
   const typeB = badge(`type-${m.type}`, "", "", `Partita ${t.adj}`);
   typeB.replaceChildren(el("span", "tl-full", t.label), el("span", "tl-short", t.short));
-  pick.append(el("span", "match-time", m.time), typeB,
-    badge("cnt", "group", `${m.players.length}/4`, "Giocatori in partita"));
+  // come nella settimana al PC: "–N" nel colore da organizzare, ✓ verde quando è completa
+  const miss = 4 - m.players.length;
+  pick.append(el("span", "match-time", m.time), typeB);
+  // sta nell'angolo in alto a destra, dopo le azioni (vedi sotto)
+  const status = full ? badge("cnt done", "check", "", "Completa") : badge("cnt miss", "", `–${miss}`, `Mancano ${miss} giocator${miss === 1 ? "e" : "i"}`);
   if (m.contacted.length) pick.append(badge("ct", "call", String(m.contacted.length), "Contattati"));
   if (m.rating) pick.append(badge("rt", "star", String(m.rating), "Voto di equilibrio"));
   head.append(chevBtn(card, key, def, `Apri/chiudi la partita delle ${m.time}`), pick);
   // nota: nella settimana solo l'icona (testo al passaggio del mouse), clic = apri
   // azioni a vista (niente menu ⋮), da sinistra: copia, nota, elimina, modifica.
   // Nelle colonne strette della settimana al PC solo la nota, se c'è: il resto è nel pannello della partita (clic sulla scheda).
-  const wide = detail || ex || isMobile();
-  const unread = m.nota && noteUnread(m);
-  const nb = iconBtn("sticky_note_2", "", () => openNoteDialog(m), "note-btn" + (m.nota ? " has-note" : "") + (unread ? " unread" : ""));
-  nb.title = m.nota ? `${unread ? "Nota nuova" : "Nota"} · ${noteAuthor(m)}\n${m.nota}` : "Aggiungi una nota";
-  nb.setAttribute("aria-label", m.nota ? (unread ? "Nota nuova della partita: apri" : "Nota della partita: apri") : "Aggiungi una nota alla partita");
-  if (wide) {
-    const acts = el("div", "match-acts");
-    acts.append(
-      iconBtn("content_copy", "Copia il messaggio per WhatsApp", () => copyMatch(m), "act-copy"),
-      nb,
-      iconBtn("delete", `Elimina la partita delle ${m.time}`, () => deleteMatch(m), "del-btn"),
-      iconBtn("edit", "Modifica orario e tipo", () => openMatchDialog(m.date, m), "act-edit"),
-    );
-    head.append(acts);
-  } else if (m.nota) head.append(nb);
+  // nel pannello al PC (detail) le azioni stanno nel titolo del pannello
+  const wide = ex || isMobile();
+  if (detail) { /* niente */ }
+  else if (wide) head.append(matchActs(m));
+  else if (m.nota) head.append(noteBtn(m));
+  head.append(status);
 
   // corpo: slot dei giocatori e lista dei contattati
   const body = el("div", "match-body col-body");
-  body.append(el("div", "match-status", full ? "Completa" : `In organizzazione · ${m.players.length}/4`));
   const clash = sideClash(m);
   if (clash) {
     const w = el("div", "match-warn");
@@ -2645,7 +2667,12 @@ function matchCard(m, ex = false, detail = false) {
   });
   // il voto si dà a partita giocata (oggi o prima) e con almeno 2 giocatori
   const played = m.date <= todayStr;
-  if (played && m.players.length >= 2) body.append(ratingBox(m));
+  // passata e mai completata: lo si dice, invece di chiedere l'equilibrio di una partita che non c'è stata
+  if (m.date < todayStr && !full) {
+    const w = el("div", "match-warn");
+    w.append(icon("event_busy"), document.createTextNode(`Giocata incompleta: era ${m.players.length}/4`));
+    body.append(w);
+  } else if (played && full) body.append(ratingBox(m));
   if (played && teamsComplete(m)) body.append(scoreLine(m));
 
   if (m.nota) {
@@ -2770,26 +2797,43 @@ function teamsBox(m) {
   return teams;
 }
 
+// Posti liberi in una riga sola, nel colore "da organizzare": "Mancano 2" e una pastiglia per sesso
+// (icona e non il simbolo ♂/♀: su iPhone il simbolo diventa un altro carattere). Un tocco apre la scelta del giocatore.
+function missRow(sexes, onPick, where = "") {
+  if (!sexes.length) return null;
+  const n = sexes.length;
+  const b = el("button", "slot-miss");
+  b.type = "button";
+  const who = sexes.map((sx) => (sx === "M" ? "un uomo" : sx === "F" ? "una donna" : "un giocatore"));
+  b.title = "Scegli un giocatore compatibile";
+  b.setAttribute("aria-label", `${n === 1 ? "Manca" : "Mancano"} ${n}${where ? " " + where : ""}: ${who.join(", ")}. Scegli un giocatore`);
+  const pills = el("span", "sx-pills");
+  pills.setAttribute("aria-hidden", "true");
+  sexes.forEach((sx) => {
+    const pl = el("span", `sx-pill sex-${sx || "any"}`);
+    pl.append(icon(sx === "M" ? "male" : sx === "F" ? "female" : "person"));
+    pills.append(pl);
+  });
+  b.append(icon("add", "miss-add"), el("span", "miss-txt", `${n === 1 ? "Manca" : "Mancano"} ${n}`), pills);
+  b.addEventListener("click", (e) => { e.stopPropagation(); onPick(); });
+  return b;
+}
+
 // Prima delle coppie: elenco dei giocatori con i posti liberi; con 4 giocatori, "Dividi in coppie"
 function flatBox(m, t) {
   const box = el("div", "slots");
   const found = m.players.map((id) => state.players.get(id)).filter(Boolean);
   const pool = { M: found.filter((p) => p.sesso === "M"), F: found.filter((p) => p.sesso === "F") };
   const order = [...Array(t.need.M).fill("M"), ...Array(t.need.F).fill("F")];
+  const missing = [];
   order.forEach((sx) => {
     const p = pool[sx].shift();
     if (p) box.append(matchChip(p, m));
-    else {
-      const sl = el("button", `slot-empty sex-${sx}`);
-      sl.type = "button";
-      sl.title = "Scegli un giocatore compatibile";
-      sl.setAttribute("aria-label", `Posto libero per ${sx === "M" ? "un uomo" : "una donna"}: scegli un giocatore`);
-      sl.append(icon("add_circle", "slot-add"), el("span", "slot-sx", sx === "M" ? "♂" : "♀"), document.createTextNode(" posto libero"));
-      sl.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
-      box.append(sl);
-    }
+    else missing.push(sx);
   });
   [...pool.M, ...pool.F].forEach((p) => box.append(matchChip(p, m)));
+  const miss = missRow(missing.slice(0, Math.max(0, 4 - m.players.length)), () => openPicker({ kind: "match", matchId: m.id }));
+  if (miss) box.append(miss);
   if (m.players.length === 4) {
     const b = el("button", "split-btn");
     b.type = "button";
@@ -2869,17 +2913,8 @@ function teamBlock(m, t, freeSlots) {
   const need = m.type === "X" ? ["M", "F"].filter((sx) => !have.has(sx)) : Array(2).fill(m.type === "F" ? "F" : "M");
   // se i posti mostrati sono meno di quelli mancanti, nel misto il sesso non è ancora deciso
   const open = m.type === "X" && need.length > freeSlots;
-  need.slice(0, freeSlots).map((sx) => (open ? "" : sx)).forEach((sx) => {
-    const sl = el("button", `slot-empty${sx ? " sex-" + sx : ""}`);
-    sl.type = "button";
-    sl.title = `Scegli un giocatore per la coppia ${t}`;
-    sl.setAttribute("aria-label", `Posto libero nella coppia ${t}` + (sx ? ` per ${sx === "M" ? "un uomo" : "una donna"}` : "") + ": scegli un giocatore");
-    sl.append(icon("add_circle", "slot-add"));
-    if (sx) sl.append(el("span", "slot-sx", sx === "M" ? "♂" : "♀"));
-    sl.append(document.createTextNode(sx ? " posto libero" : "posto libero"));
-    sl.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id, team: t }); });
-    list.append(sl);
-  });
+  const miss = missRow(need.slice(0, freeSlots).map((sx) => (open ? "" : sx)), () => openPicker({ kind: "match", matchId: m.id, team: t }), `nella coppia ${t}`);
+  if (miss) list.append(miss);
   if (!list.children.length) list.append(el("span", "team-empty", "vuota"));
   // trascinare un giocatore sulla coppia = metterlo in quella coppia
   const check = (d) => (d.from.kind === "match" && d.from.matchId === m.id
@@ -2986,11 +3021,11 @@ function contactedBox(m, ex = false) {
   // aperto se c'è qualcuno (o nella vista espansa); alla prima persona si riapre anche se era stato chiuso a mano
   const def = ex || items.length > 0;
   resetOpenOnFirst(key, items.length);
-  const box = el("div", "contacted");
+  const box = el("div", "contacted" + (items.length ? " has" : ""));
   box.classList.toggle("collapsed", !isOpen(key, def));
 
   const head = el("div", "contacted-head col-head");
-  head.append(chevBtn(box, key, def, "Apri/chiudi i contattati"), document.createTextNode(`Contattati (${items.length})`),
+  head.append(chevBtn(box, key, def, "Apri/chiudi i contattati"), icon("call", "ct-ic"), el("span", "ct-txt", `${items.length} contattat${items.length === 1 ? "o" : "i"}`),
     iconBtn("person_add", "Aggiungi ai contattati", () => openPicker({ kind: "contacted", matchId: m.id }), "sm m-only head-add"));
   head.addEventListener("click", (e) => { e.stopPropagation(); toggleOpen(box, key, def); });
 
@@ -3146,12 +3181,14 @@ function renderPlayers() {
     const d = parse(sel.date);
     banner.replaceChildren();
     const txt = el("div");
-    txt.append(
+    // al PC data e tipo sono già nel titolo del pannello: qui solo quanti e il livello
+    if (isMobile()) txt.append(
       document.createTextNode("Compatibili con "),
       Object.assign(el("strong"), { textContent: `${fmtWeekday.format(d)} ${fmtDayMonth.format(d)} · ${sel.time} · ${TYPES[sel.type].label}` }),
       document.createTextNode(` (${arr.length})`),
     );
-    if (lv !== null) txt.append(el("br"), el("span", "muted", `Livello medio della partita: ${lv.toFixed(1)}`));
+    else txt.append(Object.assign(el("strong"), { textContent: `${arr.length} compatibil${arr.length === 1 ? "e" : "i"}` }));
+    if (lv !== null) txt.append(isMobile() ? el("br") : document.createTextNode(" · "), el("span", "muted", `livello medio ${lv.toFixed(1)}`));
     if (need) txt.append(el("br"), el("span", "muted", `Manca chi gioca a ${SIDE_NAME[need]}: è in cima alla lista`));
     const btns = el("div", "banner-btns");
     const btn = el("button", "ghost", "Mostra tutti");
@@ -4928,15 +4965,15 @@ function renderDayStrip(dates) {
   const strip = $("day-strip");
   const days = dates.map((date) => {
     const d = parse(date);
-    const { total: n, todo } = matchCounts(state.matches.filter((m) => m.date === date));
+    const { total: n, todo, gone } = matchCounts(state.matches.filter((m) => m.date === date));
     const b = el("button", "ds-day" + (date === state.mobileDay ? " on" : "") + (date === todayStr ? " today" : ""));
     b.type = "button";
     // pallino: quante partite mancano di giocatori, oppure ✓ se sono tutte complete
-    const dot = el("span", "ds-dot" + (n ? (todo ? " ds-todo" : " ds-done") : ""));
+    const dot = el("span", "ds-dot" + (n ? (todo ? " ds-todo" : gone ? "" : " ds-done") : ""));
     if (todo) dot.textContent = String(todo);
-    else if (n) dot.append(icon("check"));
+    else if (n && !gone) dot.append(icon("check"));
     b.append(el("span", "ds-wd", fmtWeekday.format(d).replace(".", "")), el("span", "ds-num", String(d.getDate())), dot);
-    const desc = n ? `${n} partit${n === 1 ? "a" : "e"}, ${todo ? `${todo} da completare` : n === 1 ? "completa" : "tutte complete"}` : "nessuna partita";
+    const desc = n ? `${n} partit${n === 1 ? "a" : "e"}, ${todo ? `${todo} da completare` : gone ? `${gone} incomplet${gone === 1 ? "a" : "e"}` : n === 1 ? "completa" : "tutte complete"}` : "nessuna partita";
     b.title = desc;
     b.setAttribute("aria-label", `${fmtLong.format(d)}: ${desc}`);
     b.addEventListener("click", () => { state.mobileDay = date; render(); });

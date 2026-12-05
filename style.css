@@ -1611,3 +1611,108 @@ button.tl-ct-toggle { background: color-mix(in srgb, var(--info-container) 40%, 
     box-shadow: var(--e1), inset 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent); }
   .match.open .badge.cnt { background: var(--todo-bg); color: var(--todo-fg); }
 }
+
+/* ------------------------------------------------------------------
+ *  Scheda partita compatta (telefono e pannello): giocatori in un elenco a righe
+ *  con il pallino del sesso, posti liberi uniti in una riga "Mancano N" nel colore
+ *  da organizzare (pieno oggi e domani), contattati in una riga sottile in fondo.
+ * ------------------------------------------------------------------ */
+:root { --male-soft: var(--male); }
+:root[data-theme="dark"] { --male-soft: color-mix(in oklab, var(--male) 55%, var(--on-surface-var)); }
+button.tl-slot.empty.sex-M, button.tl-slot.empty.sex-M:hover { color: var(--male-soft); }
+button.tl-slot.empty.sex-M:hover { background: color-mix(in srgb, var(--male) 7%, transparent); }
+.sex-M .slot-sx { color: var(--male-soft); }
+
+.match .slots, .match .team-list, .contacted .col-body { gap: 0; background: var(--surface); border: 1px solid var(--outline-var);
+  border-radius: var(--r-sm); overflow: hidden; }
+.match .slots > .chip, .match .team-list > .chip, .match .team-none > .chip, .contacted .col-body > .chip {
+  border: 0; border-top: 1px solid var(--outline-var); border-radius: 0; box-shadow: none; padding-left: 10px; gap: 8px; }
+.match .slots > :first-child, .match .team-list > :first-child, .contacted .col-body > :first-child { border-top: 0; }
+.match .chip::before, .contacted .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--male); }
+.match .chip.sex-F::before, .contacted .chip.sex-F::before { background: var(--female); }
+.match .chip:hover, .contacted .chip:hover { box-shadow: none; background: var(--surface-1); }
+/* "Dividi in coppie" diventa l'ultima riga dell'elenco */
+.match .slots > button.split-btn { align-self: stretch; margin: 0; height: 32px; border: 0; border-top: 1px solid var(--outline-var);
+  border-radius: 0; justify-content: flex-start; padding: 0 10px; }
+/* riga dei posti liberi */
+button.slot-miss { position: relative; display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%;
+  min-height: 34px; padding: 0 6px 0 8px; border: 0; border-top: 1px solid var(--outline-var); border-radius: 0;
+  background: color-mix(in srgb, var(--warn-container) 80%, var(--surface)); color: var(--on-warn-container);
+  font-size: .8125rem; font-weight: 500; letter-spacing: 0; text-align: left; }
+.slots > button.slot-miss:first-child, .team-list > button.slot-miss:first-child { border-top: 0; }
+.match.urg button.slot-miss { background: var(--todo-bg); color: var(--todo-fg); }
+button.slot-miss .miss-add { font-size: 18px; margin: 0; }
+.sx-pills { margin-left: auto; display: flex; gap: 4px; }
+.sx-pill { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  background: var(--male); color: #fff; box-shadow: 0 0 0 2px var(--surface); }
+.sx-pill.sex-F { background: var(--female); }
+.sx-pill.sex-any { background: var(--outline); }
+:root[data-theme="dark"] .sx-pill { color: #1d1f1f; }
+button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 0; font-variation-settings: "wght" 600; }
+.match.urg .badge.cnt { background: var(--todo-bg); color: var(--todo-fg); }
+/* contattati: una riga sottile in fondo; con qualcuno dentro si apre l'elenco con ✕ e ✓ */
+.match .contacted { margin-top: 4px; padding: 0; background: transparent; border-radius: var(--r-sm); }
+.match .contacted-head { min-height: 30px; gap: 6px; font-size: .8125rem; font-weight: 400; text-transform: none; letter-spacing: 0;
+  color: var(--on-surface-var); padding: 0 2px; }
+.match .contacted-head .ct-ic { font-size: 17px; }
+.match .contacted:not(.has) .contacted-head > .chev-btn { display: none; }
+.match .contacted.has .contacted-head { color: var(--on-info-container); font-weight: 500; }
+.match .contacted.has .contacted-head .ct-ic { display: none; }
+.match .contacted .col-body { margin-top: 2px; border-color: color-mix(in srgb, var(--info) 45%, var(--outline-var)); }
+.match .contacted .col-body > .empty { padding: 8px 10px; }
+.match .contacted .head-add { margin-left: auto; }
+.match .contacted.drop-ok .col-body, .match .contacted.drop-ok .contacted-head { box-shadow: 0 0 0 2px var(--ok); }
+@media (max-width: 760px) {
+  .match .slots > .chip, .match .team-list > .chip, .match .team-none > .chip, .contacted .col-body > .chip { min-height: 40px; border-radius: 0; }
+  button.slot-miss { min-height: 44px; font-size: .875rem; padding: 0 8px 0 10px; }
+  button.slot-miss .miss-add { font-size: 22px; }
+  .sx-pill { width: 26px; height: 26px; }
+  button.slot-miss .sx-pill .material-symbols-outlined { font-size: 18px; }
+  .match .contacted { padding: 0; border-radius: var(--r-sm); }
+  .match .contacted-head { min-height: 40px; font-size: .875rem; }
+  .match .contacted .head-add { background: transparent !important; }
+  .match .slots > button.split-btn { height: 40px; }
+}
+/* senza contattati resta solo la riga (ci si può comunque trascinare sopra) */
+.match .contacted:not(.has) > .col-body { display: none; }
+/* stato della partita come nella settimana al PC: "–N" da organizzare, ✓ verde se completa */
+.match .badge.cnt.miss { background: var(--todo-bg); color: var(--todo-fg); font-weight: 700; font-variant-numeric: tabular-nums; padding: 3px 7px; }
+.match .badge.cnt.done { background: transparent; color: var(--ok); padding: 0 2px; }
+.match .badge.cnt.done .material-symbols-outlined { font-size: 20px; }
+/* stato nell'angolo in alto a destra: "–N" grande da organizzare, ✓ verde se completa */
+.match-head > .badge.cnt { flex: none; align-self: center; margin-left: 8px; }
+.match-head:not(:has(.match-acts, .note-btn)) > .badge.cnt { margin-left: auto; }
+.match .match-head > .badge.cnt.miss { height: 28px; min-width: 40px; justify-content: center; padding: 0 9px; border-radius: 14px; font-size: .9375rem; }
+.match .match-head > .badge.cnt.done { height: 28px; min-width: 40px; justify-content: center; padding: 0; }
+.match .match-head > .badge.cnt.done .material-symbols-outlined { font-size: 26px; font-variation-settings: "wght" 600; }
+@media (max-width: 760px) {
+  .match-head .tl-full { display: none; }
+  .match-head .tl-short { display: inline; }
+}
+/* pannello al PC: lo stato si vede già nella settimana, dove la partita è stata cliccata */
+@media (min-width: 761px) { .match.detail .match-head > .badge.cnt { display: none; } }
+/* pannello al PC: il titolo è l'intestazione della partita, la scheda ha il colore che ha nella settimana */
+@media (min-width: 761px) {
+  .ctx-title h2.ctx-match-title { display: flex; align-items: center; gap: 8px; font-size: 1.125rem; }
+  .ctx-title h2.ctx-match-title .badge { font-size: .8125rem; padding: 4px 10px; border-radius: 12px; }
+  .ctx-sub { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+  .ctx-sub p { margin: 0 !important; flex: 1; min-width: 0; }
+  .ctx-sub .match-acts { margin: 0 -6px 0 auto; }
+  .ctx-sub .match-acts .icon-btn { width: 32px; height: 32px; }
+  .match.detail > .match-head { display: none; }
+  .match.detail .match-body { margin-top: 0; }
+  .match.detail, .match.detail.selected { background: var(--surface-1); padding-top: 8px; }
+  .match.detail.open, .match.detail.open.selected { background: color-mix(in srgb, var(--warn-container) 28%, var(--surface));
+    border-color: color-mix(in srgb, var(--warn) 45%, var(--outline-var)); }
+  .match.detail.open.urg, .match.detail.open.urg.selected { background: color-mix(in srgb, var(--warn-container) 75%, var(--surface));
+    border-color: color-mix(in srgb, var(--warn) 80%, transparent); }
+}
+/* partite passate e mai completate: neutre ovunque (niente più da organizzare) */
+.st-gone { color: var(--on-surface-var); }
+.tl-match.gone .tl-miss, .match.gone .badge.cnt.miss { background: var(--surface-3); color: var(--on-surface-var); }
+.match.gone button.slot-miss { background: var(--surface-1); color: var(--on-surface-var); font-weight: 400; }
+.match.gone .sx-pill { background: var(--outline); }
+.match.gone .match-warn { color: var(--on-surface-var); }
+@media (min-width: 761px) {
+  .match.detail.gone, .match.detail.gone.selected { background: var(--surface-1); }
+}
