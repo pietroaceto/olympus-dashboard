@@ -2291,8 +2291,9 @@ function dayColumn(date, ex = false) {
     const menuItems = [{ icon: "open_in_full", label: "Apri la vista del giorno", onClick: () => openDay(date) }];
     if (matches.length > 1) {
       menuItems.push({ icon: "unfold_more", label: "Apri/chiudi tutte le partite", onClick: () => {
-        const anyOpen = matches.some((m) => isOpen(`match:${m.id}`, true));
-        matches.forEach((m) => openState.set(`match:${m.id}`, !anyOpen));
+        const mk = (m) => `match:${m.id}${m.players.length >= 4 ? ":full" : ""}`; // stessa chiave di matchCard
+        const anyOpen = matches.some((m) => isOpen(mk(m), true));
+        matches.forEach((m) => openState.set(mk(m), !anyOpen));
         if (!anyOpen) openState.set(key, true);
         saveOpen();
         render();
@@ -2323,11 +2324,18 @@ function dayColumn(date, ex = false) {
   // nella vista espansa al PC disponibili e indisponibili stanno nel pannello a destra;
   // al telefono stanno in alto, prima delle partite
   if (!(ex && !isMobile())) {
-    const zones = el("div", "zones");
-    zones.append(
-      zone(date, "available", "Disponibili", ex),
-      zone(date, "unavailable", "Indisponibili", ex));
-    body.append(box, zones); // REDESIGN v3: telefono e PC, prima le partite poi le zone (compatte in fondo)
+    const zs = [zone(date, "available", "Disponibili", ex), zone(date, "unavailable", "Indisponibili", ex)];
+    if (isMobile() && !ex) {
+      // telefono: le liste con qualcuno stanno sopra le partite, aperte; quelle vuote in fondo, compatte
+      const full = zs.filter((z) => z.dataset.n > 0), empty = zs.filter((z) => !(z.dataset.n > 0));
+      if (full.length) { const top = el("div", "zones zones-top"); top.append(...full); body.append(top); }
+      body.append(box);
+      if (empty.length) { const bot = el("div", "zones"); bot.append(...empty); body.append(bot); }
+    } else {
+      const zones = el("div", "zones");
+      zones.append(...zs);
+      body.append(box, zones); // al PC prima le partite poi le zone
+    }
   } else body.append(box);
 
   col.append(head, body);
@@ -2844,8 +2852,9 @@ function matchSummary(m) {
 
 function matchCard(m, ex = false, detail = false) {
   const t = TYPES[m.type] || TYPES.X;
-  const key = `${detail ? "d" : ex ? "x" : ""}match:${m.id}`;
   const full = m.players.length >= 4;
+  // le complete hanno una chiave a parte: un "aperto" ricordato quando era ancora da completare non le tiene aperte
+  const key = `${detail ? "d" : ex ? "x" : ""}match:${m.id}${full ? ":full" : ""}`;
   // aperta di default; al telefono le complete partono chiuse (basta il riassunto), si aprono col tocco
   const def = !(full && !ex && !detail && isMobile());
   const soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1)); // oggi o domani: da completare con urgenza
@@ -3321,9 +3330,10 @@ function zone(date, status, label, ex = false) {
   const items = dayPlayersByStatus(date, status);
   // al telefono: aperta se c'è qualcuno, chiusa se è vuota (a meno che non sia stata aperta/chiusa a mano);
   // alla prima persona si riapre anche se era stata chiusa a mano
-  const def = isMobile() ? false : ex; // REDESIGN v3: al telefono chiuse di default: una riga compatta in fondo al giorno
+  const def = isMobile() ? items.length > 0 : ex; // telefono: aperta se c'è qualcuno (sta sopra le partite), chiusa e in fondo se è vuota
   if (isMobile()) resetOpenOnFirst(key, items.length);
   const z = el("div", `zone ${status}`);
+  z.dataset.n = String(items.length);
   z.classList.toggle("collapsed", !isOpen(key, def));
 
   const head = el("div", "zone-head col-head");

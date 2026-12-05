@@ -2202,7 +2202,8 @@ button.todo-person.on .material-symbols-outlined { font-size: 20px; width: 20px;
 
   /* zone Disponibili / Indisponibili: in fondo al giorno, compatte */
   .day.m-sel .zones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; align-items: start; }
-  .day.m-sel .zones:has(.zone:not(.collapsed)) { grid-template-columns: 1fr; }
+  .day.m-sel .zones:has(.zone:not(.collapsed)), .day.m-sel .zones:has(> .zone:only-child) { grid-template-columns: 1fr; }
+  .day.m-sel .zones.zones-top { margin: 0 0 12px; }
   .day.m-sel .zone { padding: 0 8px 6px; border-radius: 14px; }
   .day.m-sel .zone.collapsed { padding-bottom: 0; }
   .day.m-sel .zone-head { min-height: 48px; font-size: .8125rem; font-weight: 600; text-transform: none; letter-spacing: 0; white-space: nowrap; }
