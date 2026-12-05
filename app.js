@@ -2005,39 +2005,196 @@ function dayLabel(date) {
   if (date === fmt(addDays(now, 1))) return "Domani";
   return capFirst(fmtDayFull.format(parse(date)));
 }
+// REDESIGN v3: «Da completare» = la coda di ciò che manca, per urgenza, una riga per partita
+const oq = { open: null }; // id della partita aperta nella coda (con i consigliati sotto)
+const fmtWdShort = new Intl.DateTimeFormat("it-IT", { weekday: "short" });
+// gruppo di urgenza di una data: oggi, domani, questa settimana, più avanti
+function urgencyOf(date) {
+  const t = parse(todayStr);
+  if (date === todayStr) return 0;
+  if (date === fmt(addDays(t, 1))) return 1;
+  const sat = addDays(mondayOf(t), 5);
+  if (date <= fmt(sat)) return 2;
+  return 3;
+}
+const URG_LABEL = ["Oggi", "Domani", "Questa settimana", "Più avanti"];
+// 4 «posti»: pieno blu/rosa per chi c'è, cerchio tratteggiato per ogni posto libero
+function seatDots(m, cls = "") {
+  const wrap = el("span", `seats ${cls}`);
+  const free = Math.max(0, 4 - m.players.length);
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label", free ? `${m.players.length} su 4, mancano ${free}` : "Completa");
+  m.players.slice(0, 4).forEach((id) => { const p = state.players.get(id); wrap.append(el("span", `seat sex-${p ? p.sesso : "M"}`)); });
+  for (let i = 0; i < free; i++) wrap.append(el("span", "seat free"));
+  return wrap;
+}
+// giocatori compatibili e consigliati per una partita: i consigliati dell'app per primi, poi chi ha dato disponibilità o è affine
+function queueRecs(m, max = 4) {
+  const cands = [...state.players.values()].filter((p) => eligibleFor(m, p));
+  const recs = topRecs(m, cands);
+  const ids = [...recs.keys()];
+  const rank = (p) => (recs.has(p.id) ? ids.indexOf(p.id) : 10) + (getAvail(m.date, p.id)?.status === "available" ? 0 : habitFit(m, p) === "yes" ? 3 : habitFit(m, p) === "no" ? 6 : 4.5);
+  const out = cands.sort((a, b) => rank(a) - rank(b) || byName(a, b)).slice(0, max);
+  return out.map((p) => ({ p, why: recs.get(p.id) || null }));
+}
+function queueRecPanel(m) {
+  const box = el("div", "oq-rec");
+  box.append(el("div", "oq-rec-head", `Consigliati per le ${m.time}`));
+  const list = queueRecs(m);
+  if (!list.length) box.append(el("div", "oq-rec-empty", "Nessun giocatore compatibile libero."));
+  list.forEach(({ p, why }) => {
+    const row = el("div", `oq-pl sex-${p.sesso}`);
+    const info = el("div", "oq-pl-info");
+    const top = el("div", "oq-pl-top");
+    top.append(el("span", "oq-pl-name", `${p.cognome} ${p.nome}`));
+    const a = getAvail(m.date, p.id);
+    const sub = el("div", "oq-pl-sub");
+    sub.append(el("span", "chip-level", fmtLevel(p.livello)));
+    const side = sideBadge(p);
+    if (side) sub.append(side);
+    sub.append(el("span", "oq-pl-why", why && why.length ? capFirst(why[0]) : availLabel(a, p, m.date)));
+    info.append(top, sub);
+    const acts = el("div", "oq-pl-acts");
+    const add = el("button", "oq-add");
+    add.type = "button";
+    add.setAttribute("aria-label", `Aggiungi ${p.nome} ${p.cognome} alla partita delle ${m.time}`);
+    add.append(icon("person_add"), el("span", "", "Aggiungi"));
+    add.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const ok = await dropOnMatch({ pid: p.id, from: { kind: "panel" } }, m, null);
+      if (ok) toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} alla partita`, 2500);
+    });
+    if (waNumber(p.telefono)) {
+      const wa = waButton(p, m);
+      wa.className = "oq-wa";
+      wa.title = `Scrivi a ${p.nome} su WhatsApp`;
+      wa.setAttribute("aria-label", `Scrivi a ${p.nome} su WhatsApp`);
+      wa.replaceChildren(icon("chat"));
+      acts.append(wa);
+    }
+    acts.append(add);
+    row.append(info, acts);
+    box.append(row);
+  });
+  const more = el("div", "oq-rec-foot");
+  const all = el("button", "oq-link");
+  all.type = "button";
+  all.append(icon("search"), el("span", "", "Vedi tutti"));
+  all.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
+  const go = el("button", "oq-link");
+  go.type = "button";
+  go.append(icon("open_in_new"), el("span", "", "Apri la partita"));
+  go.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.mobileDay = m.date; state.selectedMatchId = m.id;
+    const ws = weekStartOf(parse(m.date));
+    if (!weekDates().includes(m.date)) state.weekStart = ws;
+    setTab("week"); scrollMainTop(false); render();
+  });
+  more.append(all, go);
+  box.append(more);
+  return box;
+}
+function queueRow(m) {
+  const t = TYPES[m.type] || TYPES.X;
+  const free = 4 - m.players.length;
+  const g = urgencyOf(m.date);
+  const item = el("div", "oq-item" + (m.id === oq.open ? " open" : ""));
+  const row = el("button", "oq-row");
+  row.type = "button";
+  row.setAttribute("aria-expanded", String(m.id === oq.open));
+  const d = parse(m.date);
+  const when = el("span", "oq-when");
+  when.append(el("b", "oq-time", m.time), el("span", "oq-day", g <= 1 ? fmtWdShort.format(d).replace(".", "") : `${fmtWdShort.format(d).replace(".", "")} ${d.getDate()}`));
+  const mid = el("span", "oq-mid");
+  mid.append(el("span", `oq-type type-${m.type}`, t.label));
+  const names = m.players.map((id) => state.players.get(id)).filter(Boolean).map((p) => p.cognome);
+  mid.append(el("span", "oq-names" + (names.length ? "" : " none"), names.length ? names.join(" · ") : "Nessun giocatore ancora"));
+  const miss = el("span", "oq-miss", `−${free}`);
+  miss.title = `Mancano ${free} giocator${free === 1 ? "e" : "i"}`;
+  const right = el("span", "oq-right");
+  right.append(seatDots(m), miss);
+  row.setAttribute("aria-label", `${m.time}, ${fmtLong.format(d)}, partita ${t.adj}, ${free === 1 ? "manca 1 giocatore" : `mancano ${free} giocatori`}. ${m.id === oq.open ? "Chiudi i consigliati" : "Mostra i consigliati"}`);
+  row.append(when, mid, right);
+  row.addEventListener("click", () => { oq.open = oq.open === m.id ? null : m.id; renderOpenList(); if (oq.open) item.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); });
+  item.append(row);
+  if (m.id === oq.open) item.append(queueRecPanel(m));
+  item.dataset.id = m.id;
+  return item;
+}
 function renderOpenList() {
   const today = fmt(new Date());
   const open = state.upcoming.filter((m) => m.date >= today && m.players.length < 4)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  // REDESIGN v4: il numero = partite incomplete di oggi e domani + cose da fare aperte assegnate a me
   const nb = $("nav-open-badge");
-  nb.hidden = !open.length;
-  nb.textContent = String(open.length);
-  // su "Oggi": le partite di oggi che non hanno ancora 4 giocatori
+  const dfd = dfData();
+  const badgeN = open.filter((m) => urgencyOf(m.date) <= 1).length + dfd.mineAssigned;
+  nb.hidden = !badgeN;
+  nb.textContent = String(badgeN);
+  nb.setAttribute("aria-label", `${badgeN} da completare`);
+  // su "Settimana": le partite di oggi che non hanno ancora 4 giocatori
   const todayOpen = open.filter((m) => m.date === today).length;
   const tb = $("nav-today-badge");
   tb.hidden = !todayOpen;
   tb.textContent = String(todayOpen);
-  tb.closest("button").title = todayOpen ? `Oggi: ${todayOpen} partit${todayOpen === 1 ? "a" : "e"} da completare` : "Oggi";
+  tb.closest("button").title = todayOpen ? `Oggi: ${todayOpen} partit${todayOpen === 1 ? "a" : "e"} da completare` : "Settimana";
   if (!isMobile()) { $("open-list").replaceChildren(); return; }
-  // come la vista del giorno, ma tutte le partite aperte una dopo l'altra in un'unica pagina
+  if (oq.open && !open.some((m) => m.id === oq.open)) oq.open = null;
   const parts = [];
-  if (!open.length) parts.push(el("div", "empty open-empty", "Nessuna partita da completare: sono tutte a 4."));
-  let day = null, box = null;
-  open.forEach((m) => {
-    if (m.date !== day) {
-      day = m.date;
-      const h = el("div", "open-day");
-      const d = parse(day), lab = dayLabel(day);
-      h.append(el("strong", "", lab));
-      if (lab === "Oggi" || lab === "Domani") h.append(el("span", "dm", `${fmtWeekday.format(d)} ${fmtDayMonth.format(d)}`));
-      // sotto al giorno, come nella vista del giorno: disponibili e indisponibili (aperti solo se c'è qualcuno)
-      const zones = el("div", "zones");
-      zones.append(zone(day, "available", "Disponibili"), zone(day, "unavailable", "Indisponibili"));
-      box = el("div", "matches");
-      parts.push(h, zones, box);
-    }
-    box.append(matchCard(m));
+  const free = open.reduce((n, m) => n + 4 - m.players.length, 0);
+  const head = el("header", "oq-title");
+  head.append(el("h2", "", "Da completare"));
+  // REDESIGN v4: riga di stato «5 partite · 15 posti liberi · 3 da fare» (le cose da fare aperte del filtro attivo)
+  const sumBits = [];
+  if (open.length) sumBits.push(`${open.length} partit${open.length === 1 ? "a" : "e"}`, `${free} post${free === 1 ? "o libero" : "i liberi"}`);
+  if (dfd.count) sumBits.push(`${dfd.count} da fare`);
+  const allClear = !open.length && !dfd.totalOpen;
+  head.append(el("p", "oq-sum", sumBits.length ? sumBits.join(" · ") : "Tutto organizzato"));
+  parts.push(head);
+  if (allClear) {
+    const e = el("div", "oq-empty");
+    e.append(icon("task_alt"), el("strong", "", "Tutto organizzato"), el("span", "", "Nessuna partita da completare e niente da fare."));
+    const add = el("button", "oq-link df-addlink");
+    add.type = "button";
+    add.append(icon("add"), el("span", "", "Aggiungi cosa da fare"));
+    add.addEventListener("click", () => openTodoSheet());
+    e.append(add);
+    parts.push(e);
+  }
+  const dfGroup = () => {
+    if (!dfd.totalOpen) return null; // niente da fare aperto: il gruppo non compare
+    const grp = el("section", "df-group");
+    grp.setAttribute("aria-label", "Da fare");
+    const h = el("div", "df-head"), box = el("div", "df-list");
+    grp.append(h, box);
+    dfFill(h, box, dfd, false);
+    return grp;
+  };
+  // REDESIGN v4: ordine di urgenza: Oggi, Domani, Da fare, Questa settimana, Più avanti
+  const order = [0, 1, "df", 2, 3];
+  order.forEach((g) => {
+    if (g === "df") { const d = dfGroup(); if (d) parts.push(d); return; }
+    const list = open.filter((m) => urgencyOf(m.date) === g);
+    if (!list.length) return;
+    const grp = el("section", `oq-group g${g}`);
+    const gl = list.reduce((n, m) => n + 4 - m.players.length, 0);
+    const h = el("div", "oq-ghead");
+    h.append(el("h3", "", URG_LABEL[g]), el("span", "oq-gbadge", `−${gl}`));
+    h.lastChild.title = `${gl} post${gl === 1 ? "o libero" : "i liberi"}`;
+    grp.append(h);
+    const box = el("div", "oq-list");
+    list.forEach((m) => box.append(queueRow(m)));
+    grp.append(box);
+    parts.push(grp);
   });
+  if (!allClear && !dfd.totalOpen) {
+    const add = el("button", "oq-link df-addlink");
+    add.type = "button";
+    add.append(icon("add"), el("span", "", "Aggiungi cosa da fare"));
+    add.addEventListener("click", () => openTodoSheet());
+    parts.push(add);
+  }
   $("open-list").replaceChildren(...parts);
 }
 
@@ -2170,7 +2327,7 @@ function dayColumn(date, ex = false) {
     zones.append(
       zone(date, "available", "Disponibili", ex),
       zone(date, "unavailable", "Indisponibili", ex));
-    if (isMobile()) body.append(zones, box); else body.append(box, zones);
+    body.append(box, zones); // REDESIGN v3: telefono e PC, prima le partite poi le zone (compatte in fondo)
   } else body.append(box);
 
   col.append(head, body);
@@ -2185,8 +2342,39 @@ function dayColumn(date, ex = false) {
  *  tutte larghe uguali anche con orari vicini o più campi.
  * ------------------------------------------------------------------ */
 // PC: una colonna per giorno, le partite attaccate una sotto l'altra in ordine di orario (senza righe orarie)
+// REDESIGN v3: PC, fascia «Da completare» sopra le colonne: le partite incomplete della settimana in ordine di urgenza
+function weekQueueBand(dates) {
+  const list = state.matches.filter((m) => m.date >= todayStr && dates.includes(m.date) && m.players.length < 4)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  const band = el("div", "tl-queue");
+  const free = list.reduce((n, m) => n + 4 - m.players.length, 0);
+  const h = el("div", "tlq-head");
+  h.append(icon("pending_actions"), el("strong", "", "Da completare"),
+    el("span", "tlq-sum", list.length ? `${list.length} partit${list.length === 1 ? "a" : "e"} · ${free} post${free === 1 ? "o libero" : "i liberi"}` : "Tutte le partite della settimana sono complete"));
+  band.append(h);
+  // REDESIGN v4: una sola riga con scorrimento orizzontale (scroll-snap); la sfumatura a destra c'è solo se c'è altro da vedere
+  const row = el("div", "tlq-row");
+  const wrap = el("div", "tlq-wrap");
+  const sync = () => wrap.classList.toggle("more", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+  row.addEventListener("scroll", sync, { passive: true });
+  requestAnimationFrame(sync);
+  new ResizeObserver(sync).observe(row);
+  list.forEach((m) => {
+    const d = parse(m.date), t = TYPES[m.type] || TYPES.X, miss = 4 - m.players.length;
+    const b = el("button", `tlq-pill g${urgencyOf(m.date)}` + (m.id === state.selectedMatchId ? " on" : ""));
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(m.id === state.selectedMatchId));
+    b.title = `${capFirst(fmtLong.format(d))}, ${m.time}, partita ${t.adj}: mancano ${miss}`;
+    b.append(el("b", "tlq-time", m.time), el("span", "tlq-day", fmtWeekday.format(d).replace(".", "")), el("span", `tlq-type type-${m.type}`, t.short), seatDots(m));
+    b.addEventListener("click", (e) => { e.stopPropagation(); selectMatch(m.id); });
+    row.append(b);
+  });
+  if (list.length) { wrap.append(row); band.append(wrap); }
+  return band;
+}
 function renderTimeline(dates) {
   const g = el("div", "tl-grid");
+  g.append(weekQueueBand(dates));
   dates.forEach((date) => g.append(tlDayHead(date, state.matches.filter((m) => m.date === date))));
   if (!state.matches.length && !state.weekTr.length && !dates.some((d) => slotGhostsOn(d).length)) {
     g.append(el("div", "tl-empty", "Nessuna partita in questa settimana: crea la prima con + sul giorno."));
@@ -2531,8 +2719,7 @@ function renderCtx() {
     return;
   }
   state.panelDay = null;
-  head.replaceChildren(el("div", "ctx-title"));
-  head.firstChild.append(el("h2", "", "Da fare"));
+  head.replaceChildren(); // REDESIGN v4: il titolo è quello del gruppo «Da fare»
   const parts = [];
   // partite giocate con le coppie ma senza vincitore: si sceglie qui con un clic
   const due = state.matches.filter((m) => m.date < todayStr && teamsComplete(m) && !matchWinner(m))
@@ -2564,65 +2751,8 @@ function renderCtx() {
     });
     parts.push(sec);
   }
-  // da oggi in poi, anche delle settimane successive; quelle dei giorni passati no
-  const open = state.upcoming.filter((m) => m.players.length < 4)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-  if (open.length) {
-    const sec = el("section", "ctx-sec");
-    const h3 = el("h3");
-    h3.append(icon("group_add"), document.createTextNode("Partite da completare "), el("span", "muted", String(open.length)));
-    sec.append(h3);
-    open.forEach((m) => {
-      const here = weekDates().includes(m.date); // nella settimana mostrata: si seleziona e accetta il trascinamento
-      const r = el("button", "ctx-row link");
-      r.type = "button";
-      r.title = here ? "Seleziona: il pannello mostra i giocatori compatibili" : "Apri la settimana di questa partita";
-      const when = el("span", "ctx-when");
-      when.append(el("b", "", m.time), document.createTextNode(relDay(m.date) || `${fmtWeekday.format(parse(m.date))} ${parse(m.date).getDate()}`));
-      const main = el("span", "ctx-main");
-      main.append(el("span", "ctx-l1", (TYPES[m.type] || TYPES.X).label),
-        el("span", "ctx-l2", m.players.length ? m.players.map((x) => state.players.get(x)?.cognome || "?").join(", ") : "ancora nessuno"));
-      // pieno se è oggi o domani, tenue se c'è ancora tempo (come nella settimana)
-      const soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1));
-      r.append(when, main, el("span", "ctx-tag" + (soon ? " urg" : ""), `manca ${4 - m.players.length}`));
-      const wm = here && matchById(m.id);
-      r.addEventListener("click", () => (wm ? selectMatch(m.id) : openMatchWeek(m)));
-      if (wm) matchDropTarget(r, wm);
-      sec.append(r);
-    });
-    parts.unshift(sec); // il lavoro principale: in cima
-  }
-  // allievi delle lezioni (da Playtomic) che non sono nell'archivio: si sistemano con calma, qui c'è il promemoria
-  const unk = allTrainings().filter((t) => t.lesson && t.date >= todayStr && lessonUnknown(t).length)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-  if (unk.length) {
-    const n = unk.reduce((k, t) => k + lessonUnknown(t).length, 0);
-    const sec = el("section", "ctx-sec");
-    const h3 = el("h3");
-    h3.append(icon("person_search"), document.createTextNode(`Allievi da collegare `), el("span", "muted", String(n)));
-    sec.append(h3);
-    // un nome per riga: il clic apre subito "Nuovo giocatore" con nome e cognome già scritti
-    unk.forEach((t) => lessonUnknown(t).forEach((nm) => {
-      const r = el("button", "ctx-row link");
-      r.type = "button";
-      r.title = `Crea "${nm}" come nuovo giocatore e mettilo nella lezione`;
-      const when = el("span", "ctx-when");
-      when.append(el("b", "", t.time), document.createTextNode(relDay(t.date) || `${fmtWeekday.format(parse(t.date))} ${parse(t.date).getDate()}`));
-      const co = coachById(t.coachId);
-      const main = el("span", "ctx-main");
-      main.append(el("span", "ctx-l1", nm), el("span", "ctx-l2", co ? `Lezione con ${co.name}` : "Lezione"));
-      const add = el("span", "ctx-add");
-      add.append(icon("person_add"));
-      r.append(when, main, add);
-      r.addEventListener("click", () => newPlayerForLessonName(t, nm));
-      sec.append(r);
-    }));
-    parts.push(sec);
-  }
-  if (!parts.length && !callbackList().length && ![...state.players.values()].some((p) => levelSuggestion(p))) {
-    parts.push(el("p", "ctx-empty", "Tutto a posto: le partite della settimana sono complete."));
-  }
-  body.replaceChildren(...parts);
+  // REDESIGN v4: le partite aperte stanno nella fascia sopra la settimana; gli «Allievi da collegare» sono righe del gruppo «Da fare»
+  body.replaceChildren(dfPcSection(), ...parts);
 }
 
 // Partita passata che non è mai arrivata a 4: non è più "da completare"
@@ -3191,7 +3321,7 @@ function zone(date, status, label, ex = false) {
   const items = dayPlayersByStatus(date, status);
   // al telefono: aperta se c'è qualcuno, chiusa se è vuota (a meno che non sia stata aperta/chiusa a mano);
   // alla prima persona si riapre anche se era stata chiusa a mano
-  const def = isMobile() ? items.length > 0 : ex;
+  const def = isMobile() ? false : ex; // REDESIGN v3: al telefono chiuse di default: una riga compatta in fondo al giorno
   if (isMobile()) resetOpenOnFirst(key, items.length);
   const z = el("div", `zone ${status}`);
   z.classList.toggle("collapsed", !isOpen(key, def));
@@ -4664,6 +4794,192 @@ function renderTodos() {
     rows.splice(rows.length - nDone, 0, sep);
   }
   $("todo-list").replaceChildren(...(rows.length ? rows : [el("li", "empty", empty)]));
+  renderTodoGroups(); // REDESIGN v4
+}
+
+// REDESIGN v4: gruppo «Da fare» dentro «Da completare» (telefono) e in cima alla colonna destra (PC)
+const DF_STORE = "padel-df-scope";
+state.dfScope = "mine"; // "mine" = assegnate a me + senza assegnato | "all"
+try { state.dfScope = localStorage.getItem(DF_STORE) === "all" ? "all" : "mine"; } catch { /* ignora */ }
+const dfJust = new Set(); // spuntate da meno di 1 secondo: restano in lista, barrate
+let dfShowAll = false;     // telefono: «Vedi tutte»
+function dfData() {
+  const me = auth.currentUser?.uid;
+  const ass = (t) => t.assignees || [];
+  const forMe = (t) => !ass(t).length || ass(t).includes(me);
+  const keep = (t) => state.dfScope === "all" || forMe(t);
+  const isOpen = (t) => !t.done || dfJust.has(t.id);
+  const autos = [];
+  allTrainings().filter((t) => t.lesson && t.date >= todayStr)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
+    .forEach((t) => lessonUnknown(t).forEach((nm) => autos.push({ kind: "auto", t, nm })));
+  const open = state.todos.filter((t) => isOpen(t) && keep(t));
+  const mineT = open.filter((t) => ass(t).includes(me)).map((t) => ({ kind: "todo", t }));
+  const restT = open.filter((t) => !ass(t).includes(me)).map((t) => ({ kind: "todo", t }));
+  const list = [...mineT, ...autos, ...restT];
+  return {
+    list,
+    count: list.filter((r) => r.kind === "auto" || !dfJust.has(r.t.id)).length,
+    done: state.todos.filter((t) => t.done && !dfJust.has(t.id) && keep(t)),
+    totalOpen: autos.length + state.todos.filter((t) => !t.done).length,
+    mineAssigned: state.todos.filter((t) => !t.done && ass(t).includes(me)).length,
+  };
+}
+async function dfComplete(t) {
+  dfJust.add(t.id);
+  renderTodoGroups();
+  const ok = await editTodos((xs) => xs.map((x) => (x.id === t.id ? { ...x, done: true } : x)));
+  if (!ok) { dfJust.delete(t.id); renderTodoGroups(); return; }
+  setTimeout(() => { dfJust.delete(t.id); renderTodoGroups(); }, 1000);
+  toast("Fatta", 6000, { label: "Annulla", onClick: (b) => {
+    b.disabled = true;
+    dfJust.delete(t.id);
+    editTodos((xs) => xs.map((x) => (x.id === t.id ? { ...x, done: false } : x))).then(() => hideToast());
+  } });
+}
+function dfText(t) {
+  let shown = t.text;
+  (t.assignees || []).forEach((u) => {
+    const n = state.collab[u]?.name;
+    if (n) shown = shown.replace(new RegExp(`\\s*@${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "giu"), "");
+  });
+  return shown.trim() || t.text;
+}
+function dfRow(r, pc) {
+  if (r.kind === "auto") {
+    const b = el("button", "df-row auto");
+    b.type = "button";
+    const lead = el("span", "df-lead");
+    lead.append(icon("person_search"));
+    const txt = el("span", "df-text");
+    const d = parse(r.t.date);
+    txt.append(el("span", "df-main", `Allievo da collegare: ${r.nm}`), el("span", "df-sub", `Lezione ${relDay(r.t.date)?.toLowerCase() || fmtWeekday.format(d).replace(".", "")} · ${r.t.time}`));
+    b.append(lead, txt, icon("chevron_right"));
+    b.title = `Crea «${r.nm}» come nuovo giocatore e mettilo nella lezione`;
+    b.addEventListener("click", () => newPlayerForLessonName(r.t, r.nm));
+    return b;
+  }
+  const t = r.t;
+  const fresh = dfJust.has(t.id);
+  const li = el("div", "df-row" + (fresh ? " fresh" : ""));
+  li.dataset.id = t.id;
+  const cb = el("button", "df-check");
+  cb.type = "button";
+  cb.setAttribute("aria-label", `Segna come fatta: ${dfText(t)}`);
+  cb.append(el("span", "df-ring"));
+  cb.firstChild.append(icon("check"));
+  cb.addEventListener("click", () => { if (!fresh) dfComplete(t); });
+  const txt = el("span", "df-text");
+  txt.append(el("span", "df-main", dfText(t)));
+  const who = el("span", "avatars");
+  // REDESIGN v4: l'avatar si mostra solo se assegnata ad altri, non a me
+  (t.assignees || []).filter((u) => u !== auth.currentUser?.uid).forEach((u) => who.append(avatarBtn(u)));
+  const menu = () => [
+    ...collabList().map((c) => {
+      const has = (t.assignees || []).includes(c.uid);
+      return { icon: has ? "person_remove" : "person_add", label: `${has ? "Togli" : "Assegna a"} ${c.name}`, onClick: () => toggleAssignee(t, c.uid) };
+    }),
+    { icon: "delete", label: "Elimina", onClick: () => editTodos((xs) => xs.filter((y) => y.id !== t.id)) },
+  ];
+  li.append(cb, txt, who);
+  // REDESIGN v4: «⋯» su ogni riga manuale (PC piccolo, telefono con target 44px); al telefono il tocco sul testo apre lo stesso menu
+  const more = iconBtn(pc ? "more_vert" : "more_horiz", "Altre azioni", () => openMenu(more, menu()), pc ? "sm" : "");
+  if (!pc) more.classList.add("df-more-btn");
+  li.append(more);
+  if (!pc) txt.addEventListener("click", () => openMenu(txt, menu()));
+  return li;
+}
+function dfDoneRow(t) {
+  const li = el("div", "df-row doneRow");
+  const cb = el("button", "df-check on");
+  cb.type = "button";
+  cb.setAttribute("aria-label", `Riapri: ${dfText(t)}`);
+  cb.append(el("span", "df-ring"));
+  cb.firstChild.append(icon("check"));
+  cb.addEventListener("click", () => editTodos((xs) => xs.map((x) => (x.id === t.id ? { ...x, done: false } : x))));
+  const txt = el("span", "df-text");
+  txt.append(el("span", "df-main", dfText(t)));
+  const who = el("span", "avatars");
+  (t.assignees || []).filter((u) => u !== auth.currentUser?.uid).forEach((u) => who.append(avatarBtn(u))); // REDESIGN v4: solo se di altri
+  li.append(cb, txt, who);
+  return li;
+}
+function dfSeg() {
+  const seg = el("div", "df-seg");
+  seg.setAttribute("role", "group");
+  seg.setAttribute("aria-label", "Quali cose da fare");
+  [["mine", "Mie"], ["all", "Tutte"]].forEach(([k, lb]) => {
+    const b = el("button", state.dfScope === k ? "on" : "", lb);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(state.dfScope === k));
+    b.addEventListener("click", () => {
+      if (state.dfScope === k) return;
+      state.dfScope = k;
+      try { localStorage.setItem(DF_STORE, k); } catch { /* ignora */ }
+      renderTodoGroups();
+    });
+    seg.append(b);
+  });
+  return seg;
+}
+// riempie intestazione e righe del gruppo (telefono: al massimo 4 righe e «Vedi tutte»; PC: tutte)
+function dfFill(headBox, listBox, d, pc) {
+  const h = el("h3", "", "Da fare");
+  if (pc) h.append(el("span", "muted", ` ${d.count}`));
+  headBox.replaceChildren(h, dfSeg());
+  const rows = [];
+  const LIMIT = 4;
+  const more = !pc && d.list.length > LIMIT;
+  const shown = !more || dfShowAll ? d.list : d.list.slice(0, LIMIT);
+  shown.forEach((r) => rows.push(dfRow(r, pc)));
+  if (!d.list.length) rows.push(el("div", "df-empty", state.dfScope === "mine" ? "Niente assegnato a te." : "Niente da fare."));
+  if (more && !dfShowAll) {
+    const b = el("button", "df-more");
+    b.type = "button";
+    b.append(el("span", "", `Vedi tutte (${d.list.length})`), icon("expand_more"));
+    b.addEventListener("click", () => { dfShowAll = true; renderTodoGroups(); });
+    rows.push(b);
+  }
+  if ((pc || dfShowAll) && d.done.length) {
+    const sep = el("div", "df-sep");
+    const clr = el("button", "df-clear", "Svuota");
+    clr.type = "button";
+    clr.addEventListener("click", () => editTodos((xs) => xs.filter((t) => !t.done)));
+    sep.append(el("span", "", `Fatte ${d.done.length}`), clr);
+    rows.push(sep);
+    d.done.forEach((t) => rows.push(dfDoneRow(t)));
+  }
+  if (more && dfShowAll) {
+    const b = el("button", "df-more");
+    b.type = "button";
+    b.append(el("span", "", "Mostra meno"), icon("expand_less"));
+    b.addEventListener("click", () => { dfShowAll = false; renderTodoGroups(); });
+    rows.push(b);
+  }
+  if (!pc) {
+    const add = el("button", "df-add");
+    add.type = "button";
+    add.append(icon("add"), el("span", "", "Aggiungi cosa da fare"));
+    add.addEventListener("click", () => openTodoSheet());
+    rows.push(add);
+  }
+  listBox.replaceChildren(...rows);
+}
+// PC: gruppo persistente in cima alla colonna destra (il campo #todo-form resta lo stesso, così non perde il testo scritto)
+let dfPc = null;
+function dfPcSection() {
+  if (!dfPc) {
+    const sec = el("section", "df-group df-pc");
+    sec.setAttribute("aria-label", "Da fare");
+    dfPc = { sec, head: el("div", "df-head"), list: el("div", "df-list") };
+    sec.append(dfPc.head, dfPc.list, $("todo-form"));
+  }
+  dfFill(dfPc.head, dfPc.list, dfData(), true);
+  return dfPc.sec;
+}
+function renderTodoGroups() {
+  renderOpenList();
+  if (dfPc && !isMobile()) dfFill(dfPc.head, dfPc.list, dfData(), true);
 }
 
 // chi è taggato con @Nome viene assegnato; dal pannello del telefono anche chi è stato toccato
@@ -5107,16 +5423,29 @@ mobileMQ.addEventListener("change", () => { setTab(state.tab); render(); });
 /* Sezioni (barra in basso) */
 const TAB_STORE = "padel-tab";
 try { state.tab = localStorage.getItem(TAB_STORE) || "week"; } catch { /* ignora */ }
+// REDESIGN v4: al telefono l'app si apre su «Da completare», tranne se è stata usata negli ultimi 30 minuti: allora riapre l'ultima scheda
+const LAST_ACT_STORE = "padel-last-active";
+const touchActivity = () => { try { localStorage.setItem(LAST_ACT_STORE, String(Date.now())); } catch { /* ignora */ } };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") touchActivity(); });
+if (isMobile()) {
+  let last = 0;
+  try { last = Number(localStorage.getItem(LAST_ACT_STORE)) || 0; } catch { /* ignora */ }
+  const recent = Date.now() - last < 30 * 60 * 1000;
+  if (!recent || !["open", "week", "players", "notes"].includes(state.tab)) state.tab = "open";
+}
 function setTab(t) {
   state.tab = t;
   document.body.dataset.tab = t;
   try { localStorage.setItem(TAB_STORE, t); } catch { /* ignora */ }
-  document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  const fab = { week: ["add", "Partita"], players: ["person_add", "Giocatore"], todo: ["add", "Cosa da fare"] }[t];
+  touchActivity(); // REDESIGN v4
+  // REDESIGN v3: «Da fare» vive dentro la voce «Squadra» (selettore a due metà nella pagina)
+  document.querySelectorAll("#bottom-nav [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === (t === "todo" ? "notes" : t)));
+  document.querySelectorAll("#squad-seg [data-tab]").forEach((b) => { b.classList.toggle("on", b.dataset.tab === t); b.setAttribute("aria-pressed", String(b.dataset.tab === t)); });
+  const fab = { notes: ["edit", "Scrivi"], open: ["add", "Partita"], week: ["add", "Partita"], players: ["person_add", "Giocatore"], todo: ["add", "Cosa da fare"] }[t];
   $("fab").hidden = !fab;
-  // nella scheda Oggi il pulsante è solo un + rotondo: apre la scelta tra partita e allenamento
-  $("fab").classList.toggle("round", t === "week" || t === "todo");
-  $("fab").setAttribute("aria-label", t === "week" ? "Nuova partita o allenamento" : t === "todo" ? "Nuova cosa da fare" : fab ? `Nuovo ${fab[1].toLowerCase()}` : "");
+  // REDESIGN v3: il + è sempre un cerchio staccato dalla capsula; su «Da completare» crea una partita, su Settimana apre la scelta partita/allenamento
+  $("fab").classList.toggle("round", true);
+  $("fab").setAttribute("aria-label", t === "week" ? "Nuova partita o allenamento" : t === "todo" ? "Nuova cosa da fare" : t === "open" ? "Nuova partita" : fab ? `Nuovo ${fab[1].toLowerCase()}` : "");
   $("fab").setAttribute("aria-haspopup", t === "week" ? "menu" : "false");
   setFabMenu(false);
   if (fab) { $("fab").querySelector(".material-symbols-outlined").textContent = fab[0]; $("fab-label").textContent = fab[1]; }
@@ -5156,7 +5485,16 @@ $("fab").addEventListener("click", () => {
   if (state.tab === "week") setFabMenu($("fab-menu").hidden);
   else if (state.tab === "players") openPlayerDialog();
   else if (state.tab === "todo") openTodoSheet();
+  else if (state.tab === "open") openMatchDialog(todayStr); // REDESIGN v3
+  else if (state.tab === "notes") $("general-notes").focus(); // REDESIGN v3: il cerchio apre la scrittura delle note
 });
+// REDESIGN v3: selettore Note | Da fare nella pagina Squadra
+document.querySelectorAll("#squad-seg [data-tab]").forEach((b) => b.addEventListener("click", () => {
+  if (state.tab === b.dataset.tab) return;
+  setTab(b.dataset.tab);
+  scrollMainTop(false);
+  if (b.dataset.tab === "notes") renderBell();
+}));
 setTab(state.tab);
 
 /* Menu ⋮ in alto: collaboratori, WhatsApp, pulizia ed esci (cose che si usano di rado), al PC e al telefono */
@@ -5178,9 +5516,9 @@ function renderDayStrip(dates) {
     const b = el("button", "ds-day" + (date === state.mobileDay ? " on" : "") + (date === todayStr ? " today" : ""));
     b.type = "button";
     // pallino: quante partite mancano di giocatori, oppure ✓ se sono tutte complete
-    const dot = el("span", "ds-dot" + (n ? (todo ? " ds-todo" : gone ? "" : " ds-done") : ""));
-    if (todo) dot.textContent = String(todo);
-    else if (n && !gone) dot.append(icon("check"));
+    // REDESIGN v3: puntino di stato per giorno: arancio pieno (oggi/domani da completare), arancio tenue (più avanti), verde (tutto completo)
+    const soonD = date === todayStr || date === fmt(addDays(parse(todayStr), 1));
+    const dot = el("span", "ds-dot" + (n ? (todo ? (soonD ? " ds-todo ds-urg" : " ds-todo") : gone ? "" : " ds-done") : ""));
     b.append(el("span", "ds-wd", fmtWeekday.format(d).replace(".", "")), el("span", "ds-num", String(d.getDate())), dot);
     const desc = n ? `${n} partit${n === 1 ? "a" : "e"}, ${todo ? `${todo} da completare` : gone ? `${gone} incomplet${gone === 1 ? "a" : "e"}` : n === 1 ? "completa" : "tutte complete"}` : "nessuna partita";
     b.title = desc;

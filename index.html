@@ -67,6 +67,11 @@
         <section id="days" class="days"></section>
         <!-- smartphone: partite da oggi in poi che non hanno ancora 4 giocatori -->
         <section id="open-list" class="open-list m-only" aria-label="Partite aperte"></section>
+        <!-- REDESIGN v3: telefono, pagina Squadra: selettore a due metà tra Note generali e Cose da fare -->
+        <div id="squad-seg" class="squad-seg m-only" role="group" aria-label="Squadra">
+          <button type="button" data-tab="notes">Note</button>
+          <button type="button" data-tab="todo">Da fare<span id="nav-todo-badge" class="nav-badge" hidden></span></button>
+        </div>
         <div class="notes-row">
           <section class="notes surface">
             <h2 class="col-head sec-head" data-collapse="notes" data-label="Note generali"><span class="chev"></span><span class="material-symbols-outlined sec-ic" aria-hidden="true">sticky_note_2</span>Note generali<span id="notes-status" class="sec-status" aria-live="polite"></span></h2>
@@ -168,11 +173,12 @@
 
     <!-- smartphone: barra di navigazione in basso e pulsante flottante -->
     <nav id="bottom-nav" class="bottom-nav m-only" aria-label="Sezioni">
-      <button type="button" data-tab="week"><span class="nav-ic"><span class="material-symbols-outlined">today</span><span id="nav-today-badge" class="nav-badge mine" hidden></span></span><span>Oggi</span></button>
-      <button type="button" data-tab="open"><span class="nav-ic"><span class="material-symbols-outlined">group_add</span><span id="nav-open-badge" class="nav-badge" hidden></span></span><span>Aperte</span></button>
-      <button type="button" data-tab="players"><span class="nav-ic"><span class="material-symbols-outlined">groups</span></span><span>Giocatori</span></button>
-      <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">sticky_note_2</span><span id="nav-notes-badge" class="nav-badge mine" hidden></span></span><span>Note</span></button>
-      <button type="button" data-tab="todo"><span class="nav-ic"><span class="material-symbols-outlined">checklist</span><span id="nav-todo-badge" class="nav-badge" hidden></span></span><span>Da fare</span></button>
+      <!-- REDESIGN v3: capsula sospesa; la pastiglia attiva scorre (vedi redesign.css). «Da fare» sta nel selettore della pagina Squadra -->
+      <span class="nav-pill" aria-hidden="true"></span>
+      <button type="button" data-tab="open"><span class="nav-ic"><span class="material-symbols-outlined">pending_actions</span><span id="nav-open-badge" class="nav-badge warn" hidden></span></span><span class="nav-lb">Da completare</span></button>
+      <button type="button" data-tab="week"><span class="nav-ic"><span class="material-symbols-outlined">calendar_view_week</span><span id="nav-today-badge" class="nav-badge mine" hidden></span></span><span class="nav-lb">Settimana</span></button>
+      <button type="button" data-tab="players"><span class="nav-ic"><span class="material-symbols-outlined">groups</span></span><span class="nav-lb">Giocatori</span></button>
+      <button type="button" data-tab="notes"><span class="nav-ic"><span class="material-symbols-outlined">forum</span><span id="nav-notes-badge" class="nav-badge mine" hidden></span></span><span class="nav-lb">Note</span></button>
     </nav>
     <!-- telefono, scheda Oggi: il + apre la scelta tra partita e allenamento -->
     <div id="fab-scrim" class="fab-scrim m-only" hidden></div>
@@ -180,7 +186,7 @@
       <button type="button" role="menuitem" data-act="training"><span>Allenamento</span><span class="material-symbols-outlined ic-dumbbell">exercise</span></button>
       <button type="button" role="menuitem" data-act="match"><span>Partita</span><span class="material-symbols-outlined">groups</span></button>
     </div>
-    <button id="fab" class="fab m-only" type="button"><span class="material-symbols-outlined">add</span><span id="fab-label">Partita</span></button>
+    <button id="fab" class="fab m-only" type="button" aria-label="Nuova partita"><span class="material-symbols-outlined">add</span><span id="fab-label">Partita</span></button>
   </div>
 
   <!-- smartphone: scelta del giocatore da aggiungere (partita, disponibili, indisponibili, contattati) -->
