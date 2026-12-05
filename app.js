@@ -5773,34 +5773,35 @@ function openTrainingDialog(date, t = null, preset = null) {
     const p1 = el("p", "tr-parse-sum");
     p1.append(icon("sports_tennis"), document.createTextNode(`Da Playtomic${t.court ? ", " + t.court : ""}. Giorno e ora si cambiano lì.`));
     const parts = [p1];
-    if ((t.ptNames || []).length) parts.push(el("p", "tr-lesson-names", `Su Playtomic: ${t.ptNames.join(", ")}`));
     const unk = lessonUnknown(t);
+    // "Su Playtomic" solo se c'è anche qualcuno già trovato: altrimenti ripete i nomi qui sotto
+    if ((t.ptNames || []).length > unk.length) parts.push(el("p", "tr-lesson-names", `Su Playtomic: ${t.ptNames.join(", ")}`));
     if (unk.length) {
       const wrap = el("div", "tr-unk-list");
-      wrap.append(el("span", "tr-parse-tok", "Non trovati:"));
+      wrap.append(el("p", "tr-unk-head", unk.length === 1 ? "Non è in archivio:" : "Non sono in archivio:"));
       unk.forEach((nm) => {
-        const row = el("div", "tr-parse-row tr-unk-row");
-        const g = el("span", "tr-unk");
-        const b = el("button", "tr-pick unknown", nm);
+        const row = el("div", "tr-unk-row");
+        const b = el("button", "tr-unk-name");
         b.type = "button";
-        b.title = "Cercalo nell'elenco qui sotto e spuntalo";
+        b.title = "Cercalo nell'elenco qui sotto";
+        b.append(document.createTextNode(nm), icon("search"));
         b.addEventListener("click", () => { $("tr-search").value = nm.split(" ").pop(); renderTrainingList(); $("tr-search").focus(); });
-        const add = iconBtn("person_add", `Crea ${nm} come nuovo giocatore`, () => newPlayerFromLesson(t, nm, row), "sm tr-unk-add");
-        add.title = "Non c'è: crealo come nuovo giocatore";
-        g.append(b, add);
-        row.append(g);
+        const acts = el("div", "tr-unk-acts");
         // giocatori già nel database che potrebbero essere lui/lei (nome incompleto o scritto diverso)
-        const sug = ptSuggest(nm, t);
-        if (sug.length) {
-          row.append(el("span", "tr-unk-maybe", "Forse:"));
-          sug.forEach((p) => {
-            const c = el("button", `tr-pick tr-sug sex-${p.sesso}`, `${p.cognome} ${p.nome}`);
-            c.type = "button";
-            c.title = `È ${p.nome} ${p.cognome}: mettilo nella lezione al posto di "${nm}"`;
-            c.addEventListener("click", () => assignLessonName(t, nm, p.id, row));
-            row.append(c);
-          });
-        }
+        ptSuggest(nm, t).forEach((p) => {
+          const c = el("button", `tr-sug sex-${p.sesso}`);
+          c.type = "button";
+          c.title = `Mettilo nella lezione al posto di "${nm}"`;
+          c.append(icon("link"), document.createTextNode(`È ${p.cognome} ${p.nome}`));
+          c.addEventListener("click", () => assignLessonName(t, nm, p.id, row));
+          acts.append(c);
+        });
+        const add = el("button", "tr-unk-new");
+        add.type = "button";
+        add.append(icon("person_add"), document.createTextNode("Nuovo giocatore"));
+        add.addEventListener("click", () => newPlayerFromLesson(t, nm, row));
+        acts.append(add);
+        row.append(b, acts);
         wrap.append(row);
       });
       parts.push(wrap);

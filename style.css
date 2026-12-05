@@ -177,10 +177,9 @@ label > input, label > select, label > textarea { margin-top: 4px; }
 /* ------------------------------------------------------------------
  *  Partita (card)
  * ------------------------------------------------------------------ */
-.match { border-radius: var(--r-md); padding: 6px 6px 8px 10px; background: var(--surface-1); cursor: pointer;
-  border: 1px solid var(--outline-var); border-left: 4px solid var(--warn); transition: box-shadow .15s; }
+.match { border-radius: var(--r-md); padding: 6px 6px 8px 13px; background: var(--surface-1); cursor: pointer;
+  border: 1px solid var(--outline-var); transition: box-shadow .15s; }
 .match:hover { box-shadow: var(--e1); }
-.match.full { border-left-color: var(--ok); }
 .match.selected { box-shadow: 0 0 0 2px var(--primary); background: var(--selected-bg); }
 .match.drop-ok { box-shadow: 0 0 0 2px var(--ok); }
 .match.drop-no { box-shadow: 0 0 0 2px var(--error); }
@@ -843,7 +842,7 @@ dialog.picker[open] { display: flex; flex-direction: column; height: min(680px, 
   .day-name:hover { background: none; }
 
   /* partite come card */
-  .match { background: var(--surface); padding: 10px 8px 10px 12px; border-radius: 16px; box-shadow: var(--e1); border-color: transparent; }
+  .match { background: var(--surface); padding: 10px 8px 10px 15px; border-radius: 16px; box-shadow: var(--e1); border-color: transparent; }
   .match-time { font-size: 1rem; }
   .match-head { min-height: 36px; align-items: center; }
   .match-head > .chev-btn { width: 40px; height: 40px; margin: -4px -4px -4px -10px; } /* bersaglio comodo per il dito */
@@ -1309,15 +1308,24 @@ dialog.training-dialog .seg .material-symbols-outlined { font-size: 18px; margin
 .tr-parse-tok { color: var(--on-surface-var); }
 button.tr-pick { height: 28px; padding: 0 10px; border-radius: 14px; font-size: .8125rem; background: var(--secondary-container); color: var(--on-secondary-container); }
 button.tr-pick.unknown { background: var(--warn-container); color: var(--on-warn-container); }
-.tr-unk { display: inline-flex; align-items: center; gap: 2px; }
-.tr-unk-list { display: grid; gap: 8px; }
-.tr-unk-row { gap: 6px; }
-.tr-unk-maybe { font-size: .75rem; color: var(--on-surface-var); margin-left: 4px; }
-button.tr-pick.tr-sug { background: transparent; border: 1px solid var(--outline); color: var(--on-surface); }
-button.tr-pick.tr-sug:hover { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
-.tr-unk button.tr-pick.unknown { border-radius: 14px 4px 4px 14px; }
-.tr-unk .tr-unk-add { width: 32px; height: 28px; border-radius: 4px 14px 14px 4px; background: var(--warn-container); color: var(--on-warn-container); }
-.tr-unk .tr-unk-add .material-symbols-outlined { font-size: 18px; }
+/* allievi non in archivio: un riquadro per nome, con le due scelte scritte per esteso */
+.tr-unk-list { display: grid; gap: 8px; margin-top: 2px; }
+.tr-unk-head { margin: 0; color: var(--on-surface-var); }
+.tr-unk-row { display: grid; gap: 8px; padding: 10px 12px 12px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--outline-var); }
+button.tr-unk-name { justify-self: start; display: inline-flex; align-items: center; gap: 10px; padding: 0; height: 24px; background: none;
+  font: inherit; font-size: .9375rem; font-weight: 500; font-style: italic; color: var(--on-surface); }
+button.tr-unk-name .material-symbols-outlined { font-size: 18px; color: var(--on-surface-var); font-style: normal; }
+button.tr-unk-name:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.tr-unk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tr-unk-acts button { height: 36px; padding: 0 14px 0 10px; border-radius: 18px; display: inline-flex; align-items: center; gap: 6px; font-size: .8125rem; font-weight: 500; }
+.tr-unk-acts button .material-symbols-outlined { font-size: 18px; }
+button.tr-unk-new { background: var(--primary-container); color: var(--on-primary-container); }
+button.tr-sug { background: transparent; border: 1px solid var(--outline); color: var(--on-surface); }
+button.tr-sug:hover { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
+@media (max-width: 760px) {
+  .tr-unk-acts { display: grid; }
+  .tr-unk-acts button { height: 44px; justify-content: flex-start; font-size: .875rem; padding: 0 16px 0 12px; border-radius: 22px; }
+}
 /* partita da messaggio */
 button.mm-open { align-self: flex-start; margin: -4px 0 8px -8px; height: 36px; }
 .mm-result { margin-top: -4px; }
@@ -1606,9 +1614,10 @@ button.tl-ct-toggle { background: color-mix(in srgb, var(--info-container) 40%, 
 .level-review .level-review-head, .level-review.callback .level-review-head { color: var(--on-surface); }
 /* telefono: la scheda della partita da completare prende la stessa tinta, piena se è oggi o domani */
 @media (max-width: 760px) {
-  .match.open:not(.selected) { background: color-mix(in srgb, var(--warn-container) 28%, var(--surface)); }
+  .match.open:not(.selected) { background: color-mix(in srgb, var(--warn-container) 28%, var(--surface));
+    border-color: color-mix(in srgb, var(--warn) 45%, var(--outline-var)); }
   .match.open.urg:not(.selected) { background: color-mix(in srgb, var(--warn-container) 70%, var(--surface));
-    box-shadow: var(--e1), inset 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent); }
+    border-color: color-mix(in srgb, var(--warn) 80%, transparent); }
   .match.open .badge.cnt { background: var(--todo-bg); color: var(--todo-fg); }
 }
 
@@ -1783,7 +1792,7 @@ button.slot-miss .sx-pill .material-symbols-outlined { font-size: 16px; margin: 
 :root[data-theme="dark"] .match.detail.open:not(.urg) { background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
 @media (max-width: 760px) {
   :root[data-theme="dark"] .match.open.urg:not(.selected) { background: color-mix(in srgb, var(--warn) 30%, var(--surface));
-    box-shadow: var(--e1), inset 0 0 0 1px var(--warn); }
+    border-color: var(--warn); }
   :root[data-theme="dark"] .match.open:not(.urg):not(.selected) { background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
 }
 
