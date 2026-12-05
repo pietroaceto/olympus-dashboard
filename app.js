@@ -3056,7 +3056,13 @@ function renderCtx() {
     parts.push(sec);
   }
   // REDESIGN v4: le partite aperte stanno nella fascia sopra la settimana; gli «Allievi da collegare» sono righe del gruppo «Da fare»
+  // V23: se una riga è in modifica, il riattacco della colonna le toglierebbe il fuoco (e il focusout salverebbe): lo si rimette subito
+  const ed = dfEditing ? document.querySelector("input.df-edit") : null;
+  const edSel = ed ? [ed.selectionStart, ed.selectionEnd] : null;
+  dfReflow = true;
   body.replaceChildren(dfPcSection(), ...parts);
+  if (ed?.isConnected) { ed.focus(); ed.setSelectionRange(edSel[0], edSel[1]); }
+  dfReflow = false;
 }
 
 // Partita passata che non è mai arrivata a 4: non è più "da completare"
@@ -6320,7 +6326,9 @@ function dfData() {
   const open = state.todos.filter((t) => isOpen(t) && keep(t));
   const mineT = open.filter((t) => ass(t).includes(me)).map((t) => ({ kind: "todo", t }));
   const restT = open.filter((t) => !ass(t).includes(me)).map((t) => ({ kind: "todo", t }));
-  const list = [...mineT, ...autos, ...restT];
+  // V23
+  const byUrg = (a, b) => (b.t.urg || 0) - (a.t.urg || 0);
+  const list = [...[...mineT, ...restT].sort(byUrg), ...autos]; // V23: prima per urgenza, a parità miei, altri, ordine attuale (sort stabile)
   return {
     list,
     count: list.filter((r) => r.kind === "auto" || !dfJust.has(r.t.id)).length,
@@ -6349,6 +6357,76 @@ function dfText(t) {
   });
   return shown.trim() || t.text;
 }
+// V23: due pallini giallo/rosso a interruttore (aria-pressed); get() = 0|1|2
+function urgPicker(init = 0, onChange = null) {
+  let val = init || 0;
+  const box = el("span", "urg-pick");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Urgenza");
+  const btns = [[1, "Urgenza gialla", "y"], [2, "Urgenza rossa", "r"]].map(([v, lb, c]) => {
+    const b = el("button", `urg-dot ${c}`);
+    b.type = "button";
+    b.title = lb;
+    b.setAttribute("aria-label", lb);
+    b.append(el("span", "urg-fill"));
+    // il campo di testo accanto non deve perdere il fuoco (salverebbe prima del clic)
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => { val = val === v ? 0 : v; paint(); onChange?.(val); });
+    return [v, b];
+  });
+  const paint = () => btns.forEach(([v, b]) => { b.classList.toggle("on", val === v); b.setAttribute("aria-pressed", String(val === v)); });
+  paint();
+  box.append(...btns.map(([, b]) => b));
+  return { el: box, get: () => val, set: (v) => { val = v || 0; paint(); } };
+}
+// V23: testo da salvare dopo la modifica. Si modifica il testo «pulito» (senza i @Nome degli assegnati, come lo vede chi legge);
+// gli assegnatari restano in t.assignees (non si toccano), e il @Nome già presente nel testo salvato viene rimesso in coda,
+// così il testo salvato mantiene la stessa forma di quando è stato creato. Nuovi @Nome digitati aggiungono assegnatari.
+function dfNewText(t, clean, assignees) {
+  if (clean === dfText(t)) return t.text;
+  const had = (u) => { const n = state.collab[u]?.name; return n && new RegExp(`@${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "iu").test(t.text); };
+  const tail = assignees.filter((u) => had(u)).map((u) => ` @${state.collab[u].name}`).join("");
+  return clean + tail;
+}
+let dfReflow = false; // V23
+let dfEditing = null; // V23: id del promemoria in modifica al PC: la lista non si ridisegna finché non finisce
+function dfStartEdit(li, t) {
+  if (dfEditing && document.querySelector(".df-row.editing")) return;
+  dfEditing = t.id;
+  li.classList.add("editing");
+  const txt = li.querySelector(".df-text");
+  const input = Object.assign(el("input", "df-edit"), { type: "text", value: dfText(t), maxLength: 200, autocomplete: "off" });
+  input.setAttribute("aria-label", "Modifica promemoria");
+  const pick = urgPicker(t.urg || 0);
+  txt.replaceChildren(input, pick.el);
+  txt.classList.add("is-edit");
+  li.querySelectorAll(":scope > .avatars, :scope > .icon-btn").forEach((n) => { n.hidden = true; });
+  let finished = false;
+  const finish = async (save) => {
+    if (finished) return;
+    finished = true;
+    const clean = input.value.trim();
+    const urg = pick.get();
+    const changed = save && clean && (clean !== dfText(t) || urg !== (t.urg || 0));
+    dfEditing = null;
+    if (changed) {
+      const mentions = mentionsIn(clean);
+      const assignees = [...new Set([...(t.assignees || []), ...mentions])];
+      const text = dfNewText(t, clean, assignees);
+      const added = assignees.filter((u) => !(t.assignees || []).includes(u));
+      const ok = await editTodos((xs) => xs.map((x) => (x.id === t.id ? { ...x, text, assignees: [...new Set([...(x.assignees || []), ...assignees])], urg: urg || 0 } : x)));
+      if (ok && added.length) { offerNotify(added.filter((u) => u !== auth.currentUser.uid), "Hai assegnato a"); pushNotifs(added, () => ({ kind: "todo", text, todoId: t.id })); }
+    }
+    renderTodoGroups();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  li.addEventListener("focusout", (e) => { if (dfReflow || !li.isConnected) return; if (!li.contains(e.relatedTarget)) finish(true); });
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
 function dfRow(r, pc) {
   if (r.kind === "auto") {
     const b = el("button", "df-row auto");
@@ -6365,7 +6443,8 @@ function dfRow(r, pc) {
   }
   const t = r.t;
   const fresh = dfJust.has(t.id);
-  const li = el("div", "df-row" + (fresh ? " fresh" : ""));
+  const urg = !fresh && t.urg ? t.urg : 0; // V23: solo gialli/rossi si evidenziano; la riga appena spuntata torna neutra
+  const li = el("div", "df-row" + (fresh ? " fresh" : "") + (urg ? ` urg${urg}` : ""));
   li.dataset.id = t.id;
   const cb = el("button", "df-check");
   cb.type = "button";
@@ -6375,6 +6454,7 @@ function dfRow(r, pc) {
   cb.addEventListener("click", () => { if (!fresh) dfComplete(t); });
   const txt = el("span", "df-text");
   txt.append(el("span", "df-main", dfText(t)));
+  if (urg) txt.append(el("span", "sr-only", urg === 2 ? "Urgenza rossa" : "Urgenza gialla"));
   const who = el("span", "avatars");
   // REDESIGN v4: l'avatar si mostra solo se assegnata ad altri, non a me
   (t.assignees || []).filter((u) => u !== auth.currentUser?.uid).forEach((u) => who.append(avatarBtn(u)));
@@ -6390,7 +6470,12 @@ function dfRow(r, pc) {
   const more = iconBtn(pc ? "more_vert" : "more_horiz", "Altre azioni", () => openMenu(more, menu()), pc ? "sm" : "");
   if (!pc) more.classList.add("df-more-btn");
   li.append(more);
-  if (!pc) txt.addEventListener("click", () => openMenu(txt, menu()));
+  // V23: il tocco/clic sul testo modifica (PC: nella riga; telefono: foglio «Modifica promemoria»); il menu assegna/elimina resta nel «⋯»
+  txt.classList.add("df-editable");
+  if (!fresh) txt.addEventListener("click", (e) => {
+    if (li.classList.contains("editing")) return;
+    if (pc) dfStartEdit(li, t); else openTodoSheet(t);
+  });
   return li;
 }
 function dfDoneRow(t) {
@@ -6485,19 +6570,20 @@ function dfPcSection() {
     sec.append(dfPc.head, dfPc.list, $("todo-form"));
   }
   dfPc.sec.classList.toggle("collapsed", !isOpen("todo-pc", true)); // V20
-  dfFill(dfPc.head, dfPc.list, dfData(), true);
+  if (!dfEditing) dfFill(dfPc.head, dfPc.list, dfData(), true);
   return dfPc.sec;
 }
 function renderTodoGroups() {
+  if (dfEditing && !document.querySelector(".df-row.editing")) dfEditing = null; // V23: la riga in modifica è sparita (es. cambio di layout): sblocca
   renderOpenList();
-  if (dfPc && !isMobile()) dfFill(dfPc.head, dfPc.list, dfData(), true);
+  if (dfPc && !isMobile() && !dfEditing) dfFill(dfPc.head, dfPc.list, dfData(), true);
 }
 
 // chi è taggato con @Nome viene assegnato; dal pannello del telefono anche chi è stato toccato
-async function addTodo(text, extra = []) {
+async function addTodo(text, extra = [], urg = 0) {
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const assignees = [...new Set([...mentionsIn(text), ...extra])];
-  const ok = await editTodos((xs) => [...xs, { id, text, done: false, assignees }]);
+  const ok = await editTodos((xs) => [...xs, { id, text, done: false, assignees, ...(urg ? { urg } : {}) }]);
   if (ok) {
     offerNotify(assignees.filter((u) => u !== auth.currentUser.uid), "Hai assegnato a");
     pushNotifs(assignees, () => ({ kind: "todo", text, todoId: id }));
@@ -6510,8 +6596,13 @@ $("todo-form").addEventListener("submit", async (e) => {
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
-  await addTodo(text);
+  const u = todoUrg.get();
+  todoUrg.set(0);
+  await addTodo(text, [], u);
 });
+const todoUrg = urgPicker(0); // V23: pallini accanto al campo «Aggiungi…»
+$("todo-urg").replaceWith(todoUrg.el);
+todoUrg.el.id = "todo-urg";
 
 /* Telefono: "+" in basso → pannello "Nuova cosa da fare".
    La tastiera non sposta l'app: il pannello si appoggia sopra di lei (visualViewport). */
@@ -6541,9 +6632,18 @@ function placeTodoSheet() {
   todoSheet.style.setProperty("--kb", `${kb}px`);
   todoSheet.classList.toggle("kb", kb > 40);
 }
-function openTodoSheet() {
+let todoEdit = null; // V23: promemoria in modifica nel foglio (null = nuovo)
+let sheetUrg = null;
+function openTodoSheet(t = null) {
+  todoEdit = t;
   todoPick.clear();
-  $("todo-sheet-input").value = "";
+  (t?.assignees || []).forEach((u) => todoPick.add(u));
+  $("todo-sheet-input").value = t ? dfText(t) : "";
+  $("todo-sheet-title").textContent = t ? "Modifica promemoria" : "Nuovo promemoria";
+  $("todo-sheet-go").textContent = t ? "Salva" : "Aggiungi";
+  $("todo-sheet-close").textContent = t ? "Annulla" : "Fine";
+  if (!sheetUrg) { sheetUrg = urgPicker(0); $("todo-sheet-urg").replaceWith(sheetUrg.el); sheetUrg.el.id = "todo-sheet-urg"; }
+  sheetUrg.set(t?.urg || 0);
   renderTodoPeople();
   todoSheet.showModal();
   placeTodoSheet();
@@ -6558,11 +6658,23 @@ $("todo-sheet-form").addEventListener("submit", async (e) => {
   const text = input.value.trim();
   if (!text) { input.focus(); return; }
   const who = [...todoPick];
+  if (todoEdit) { // V23: modifica: testo, assegnatari e urgenza; poi il foglio si chiude
+    const t = todoEdit, urg = sheetUrg.get();
+    const assignees = [...new Set([...who, ...mentionsIn(text)])];
+    const newText = dfNewText(t, text, assignees);
+    const added = assignees.filter((u) => !(t.assignees || []).includes(u));
+    todoSheet.close();
+    const ok = await editTodos((xs) => xs.map((x) => (x.id === t.id ? { ...x, text: newText, assignees, urg: urg || 0 } : x)));
+    if (ok && added.length) { offerNotify(added.filter((u) => u !== auth.currentUser.uid), "Hai assegnato a"); pushNotifs(added, () => ({ kind: "todo", text: newText, todoId: t.id })); }
+    return;
+  }
+  const u = sheetUrg.get();
+  sheetUrg.set(0);
   input.value = "";
   todoPick.clear();
   renderTodoPeople();
   input.focus(); // resta aperto: si possono scrivere più cose di fila
-  if (await addTodo(text, who)) toast("Aggiunta", 1500);
+  if (await addTodo(text, who, u)) toast("Aggiunta", 1500);
 });
 attachMentions($("todo-sheet-input"));
 todoClear.addEventListener("click", () => editTodos((xs) => xs.filter((t) => !t.done)));

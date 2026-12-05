@@ -102,6 +102,7 @@
               <form id="todo-form">
                 <span class="material-symbols-outlined" aria-hidden="true">add</span>
                 <input id="todo-input" placeholder="Aggiungi… (@Nome per assegnare)" maxlength="200" autocomplete="off" aria-label="Nuova cosa da fare">
+                <span id="todo-urg" class="urg-pick"></span><!-- V23 -->
                 <button type="submit" class="text-btn small" title="Aggiungi">Aggiungi</button>
               </form>
               <ul id="todo-list"></ul>
@@ -591,16 +592,20 @@
 
   <dialog id="todo-sheet" class="todo-sheet">
     <form id="todo-sheet-form" novalidate>
-      <h2>Nuovo promemoria</h2>
+      <h2 id="todo-sheet-title">Nuovo promemoria</h2>
       <input id="todo-sheet-input" placeholder="Cosa c'è da fare?" maxlength="200" autocomplete="off" enterkeyhint="send" aria-label="Cosa c'è da fare">
       <div class="todo-sheet-who">
         <span class="todo-sheet-lbl">Assegna a</span>
         <div id="todo-sheet-people" class="todo-people"></div>
       </div>
+      <div class="todo-sheet-who todo-sheet-urgrow"><!-- V23 -->
+        <span class="todo-sheet-lbl">Urgenza</span>
+        <span id="todo-sheet-urg" class="urg-pick"></span>
+      </div>
       <div class="actions">
-        <button type="button" class="text-btn" data-close>Fine</button>
+        <button type="button" class="text-btn" data-close id="todo-sheet-close">Fine</button>
         <span class="spacer"></span>
-        <button type="submit" class="primary">Aggiungi</button>
+        <button type="submit" class="primary" id="todo-sheet-go">Aggiungi</button>
       </div>
     </form>
   </dialog>

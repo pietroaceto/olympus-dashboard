@@ -3502,3 +3502,33 @@ dialog.player-sheet.sv #ps-page-main { display: none; }
 @media (min-width: 761px) and (prefers-reduced-motion: reduce) {
   button.skd-inv, .skd-invt { transition: none; }
 }
+
+/* V23: urgenza dei promemoria (1 giallo, 2 rosso). Normale = nessun segno. Mai barre laterali: fondo tinto + cerchietto col bordo pieno. */
+:root { --urg-y: #bf8700; --urg-r: #ba1a1a; --urg-y-bg: 17%; --urg-r-bg: 12%; }
+:root[data-theme="dark"] { --urg-y: #ffc940; --urg-r: #ff8f85; --urg-y-bg: 14%; --urg-r-bg: 15%; }
+.df-row.urg1 { background: color-mix(in srgb, var(--urg-y) var(--urg-y-bg), var(--surface)); }
+.df-row.urg2 { background: color-mix(in srgb, var(--urg-r) var(--urg-r-bg), var(--surface)); }
+.df-row.urg1 .df-ring { border-color: var(--urg-y); }
+.df-row.urg2 .df-ring { border-color: var(--urg-r); }
+.df-row.urg1 .df-check:hover .df-ring, .df-row.urg2 .df-check:hover .df-ring { border-color: var(--primary); }
+.df-text.df-editable { cursor: text; }
+button.df-row.auto { cursor: pointer; }
+@media (min-width: 761px) {
+  .df-pc .df-row.urg1:hover { background: color-mix(in srgb, var(--urg-y) calc(var(--urg-y-bg) + 3%), var(--surface)); }
+  .df-pc .df-row.urg2:hover { background: color-mix(in srgb, var(--urg-r) calc(var(--urg-r-bg) + 3%), var(--surface)); }
+}
+.urg-pick { display: inline-flex; align-items: center; flex: none; }
+.urg-dot { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: transparent; cursor: pointer; }
+.urg-fill { width: 20px; height: 20px; border-radius: 50%; box-sizing: border-box; transition: box-shadow .15s ease-out, transform .15s ease-out; }
+.urg-dot.y .urg-fill { background: var(--urg-y); }
+.urg-dot.r .urg-fill { background: var(--urg-r); }
+.urg-dot.on .urg-fill { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--on-surface); }
+.urg-dot:not(.on):hover .urg-fill { transform: scale(1.12); }
+.urg-dot:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+@media (min-width: 761px) { .urg-dot { width: 32px; height: 32px; } }
+.df-text.is-edit { flex-direction: row; align-items: center; gap: 4px; padding: 0; }
+input.df-edit { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-size: .875rem; border-radius: 8px; user-select: text; -webkit-user-select: text; }
+.todo-sheet-urgrow .urg-pick { margin-left: -6px; }
+#todo-form .urg-pick { margin-right: -2px; }
+@media (prefers-reduced-motion: reduce) { .urg-fill { transition: none; } }
+button.urg-dot, button.urg-dot:hover, button.urg-dot:active { background: transparent; box-shadow: none; }
