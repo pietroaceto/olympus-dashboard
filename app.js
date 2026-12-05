@@ -4141,6 +4141,14 @@ async function skipLevelSuggestion(p) {
 
 const AFFINITY_SHOW = 0.3; // soglia per mostrare "consigliato" / "poco affine"
 
+// V22: apertura di WhatsApp con l'invito e segno tra i contattati, riusata da waButton e dal riquadro statistiche
+function waInvite(p, sel) {
+  openWhatsApp(waNumber(p.telefono), sel ? inviteText(p, sel) : "");
+  // con una partita selezionata il giocatore finisce tra i contattati
+  if (sel && checkContact(p.id, sel).ok) {
+    run(() => updateDoc(matchRef(sel.id), { contacted: arrayUnion(p.id) }));
+  }
+}
 function waButton(p, sel) {
   const a = el("a", "wa");
   a.href = waLink(p, sel); // resta come link (es. clic destro → copia), ma il clic usa openWhatsApp
@@ -4150,11 +4158,7 @@ function waButton(p, sel) {
   a.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openWhatsApp(waNumber(p.telefono), sel ? inviteText(p, sel) : "");
-    // con una partita selezionata il giocatore finisce tra i contattati
-    if (sel && checkContact(p.id, sel).ok) {
-      run(() => updateDoc(matchRef(sel.id), { contacted: arrayUnion(p.id) }));
-    }
+    waInvite(p, sel);
   });
   return a;
 }
@@ -4637,15 +4641,45 @@ function skdMatchRow(p, m) {
   l1.append(el("span", "skd-mt", `${DAY_NAMES[weekdayIdx(m.date)]} ${m.time} · ${skdTypeAbbr[m.type] || TYPES[m.type].label}`));
   const miss = el("span", "skd-miss" + (urgent ? " urg" : ""), `−${4 - m.players.length}`); miss.title = `Mancano ${4 - m.players.length} giocatori`;
   l1.append(miss);
+  const done = m.contacted.includes(p.id); // V22
+  if (done) {
+    const ck = el("span", "skd-ct-done"); ck.append(icon("check", "skd-cti"), "Contattato");
+    l1.append(ck);
+  }
   const l2 = el("span", "skd-ml2");
+  const pres = m.players.map((id) => state.players.get(id)).filter(Boolean);
   if (lv !== null) {
-    l2.append(el("span", "", `Ø ${lv.toFixed(1)}`));
+    l2.append(el("span", "skd-avg", `Ø ${lv.toFixed(1)}`));
     if (Math.abs(dl) > 0.75) { const ind = icon(dl > 0 ? "trending_up" : "trending_down", "skd-lvi"); ind.setAttribute("aria-label", dl > 0 ? "livello alto" : "livello basso"); l2.append(ind, el("span", "skd-lvt", dl > 0 ? "alto" : "basso")); }
   } else l2.append(el("span", "", "ancora vuota"));
+  if (pres.length) { // V22: chi è già in partita, «Cognome N.»
+    const pr = el("span", "skd-pres"); pr.title = pres.map(fullName).join(", ");
+    pres.forEach((q, i) => {
+      if (i) pr.append(", ");
+      const w = el("span", "skd-pn"); w.append(el("i", `skd-pd sex-${q.sesso}`), shortName(q).trim());
+      pr.append(w);
+    });
+    l2.append(pr);
+  }
   main.append(l1, l2);
   main.addEventListener("click", () => { if (state.selectedMatchId !== m.id) selectMatch(m.id); });
-  const add = el("button", "tonal small skd-add", "Aggiungi");
-  add.type = "button"; add.dataset.fk = `add:${m.id}`; add.setAttribute("aria-label", `Aggiungi ${fullName(p)} alla partita di ${skdDayTxt(m.date)} ${m.time}`);
+  const when = `${skdDayTxt(m.date)} ${m.time}`;
+  // V22b: pulsante a sola icona (cerchio 32px); al passaggio del mouse / fuoco da tastiera si allarga verso sinistra mostrando «Invita» / «Riscrivi»
+  const verb = done ? "Riscrivi" : "Invita";
+  const slot = el("span", "skd-invs");
+  const inv = el("button", "skd-inv" + (done ? " again" : ""));
+  inv.type = "button"; inv.dataset.fk = `inv:${m.id}`;
+  inv.insertAdjacentHTML("beforeend", WA_SVG);
+  inv.append(el("span", "skd-invt", verb));
+  if (!p.telefono) { inv.disabled = true; inv.title = "Nessun numero di telefono"; }
+  else inv.title = `${verb} su WhatsApp: ${inviteText(p, m)}`;
+  inv.setAttribute("aria-label", `${done ? "Riscrivi a" : "Invita"} ${fullName(p)} su WhatsApp per la partita di ${when}`);
+  inv.addEventListener("click", () => { waInvite(p, m); setTimeout(csRefresh, 150); });
+  slot.append(inv);
+  const add = el("button", "skd-add");
+  add.type = "button"; add.dataset.fk = `add:${m.id}`; add.title = "Aggiungi alla partita (ha detto sì)";
+  add.setAttribute("aria-label", `Aggiungi ${fullName(p)} alla partita di ${when}`);
+  add.append(icon("add"));
   add.addEventListener("click", async () => {
     add.disabled = true;
     const ok = await dropOnMatch({ pid: p.id, from: { kind: "panel" } }, m, null); // stessa scrittura del trascinamento e del selettore
@@ -4653,7 +4687,8 @@ function skdMatchRow(p, m) {
     toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} alla partita`, 2500);
     csRefresh();
   });
-  r.append(main, add);
+  const acts = el("span", "skd-acts"); acts.append(slot, add);
+  r.append(main, acts);
   return r;
 }
 function skdOpen(p) {

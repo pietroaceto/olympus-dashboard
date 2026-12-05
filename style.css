@@ -3445,3 +3445,60 @@ dialog.player-sheet.sv #ps-page-main { display: none; }
   .tlq-sep { flex: none; align-self: stretch; display: flex; align-items: center; margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--outline-var);
     font-size: .75rem; font-weight: 600; color: var(--on-surface-var); white-space: nowrap; scroll-snap-align: start; user-select: none; }
 }
+
+/* V22: «Può entrare in» per contattare: Invita (WhatsApp) + presenti + aggiungi secondario */
+@media (min-width: 761px) {
+  .skd-m { gap: 6px; }
+  .skd-acts { flex: none; display: flex; align-items: center; gap: 6px; }
+  .skd-ct-done { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: .75rem; font-weight: 600; line-height: 16px; color: var(--primary); }
+  .skd-ct-done .skd-cti.material-symbols-outlined { font-size: 14px; margin: 0; }
+  .skd-avg { flex: none; }
+  .skd-pres { flex: 1 1 auto; min-width: 0; margin-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8125rem; color: var(--on-surface-var); }
+  .skd-pn { white-space: nowrap; }
+  i.skd-pd { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 3px; vertical-align: middle; position: relative; top: -1px; background: var(--male); }
+  i.skd-pd.sex-F { background: var(--female); }
+  button.skd-inv { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 32px; min-height: 32px; padding: 0 12px 0 9px; border-radius: 16px; font-size: .8125rem; font-weight: 600; letter-spacing: 0;
+    background: color-mix(in srgb, var(--wa) 18%, var(--surface)); color: color-mix(in srgb, var(--wa) 38%, var(--on-surface)); border: 1px solid transparent; }
+  button.skd-inv svg { width: 16px; height: 16px; flex: none; color: color-mix(in srgb, var(--wa) 78%, var(--on-surface)); }
+  button.skd-inv.again { background: transparent; border-color: var(--outline-var); }
+  button.skd-inv:disabled { opacity: .45; cursor: not-allowed; }
+  button.skd-add { flex: none; width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--on-surface-var); border: 1px solid var(--outline-var); }
+  button.skd-add .material-symbols-outlined { font-size: 18px; margin: 0; }
+  button.skd-inv:focus-visible, button.skd-add:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  @media (hover: hover) {
+    button.skd-inv:not(:disabled):hover { background: color-mix(in srgb, var(--wa) 26%, var(--surface)); }
+    button.skd-inv.again:not(:disabled):hover { background: color-mix(in srgb, var(--wa) 10%, transparent); }
+    button.skd-add:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); border-color: var(--primary); }
+  }
+}
+/* V22: «Riscrivi» più compatto (senza icona) per lasciare spazio a «✓ Contattato» nella riga 1 */
+@media (min-width: 761px) {
+  button.skd-inv { padding: 0 10px 0 8px; gap: 4px; }
+  button.skd-inv.again { padding: 0 10px; }
+  button.skd-inv.again svg { display: none; }
+  .skd-ml1 { gap: 5px; }
+}
+@media (min-width: 761px) { .skd-m { gap: 4px; } .skd-acts { gap: 4px; } .skd-ct-done { font-size: .75rem; } }
+
+/* V22b: Invita / Riscrivi a sola icona; si allarga verso sinistra al passaggio del mouse o col fuoco da tastiera, senza spostare la riga */
+@media (min-width: 761px) {
+  .skd-invs { position: relative; flex: none; width: 32px; height: 32px; }
+  button.skd-inv { position: absolute; top: 0; right: 0; z-index: 1; width: auto; max-width: 32px; min-width: 32px; height: 32px; padding: 0 6px; gap: 0; justify-content: flex-start; overflow: hidden; white-space: nowrap;
+    transition: max-width .15s ease-out, background-color .15s, box-shadow .15s; }
+  button.skd-inv svg { width: 18px; height: 18px; }
+  button.skd-inv.again { background: transparent; border-color: var(--outline-var); padding: 0 6px; }
+  button.skd-inv.again svg { display: block; color: color-mix(in srgb, var(--wa) 55%, var(--on-surface-var)); }
+  .skd-invt { flex: none; max-width: 0; opacity: 0; margin-left: 0; padding-right: 0; overflow: hidden; transition: max-width .15s ease-out, opacity .15s ease-out, margin-left .15s ease-out, padding-right .15s ease-out; }
+  button.skd-inv:not(:disabled):focus-visible { max-width: 140px; z-index: 3; box-shadow: 0 1px 6px rgb(0 0 0 / .18); }
+  button.skd-inv:not(:disabled):focus-visible .skd-invt { max-width: 80px; opacity: 1; margin-left: 6px; padding-right: 6px; }
+  button.skd-inv.again:not(:disabled):focus-visible { background: var(--surface-2); }
+  @media (hover: hover) {
+    button.skd-inv:not(:disabled):hover { max-width: 140px; z-index: 3; box-shadow: 0 1px 6px rgb(0 0 0 / .18); }
+    button.skd-inv:not(:disabled):hover .skd-invt { max-width: 80px; opacity: 1; margin-left: 6px; padding-right: 6px; }
+    button.skd-inv.again:not(:disabled):hover { background: var(--surface-2); }
+  }
+  button.skd-inv:disabled { opacity: .4; }
+}
+@media (min-width: 761px) and (prefers-reduced-motion: reduce) {
+  button.skd-inv, .skd-invt { transition: none; }
+}
