@@ -235,6 +235,7 @@ const state = {
   filterMax: "",
   filterSex: "",               // "" | "M" | "F"
   filterSide: "",              // "" | "S" | "D" (chi gioca da entrambi i lati va bene per tutti e due)
+  filterFree: "",              // PLAYERS v6: "" | "1" = solo chi è libero oggi
   filterIdle: "",              // "" | giorni minimi dall'ultima partita (14, 28)
   sortBy: "",                  // "" nome | lv-desc | lv-asc | games | last-old | last-new
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
@@ -679,13 +680,13 @@ document.querySelectorAll("#filter-panel .fp-seg").forEach((g) => g.addEventList
   renderPlayers();
 }));
 $("filter-reset").addEventListener("click", () => {
-  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.sortBy = state.filterSquad = "";
+  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.sortBy = state.filterSquad = state.filterFree = "";
   $("filter-day").value = $("filter-min").value = $("filter-max").value = $("filter-sort").value = "";
   renderPlayers();
 });
 // quanti filtri sono attivi (il numero sull'icona: si vede anche a pannello chiuso)
 function activeFilterCount() {
-  return [state.filterDay, state.filterMin || state.filterMax, state.filterSex, state.filterSide, state.filterIdle, state.filterSquad].filter((v) => v !== "").length;
+  return [state.filterDay, state.filterMin || state.filterMax, state.filterSide, state.filterIdle, state.filterSquad].filter((v) => v !== "").length; // PLAYERS v6b: sesso e «liberi oggi» sono nelle pastiglie, non contano sul pulsante
 }
 function renderFilterState() {
   document.querySelectorAll("#filter-panel .fp-seg").forEach((g) => {
@@ -697,7 +698,7 @@ function renderFilterState() {
   $("filter-count").textContent = String(n);
   $("filter-toggle").classList.toggle("active", n > 0 || state.sortBy !== "");
   $("filter-toggle").title = n ? `Filtri e ordine (${n} attiv${n === 1 ? "o" : "i"})` : "Filtri e ordine";
-  $("filter-reset").hidden = !n && !state.sortBy;
+  $("filter-reset").hidden = !n && !state.sortBy && !state.filterSex && !state.filterFree; // PLAYERS v6b
 }
 
 /* ------------------------------------------------------------------ *
@@ -3391,6 +3392,148 @@ function sortValue(p) {
     default: return 0;
   }
 }
+// PLAYERS v6: iniziale del cognome (senza accenti), «#» se non è una lettera
+function initialOf(p) {
+  const c = (p.cognome || p.nome || "#").trim().normalize("NFD").replace(/[̀-ͯ]/g, "").charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : "#";
+}
+// PLAYERS v6: «libero oggi» = non segnato indisponibile per oggi E (segnato disponibile oggi, oppure oggi è un suo giorno abituale)
+function freeToday(p) {
+  const a = getAvail(todayStr, p.id);
+  if (a) return a.status === "available";
+  return !!habitFor(p, todayStr);
+}
+// PLAYERS v6: «L M M G V S» con i giorni abituali in evidenza (giorni + orari per giorno)
+const DAY_LET = ["L", "M", "M", "G", "V", "S"];
+function dayLetters(p) {
+  if (!hasHabit(p)) return null;
+  const w = el("span", "pr-days");
+  const set = new Set([...(p.giorni || []), ...Object.keys(p.orari || {}).map(Number)]);
+  DAY_LET.forEach((l, i) => w.append(el("span", "d" + (set.has(i) ? " on" : ""), l)));
+  w.title = "Di solito libero: " + habitSummary(p);
+  w.setAttribute("aria-label", "Di solito libero: " + habitSummary(p));
+  return w;
+}
+function renderPlayersSummary(arr, total) {
+  const m = arr.filter((p) => p.sesso === "M").length, f = arr.filter((p) => p.sesso === "F").length;
+  const parts = [arr.length === total ? `${total} giocator${total === 1 ? "e" : "i"}` : `${arr.length} di ${total} giocatori`];
+  if (m) parts.push(`${m} uomin${m === 1 ? "o" : "i"}`);
+  if (f) parts.push(`${f} donn${f === 1 ? "a" : "e"}`);
+  $("players-sum").textContent = parts.join(" · ");
+}
+// PLAYERS v6: pastiglie di filtro (riusano filterSex / filterMin / filterMax e il nuovo filterFree)
+const PILL_LV = [["≤ 2.5", "", "2.5"], ["3–3.5", "3", "3.5"], ["≥ 4", "4", ""]];
+function renderPills() {
+  const box = $("pl-pills");
+  const lvOn = PILL_LV.findIndex(([, a, b]) => state.filterMin === a && state.filterMax === b && (a || b));
+  const none = !state.filterSex && !state.filterFree && lvOn < 0 && state.filterMin === "" && state.filterMax === "";
+  const defs = [
+    ["Tutti", none, () => { state.filterSex = state.filterFree = state.filterMin = state.filterMax = ""; $("filter-min").value = $("filter-max").value = ""; }],
+    ["Uomini", state.filterSex === "M", () => { state.filterSex = state.filterSex === "M" ? "" : "M"; }],
+    ["Donne", state.filterSex === "F", () => { state.filterSex = state.filterSex === "F" ? "" : "F"; }],
+    ["Liberi oggi", !!state.filterFree, () => { state.filterFree = state.filterFree ? "" : "1"; }],
+    ...PILL_LV.map(([t, a, b], i) => [t, lvOn === i, () => {
+      const was = lvOn === i;
+      state.filterMin = was ? "" : a; state.filterMax = was ? "" : b;
+      $("filter-min").value = state.filterMin; $("filter-max").value = state.filterMax;
+    }]),
+  ];
+  box.replaceChildren(...defs.map(([t, on, fn], i) => {
+    const b = el("button", "pl-pill" + (on ? " on" : "") + (i === 3 ? " free" : ""), t);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(on));
+    if (i === 3) b.prepend(icon("event_available"));
+    if (i === 4) b.classList.add("first-lv");
+    b.addEventListener("click", () => { fn(); renderPlayers(); });
+    return b;
+  }));
+}
+// PLAYERS v6: striscia A–Z a destra (telefono): tocco o trascinamento per saltare alla lettera
+function renderAZ(show) {
+  const az = $("pl-az");
+  const letters = show ? [...$("players-list").querySelectorAll(".pl-sec")].map((s) => s.dataset.letter) : [];
+  az.hidden = letters.length < 2;
+  document.body.classList.toggle("has-az", !az.hidden);
+  requestAnimationFrame(placeAZ);
+  az.replaceChildren(...letters.map((L) => { const b = el("button", "", L); b.type = "button"; b.dataset.letter = L; b.tabIndex = -1; b.setAttribute("aria-label", `Vai alla lettera ${L}`); return b; }));
+}
+// la striscia parte sotto i filtri e, scorrendo, sale fino sotto la barra in alto
+function placeAZ() {
+  const az = $("pl-az");
+  if (az.hidden) return;
+  const tb = $("app").querySelector(".topbar").getBoundingClientRect().bottom;
+  az.style.top = `${Math.max(tb + 8, $("players-list").getBoundingClientRect().top + 6)}px`;
+}
+document.querySelector("#app > .layout").addEventListener("scroll", placeAZ, { passive: true });
+addEventListener("resize", placeAZ);
+function jumpToLetter(L) {
+  const sec = $("players-list").querySelector(`.pl-sec[data-letter="${L}"]`);
+  if (sec) sec.scrollIntoView({ block: "start" });
+}
+(() => {
+  const az = $("pl-az");
+  let last = "";
+  const pick = (e) => {
+    const t = document.elementFromPoint(az.getBoundingClientRect().left + 4, Math.min(Math.max(e.clientY, az.getBoundingClientRect().top + 1), az.getBoundingClientRect().bottom - 1));
+    const L = t && t.dataset && t.dataset.letter;
+    if (L && L !== last) { last = L; jumpToLetter(L); }
+  };
+  az.addEventListener("pointerdown", (e) => { last = ""; az.setPointerCapture(e.pointerId); az.classList.add("active"); pick(e); });
+  az.addEventListener("pointermove", (e) => { if (az.hasPointerCapture(e.pointerId)) pick(e); });
+  const end = (e) => { az.classList.remove("active"); try { az.releasePointerCapture(e.pointerId); } catch { /* ignora */ } };
+  az.addEventListener("pointerup", end); az.addEventListener("pointercancel", end);
+  az.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.letter) jumpToLetter(e.target.dataset.letter); });
+})();
+// PLAYERS v6b: scorrimento a sinistra della riga (touch/penna) = azione diretta «WhatsApp», come lo «scorri tutto» di Mail.
+// Trascinando compare lo sfondo verde da destra; oltre il 40% della riga (o con un lancio veloce) l'icona scatta e al rilascio
+// parte il clic del pulsante WhatsApp della riga (stessa funzione di sempre: waButton → openWhatsApp, rispetta «Come aprire WhatsApp»).
+// Senza telefono: resistenza (max 24px), sfondo grigio «Nessun telefono», nessuna azione.
+(() => {
+  const list = $("players-list");
+  const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let g = null;
+  const setX = (r, x, anim) => { const c = r.querySelector(".pcard"); c.style.transition = anim && !reduce() ? "" : "none"; c.style.transform = x ? `translateX(${x}px)` : ""; };
+  const paint = (r, x, armed) => {
+    const sw = r.querySelector(".prow-sw"); if (!sw) return;
+    sw.hidden = x === 0;
+    if (sw.classList.contains("no-tel")) { sw.style.opacity = String(Math.min(1, Math.abs(x) / 14)); sw.querySelector(".sw-in").style.width = ""; } // senza telefono: il messaggio compare sopra la riga
+    else sw.querySelector(".sw-in").style.width = `${Math.abs(x)}px`;
+    sw.classList.toggle("armed", armed);
+  };
+  list.addEventListener("pointerdown", (e) => {
+    if (!isMobile() || (e.pointerType !== "touch" && e.pointerType !== "pen")) return;
+    const r = e.target.closest(".prow");
+    if (!r) { g = null; return; }
+    g = { r, x0: e.clientX, y0: e.clientY, mode: "", id: e.pointerId, w: r.offsetWidth, tel: r.classList.contains("has-wa"), x: 0, armed: false, t: [] };
+  });
+  list.addEventListener("pointermove", (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+    if (!g.mode) {
+      if (dx < -8 && Math.abs(dx) > Math.abs(dy) * 1.5) g.mode = "h";
+      else if (Math.abs(dy) > 8 || dx > 8) { g = null; return; }
+      else return;
+    }
+    g.t.push([e.timeStamp, dx]); if (g.t.length > 6) g.t.shift();
+    const x = g.tel ? Math.max(-g.w, Math.min(0, dx)) : -Math.min(24, Math.max(0, -dx) * 0.25);
+    const [t0, d0] = g.t[0];
+    const v = g.t.length > 1 ? (dx - d0) / Math.max(1, e.timeStamp - t0) : 0; // px/ms, negativo = verso sinistra
+    const fling = g.tel && v < -0.8 && dx < -48;
+    const armed = g.tel && (-x > g.w * 0.4 || fling);
+    g.x = x; g.armed = armed; g.fling = fling;
+    setX(g.r, x, false); paint(g.r, x, armed);
+  });
+  const up = (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const { r, mode, armed, tel } = g; g = null;
+    if (mode !== "h") return;
+    setX(r, 0, true); paint(r, 0, false);
+    if (e.type === "pointerup" && armed && tel) { const wa = r.querySelector(".wa-act"); if (wa) wa.click(); } // prima di _swiped, sennò il clic viene fermato
+    r._swiped = true; setTimeout(() => { r._swiped = false; }, 60); // il tocco di rilascio non apre la scheda
+  };
+  list.addEventListener("pointerup", up); list.addEventListener("pointercancel", up);
+  list.addEventListener("click", (e) => { const r = e.target.closest(".prow"); if (r && r._swiped) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 function renderPlayers() {
   const list = $("players-list");
   const banner = $("filter-banner");
@@ -3421,6 +3564,7 @@ function renderPlayers() {
     const minDays = Number(state.filterIdle);
     arr = arr.filter((p) => { const h = playerHistory(p.id); return h && h.last && daysFrom(h.last, todayStr) >= minDays; });
   }
+  if (state.filterFree) arr = arr.filter(freeToday); // PLAYERS v6
   if (state.search) arr = arr.filter((p) => `${p.nome} ${p.cognome}`.toLowerCase().includes(state.search));
   renderSquadBar();
   const sq = squadById(state.filterSquad);
@@ -3500,6 +3644,8 @@ function renderPlayers() {
   const ordered = recs.size ? [...arr.filter((p) => recs.has(p.id)).sort((a, b) => [...recs.keys()].indexOf(a.id) - [...recs.keys()].indexOf(b.id)),
     ...arr.filter((p) => !recs.has(p.id))] : arr;
   const cards = ordered.map((p) => playerCard(p, sel, load.get(p.id) || 0, aff.get(p.id) || 0, recs.get(p.id)));
+  renderPlayersSummary(arr, total); // PLAYERS v6
+  renderPills(); // PLAYERS v6
   if (recs.size) {
     const dd = day && parse(day);
     cards.splice(0, 0, el("div", "rec-head", day ? `Consigliati per ${fmtWeekday.format(dd)} ${dd.getDate()}` : "Consigliati per questa partita"));
@@ -3509,8 +3655,28 @@ function renderPlayers() {
     cards.push(el("div", "empty", total ? "Nessun giocatore corrisponde" : "Nessun giocatore: aggiungine uno con “+ Giocatore”"));
   }
   const top = list.scrollTop;
-  list.replaceChildren(...cards);
+  // PLAYERS v6: elenco in ordine di nome → gruppi per iniziale del cognome (telefono); altrimenti un solo gruppo
+  const alpha = !sel && !day && !state.sortBy && !recs.size && cards.length && ordered.length;
+  if (ordered.length) {
+    const group = (rows) => { const g = el("div", "pl-group"); g.append(...rows); return g; };
+    if (alpha && isMobile()) {
+      const secs = []; const by = new Map();
+      ordered.forEach((p, i) => {
+        const L = initialOf(p);
+        if (!by.has(L)) { const sec = el("section", "pl-sec"); sec.dataset.letter = L; const h = el("div", "pl-letter", L); h.setAttribute("aria-hidden", "true"); sec.append(h); by.set(L, { sec, rows: [] }); secs.push(sec); }
+        by.get(L).rows.push(cards[i]);
+      });
+      by.forEach(({ sec, rows }) => sec.append(group(rows)));
+      list.replaceChildren(...secs);
+    } else {
+      const flat = []; let rows = [];
+      cards.forEach((c) => { if (c.classList.contains("rec-head")) { if (rows.length) flat.push(group(rows)); rows = []; flat.push(c); } else rows.push(c); });
+      if (rows.length) flat.push(group(rows));
+      list.replaceChildren(...flat);
+    }
+  } else list.replaceChildren(...cards);
   list.scrollTop = top;
+  renderAZ(alpha && isMobile()); // PLAYERS v6
 }
 
 // "Livelli da rivedere": proposte dai risultati, si applicano o si ignorano con un clic
@@ -3519,13 +3685,16 @@ function renderLevelReview(sel) {
   const items = sel ? [] : [...state.players.values()].map((p) => ({ p, sg: levelSuggestion(p) })).filter((x) => x.sg).sort((a, b) => byName(a.p, b.p));
   box.hidden = !items.length;
   if (!items.length) { box.replaceChildren(); return; }
-  const key = "level-review";
-  box.classList.toggle("collapsed", !isOpen(key, true));
+  const mob = isMobile(); // PLAYERS v6: al telefono è una sola riga, chiusa di partenza
+  const key = mob ? "level-review-m" : "level-review";
+  box.classList.toggle("collapsed", !isOpen(key, !mob));
   const head = el("div", "level-review-head col-head");
-  head.append(chevBtn(box, key, true, "Apri/chiudi i livelli da rivedere"), icon("trending_up"),
-    el("span", "", `Livelli da rivedere (${items.length})`));
+  head.append(chevBtn(box, key, !mob, "Apri/chiudi i livelli da rivedere"), icon("trending_up"),
+    el("span", "lr-txt", mob ? `${items.length} livell${items.length === 1 ? "o" : "i"} da rivedere` : `Livelli da rivedere (${items.length})`));
+  if (mob) { head.append(el("span", "lr-num", String(items.length)), icon("chevron_right", "lr-go")); head.setAttribute("role", "button"); head.tabIndex = 0;
+    head.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleOpen(box, key, !mob); } }); }
   head.title = "Proposte dai risultati delle partite: tengono conto del livello della coppia e di quella avversaria";
-  head.addEventListener("click", () => toggleOpen(box, key, true));
+  head.addEventListener("click", () => toggleOpen(box, key, !mob));
   const body = el("div", "col-body");
   items.forEach(({ p, sg }) => {
     const row = el("div", `lv-row sex-${p.sesso}`);
@@ -3577,7 +3746,7 @@ function renderCallback(sel) {
   const head = el("div", "level-review-head col-head");
   head.append(chevBtn(box, key, true, "Apri/chiudi Da richiamare"), icon("phone_callback"), el("span", "", `Da richiamare (${items.length})`));
   head.title = "Giocano di solito quasi ogni settimana ma non giocano da almeno 2 settimane e non sono in partita questa settimana";
-  head.addEventListener("click", () => toggleOpen(box, key, true));
+  head.addEventListener("click", () => toggleOpen(box, key, !mob));
   const body = el("div", "col-body");
   items.forEach(({ p, since, perWeek }) => {
     const row = el("div", `lv-row sex-${p.sesso}`);
@@ -3634,39 +3803,67 @@ function waButton(p, sel) {
   return a;
 }
 
+// PLAYERS v6: riga della rubrica (telefono e PC). Restituisce .prow, che contiene la riga trascinabile .pcard e le azioni
 function playerCard(p, sel, nMatches, aff = 0, rec = null) {
-  const c = el("div", `pcard sex-${p.sesso}` + (rec ? " rec" : ""));
+  const wrap = el("div", `prow sex-${p.sesso}` + (rec ? " rec" : "") + (sel ? " with-sel" : ""));
+  const c = el("div", "pcard");
   c.draggable = true;
-  const top = el("div", "pcard-top");
+  c.tabIndex = 0;
+  c.setAttribute("role", "button");
+  c.title = [p.note, nMatches ? `${nMatches} partit${nMatches === 1 ? "a" : "e"} in settimana` : ""].filter(Boolean).join(" · ");
+  const av = el("span", "pr-av", ((p.nome || "").charAt(0) + (p.cognome || "").charAt(0)).toUpperCase());
+  av.setAttribute("aria-hidden", "true");
+  const main = el("div", "pr-main");
+  const top = el("div", "pr-top");
   top.append(el("span", "pcard-name", `${p.cognome} ${p.nome}`));
   const favWith = sel ? sel.players.filter((x) => isFav(p.id, x)) : [];
   if (favWith.length) top.append(Object.assign(icon("favorite", "fav"), { title: `Compagno preferito di ${favWith.map((x) => fullName(state.players.get(x))).join(", ")}` }));
   else if (aff >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato: ha giocato partite equilibrate con chi è già in partita" }));
   else if (aff <= -AFFINITY_SHOW) top.append(Object.assign(icon("thumb_down", "aff bad"), { title: "Poco affine: partite sbilanciate con chi è già in partita" }));
-  if (waNumber(p.telefono)) top.append(waButton(p, sel));
+  const lettersEl = dayLetters(p);
   const side = sideBadge(p);
   if (side) top.append(side);
   top.append(el("span", "chip-level", fmtLevel(p.livello)));
-  const meta = el("div", "pcard-meta");
-  // icona e non il simbolo ♂/♀: su iPhone il simbolo usa un altro carattere e scende sotto la riga
-  const sx = Object.assign(el("span", "sex"), { title: p.sesso === "M" ? "Uomo" : "Donna" });
-  sx.append(icon(p.sesso === "M" ? "male" : "female"));
-  meta.append(sx);
-  if (hasHabit(p)) meta.append(el("span", "habit", habitSummary(p)));
+  const meta = el("div", "pr-meta");
+  if (lettersEl) meta.append(lettersEl);
+  const bits = [];
+  if (nMatches) bits.push(Object.assign(el("span", "pr-n", `${nMatches} partit${nMatches === 1 ? "a" : "e"}`), { title: "Partite in questa settimana" }));
   if (sel) {
     const a = getAvail(sel.date, p.id);
     const fit = a ? "" : habitFit(sel, p);
-    meta.append(el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, sel.date)));
-    if (sel.contacted.includes(p.id)) { const s = el("span", "st-contacted"); s.append(icon("call"), document.createTextNode("contattato")); meta.append(s); }
+    bits.push(el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, sel.date)));
+    if (sel.contacted.includes(p.id)) { const s = el("span", "st-contacted"); s.append(icon("call"), document.createTextNode("contattato")); bits.push(s); }
   }
-  if (nMatches) meta.append(Object.assign(el("span", "", `${nMatches} partit${nMatches === 1 ? "a" : "e"}`), { title: "Partite in questa settimana" }));
-  c.append(top, meta);
-  if (rec) { const r = el("div", "pcard-rec"); r.append(icon("star"), document.createTextNode(rec.length ? capFirst(rec.join(" · ")) : "Adatto a questa partita")); c.append(r); }
-  if (p.note) c.append(el("div", "pcard-note", p.note));
+  bits.forEach((b, i) => { if (i || lettersEl) meta.append(el("span", "pr-sep", "·")); meta.append(b); });
+  if (p.note) { if (meta.childNodes.length) meta.append(el("span", "pr-sep", "·")); meta.append(el("span", "pr-note", p.note)); }
+  main.append(top, meta);
+  if (rec) { const r = el("div", "pcard-rec"); r.append(icon("star"), document.createTextNode(rec.length ? capFirst(rec.join(" · ")) : "Adatto a questa partita")); main.append(r); wrap.title = r.textContent; }
+  c.append(av, main);
+  // PLAYERS v6b: PC = solo WhatsApp al passaggio del mouse (il clic sulla riga apre già la modifica); telefono = pulsante nascosto
+  // usato dallo scorrimento, più lo sfondo che compare sotto la riga mentre si trascina
+  const acts = el("div", "prow-acts");
+  const sw = el("div", "prow-sw"); sw.hidden = true;
+  const swIn = el("div", "sw-in");
+  const hasWa = !!waNumber(p.telefono);
+  if (hasWa) {
+    const w = waButton(p, sel);
+    w.classList.add("wa-act");
+    w.tabIndex = -1;
+    acts.append(w);
+    wrap.classList.add("has-wa");
+    const ic = el("span", "sw-ic"); ic.innerHTML = WA_SVG;
+    swIn.append(ic, el("span", "sw-lb", "WhatsApp"));
+  } else {
+    swIn.append(icon("phone_disabled", "sw-ic"), el("span", "sw-lb", "Nessun telefono"));
+    sw.classList.add("no-tel");
+  }
+  sw.append(swIn);
+  wrap.append(sw, c, acts);
   c.addEventListener("click", () => openPlayerDialog(p.id));
+  c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPlayerDialog(p.id); } });
   c.addEventListener("dragstart", (e) => startDrag(e, c, p.id, { kind: "panel" }));
   c.addEventListener("dragend", endDrag);
-  return c;
+  return wrap;
 }
 
 /* ------------------------------------------------------------------ *
