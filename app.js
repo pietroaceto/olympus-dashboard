@@ -2398,7 +2398,15 @@ function dayPlayersByStatus(date, status) {
     if (status === "available" && inMatch.has(p.id)) continue; // già in una partita
     out.push({ p, a });
   }
-  return out.sort((x, y) => byName(x.p, y.p));
+  if (status !== "available") return out.sort((x, y) => byName(x.p, y.p));
+  // V30: disponibili in ordine cronologico: prima chi è libero tutto il giorno (nessun orario), poi per inizio
+  // (solo la fine = libero da inizio giornata), a parità chi finisce prima, poi per nome
+  const tm = (t, none) => { if (!t) return none; const v = toMin(t.includes(":") ? t : `${t}:00`); return Number.isNaN(v) ? none : v; };
+  const key = (a) => (a.from || a.to ? [0, tm(a.from, -1), tm(a.to, 1e4)] : [-1, -1, -1]);
+  return out.sort((x, y) => {
+    const kx = key(x.a), ky = key(y.a);
+    return kx[0] - ky[0] || kx[1] - ky[1] || kx[2] - ky[2] || byName(x.p, y.p);
+  });
 }
 
 function renderDays(dates) {
