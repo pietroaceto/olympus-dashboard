@@ -8990,8 +8990,21 @@ trForm.addEventListener("submit", async (e) => {
   if (!date) { toast("Scegli il giorno dell'allenamento"); return; }
   if (!time) { f.time.classList.add("invalid"); toast("Orario non valido: scrivilo come 19:30"); return; }
   if (end === null || (end && toMin(end) <= toMin(time))) { f.end.classList.add("invalid"); toast("Orario di fine non valido: deve essere dopo l'inizio"); return; }
-  if (!trSel.size) { toast("Scegli almeno un giocatore che si allena"); return; }
   const hit = f.squad.value ? slotFor(date, time, f.squad.value) : null;
+  // V35: nessun giocatore = nessun avviso. Nuovo (o orario fisso tratteggiato): non c'è niente da salvare.
+  // Allenamento di un orario fisso della squadra: si toglie e torna tratteggiato come gli altri (con «Annulla»).
+  // Allenamento senza orario fisso: resta, vuoto.
+  if (!trSel.size) {
+    const t0 = editingTraining;
+    if (!t0) { $("training-dialog").close(); return; }
+    if (t0.slotId || hit) {
+      const { id, ...old } = t0;
+      if (!(await run(() => deleteDoc(matchRef(id))))) return;
+      $("training-dialog").close();
+      undoToast(`Allenamento delle ${t0.time} svuotato: torna da completare`, () => setDoc(matchRef(id), old));
+      return;
+    }
+  }
   const data = {
     kind: "training", date, time, end: end || "", squadId: f.squad.value || "", slotId: hit ? hit.slot.id : "",
     players: [...trSel], updatedAt: serverTimestamp(),
