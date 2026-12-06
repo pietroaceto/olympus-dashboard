@@ -4178,12 +4178,15 @@ button.ct-rewrite { flex: none; align-self: center; position: relative; z-index:
   transition: background .12s ease-out, border-color .12s ease-out, color .12s ease-out; }
 button.ct-rewrite svg { width: 32px; height: 32px; padding: 5px; box-sizing: border-box; flex: none; color: var(--wa); }
 :root:not([data-theme="dark"]) button.ct-rewrite svg { color: color-mix(in srgb, var(--wa) 58%, #000); }
-button.ct-rewrite:hover { background: color-mix(in srgb, var(--wa) 14%, var(--surface)); border-color: color-mix(in srgb, var(--wa) 40%, var(--outline-var)); color: var(--on-surface); }
-button.ct-rewrite:active { background: color-mix(in srgb, var(--wa) 22%, var(--surface)); }
+/* V33c: in hover lo stesso fondo delle azioni rapide (grigio tenue, senza bordo verde) */
+button.ct-rewrite:hover { background: color-mix(in srgb, var(--on-surface) 10%, transparent); color: var(--on-surface); }
+button.ct-rewrite:active { background: color-mix(in srgb, var(--on-surface) 16%, transparent); }
 button.ct-rewrite:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 /* V33b: «Riscrivi» resta sempre visibile e cliccabile anche in hover; le azioni rapide (senza WhatsApp) si mettono alla sua sinistra */
 @media (min-width: 761px) {
-  .prow.has-rewrite > .prow-acts { right: var(--rw, 112px); padding-right: 4px; }
+  /* V33d: il fondo delle azioni arriva fino al bordo destro passando sotto «Riscrivi» (come nelle altre righe): la sfumatura resta solo a sinistra */
+  .prow.has-rewrite > .prow-acts { right: 0; padding-right: calc(var(--rw, 112px) + 6px); }
+  .prow.has-rewrite > button.ct-rewrite { z-index: 4; }
 }
 body.is-dragging button.ct-rewrite { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { button.ct-rewrite { transition: none; } }
