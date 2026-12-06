@@ -4181,9 +4181,9 @@ button.ct-rewrite svg { width: 32px; height: 32px; padding: 5px; box-sizing: bor
 button.ct-rewrite:hover { background: color-mix(in srgb, var(--wa) 14%, var(--surface)); border-color: color-mix(in srgb, var(--wa) 40%, var(--outline-var)); color: var(--on-surface); }
 button.ct-rewrite:active { background: color-mix(in srgb, var(--wa) 22%, var(--surface)); }
 button.ct-rewrite:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-/* al passaggio del mouse (o col fuoco sulla riga) le azioni rapide V26 occupano il posto e includono già WhatsApp: «Riscrivi» si nasconde */
+/* V33b: «Riscrivi» resta sempre visibile e cliccabile anche in hover; le azioni rapide (senza WhatsApp) si mettono alla sua sinistra */
 @media (min-width: 761px) {
-  .prow:hover > button.ct-rewrite, .prow:focus-within:not(:has(button.ct-rewrite:focus-visible)) > button.ct-rewrite { opacity: 0; visibility: hidden; }
+  .prow.has-rewrite > .prow-acts { right: var(--rw, 112px); padding-right: 4px; }
 }
 body.is-dragging button.ct-rewrite { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { button.ct-rewrite { transition: none; } }

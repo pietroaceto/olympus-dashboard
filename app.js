@@ -4251,7 +4251,7 @@ function renderPlayers() {
     h.addEventListener("click", () => toggleOpen(sec, key, true));
     const g = el("div", "pl-group");
     ctArr.forEach((p) => {
-      const row = playerCard(p, sel, load.get(p.id) || 0, 0, null);
+      const row = playerCard(p, sel, load.get(p.id) || 0, 0, null, { noWa: !!waNumber(p.telefono) });
       if (waNumber(p.telefono)) { // «Riscrivi»: sempre visibile a destra, come WhatsApp dell'invito (resta contattato)
         const b = el("button", "ct-rewrite");
         b.type = "button";
@@ -4262,6 +4262,8 @@ function renderPlayers() {
         b.addEventListener("click", (e) => { e.stopPropagation(); waInvite(p, sel); });
         row.insertBefore(b, row.querySelector(".prow-acts"));
         row.classList.add("has-rewrite");
+        // V33b: le azioni in hover stanno a sinistra di «Riscrivi»: la sua larghezza (variabile col testo) va in --rw sulla riga
+        new ResizeObserver(() => { const w = b.offsetWidth; if (w) row.style.setProperty("--rw", `${w + 6}px`); }).observe(b);
       }
       g.append(row);
     });
@@ -4467,7 +4469,7 @@ async function quickUnavailable(p, sel) {
     await u.commit();
   });
 }
-function quickActs(p, sel) {
+function quickActs(p, sel, { noWa = false } = {}) { // V33b: noWa = riga «Già contattati», dove c'è già «Riscrivi»
   const g = el("div", "prow-acts");
   g.setAttribute("role", "group");
   g.setAttribute("aria-label", `Azioni rapide per ${fullName(p)}`);
@@ -4492,7 +4494,7 @@ function quickActs(p, sel) {
     const dayTxt = fmtDayOnly.format(parse(sel.date));
     g.append(quickBtn("na", "event_busy", `Segna non disponibile ${dayTxt}`, p, () => quickUnavailable(p, sel),
       { disabled: av && av.status === "unavailable" ? `È già segnato non disponibile ${dayTxt}` : "" }));
-    g.append(wa(`Invita su WhatsApp alla partita delle ${when}`));
+    if (!noWa) g.append(wa(`Invita su WhatsApp alla partita delle ${when}`));
   } else {
     g.append(wa("Scrivi su WhatsApp"));
     g.append(quickBtn("edit", "edit", `Modifica ${who}`, p, () => openPlayerDialog(p.id)));
@@ -4515,10 +4517,11 @@ document.addEventListener("keydown", (e) => {
   if (!p) return;
   e.preventDefault();
   if (btn) { quickKeepFocus(row, p.id); btn.click(); }
+  else if (kind === "wa" && row.querySelector("button.ct-rewrite")) row.querySelector("button.ct-rewrite").click(); // V33b: su «Già contattati» W = «Riscrivi»
   else if (kind === "edit") openPlayerDialog(p.id);
 });
 // PLAYERS v6: riga della rubrica (telefono e PC). Restituisce .prow, che contiene la riga trascinabile .pcard e le azioni
-function playerCard(p, sel, nMatches, aff = 0, rec = null) {
+function playerCard(p, sel, nMatches, aff = 0, rec = null, { noWa = false } = {}) { // V33b: noWa per «Già contattati»
   const wrap = el("div", `prow sex-${p.sesso}` + (rec ? " rec" : "") + (sel ? " with-sel" : "") + (p.id === csId ? " cur" : "")); // SIDEBAR v12: riga del giocatore mostrato nelle statistiche
   wrap.dataset.pid = p.id;
   const c = el("div", "pcard");
@@ -4556,7 +4559,7 @@ function playerCard(p, sel, nMatches, aff = 0, rec = null) {
   if (rec) { const r = el("div", "pcard-rec"); r.append(icon("star"), document.createTextNode(rec.length ? capFirst(rec.join(" · ")) : "Adatto a questa partita")); main.append(r); c.title = r.textContent; }
   c.append(av, main);
   // PLAYERS v6b / V26: sfondo dello scorrimento (telefono) + gruppo di azioni rapide (PC, al passaggio del mouse o col fuoco)
-  const acts = quickActs(p, sel);
+  const acts = quickActs(p, sel, { noWa });
   const sw = el("div", "prow-sw"); sw.hidden = true;
   const swIn = el("div", "sw-in");
   const hasWa = !!waNumber(p.telefono);
