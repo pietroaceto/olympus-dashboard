@@ -4129,3 +4129,36 @@ dialog.form-dialog .mm-note { font-size: .8125rem; }
   dialog.form-dialog button.pl-pill { height: 36px; }
   dialog.form-dialog button.pl-pill::before { inset: 2px 0; }
 }
+
+/* V32: giorno della partita nuova: fila di pastiglie (radio veri) che scorre in orizzontale */
+.md-day { margin-bottom: 14px; }
+.md-day .fd-lbl { margin-top: 0; }
+.md-days { position: relative; display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none;
+  margin: 0 -24px; padding: 2px 24px 4px; scroll-padding: 0 24px; }
+.md-days::-webkit-scrollbar { display: none; }
+dialog.form-dialog label.md-opt { position: relative; flex: none; display: block; margin: 0; cursor: pointer; scroll-snap-align: start; }
+dialog.form-dialog label.md-opt > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.md-face { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 48px; min-height: 56px; padding: 4px 6px; border-radius: 14px;
+  background: var(--surface-2); border: 1px solid var(--outline-var); color: var(--on-surface); transition: background-color .15s, border-color .15s, color .15s; }
+.md-opt.extra .md-face { min-width: 64px; }
+.md-wd { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--on-surface-var); font-weight: 500; line-height: 1.2; }
+.md-num { font-size: 1.125rem; font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.md-opt.extra .md-num { font-size: 1rem; white-space: nowrap; }
+.md-opt.today .md-num { color: var(--primary); font-weight: 700; }
+.md-opt.past .md-face { background: transparent; }
+.md-opt.past .md-wd, .md-opt.past .md-num { color: var(--on-surface-var); font-weight: 400; }
+.md-opt:hover .md-face { background: var(--surface-3); }
+.md-opt input:checked + .md-face { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.md-opt input:checked + .md-face .md-wd, .md-opt input:checked + .md-face .md-num { color: var(--on-primary); font-weight: 700; }
+.md-opt input:focus-visible + .md-face, .md-other:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.md-other { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 56px; padding: 0 14px; border-radius: 14px; border: 1px dashed var(--outline);
+  background: transparent; color: var(--on-surface-var); font: inherit; font-size: .875rem; font-weight: 500; cursor: pointer; white-space: nowrap; scroll-snap-align: end; }
+.md-other:hover { background: var(--surface-3); color: var(--on-surface); }
+.md-other .material-symbols-outlined { font-size: 20px; }
+.md-other-in { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+@media (max-width: 760px) {
+  .md-days { margin: 0 -16px; padding: 2px 16px 4px; scroll-padding: 0 16px; }
+  .md-face { min-width: 54px; min-height: 60px; }
+  .md-other { min-height: 60px; }
+}
+.md-days:focus, .md-days:focus-visible { outline: none; }

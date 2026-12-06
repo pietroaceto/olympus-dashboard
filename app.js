@@ -5750,14 +5750,78 @@ $("time-btn").addEventListener("click", (e) => {
 const TYPE_HINT = { M: "4 uomini", X: "2 uomini + 2 donne", F: "4 donne" };
 function syncTypeHint() { $("type-hint").textContent = TYPE_HINT[$("match-form").elements.type.value] || ""; }
 $("type-seg").addEventListener("change", syncTypeHint);
-function openMatchDialog(date, m = null) {
+// V32: giorno della partita nuova. Base = i prossimi 10 giorni da oggi (senza domenica), sempre uguale;
+// mdExtra = una data scelta fuori dalla fila («Altra data» o letta da un messaggio)
+let mdBase = [], mdExtra = null, mdFrom = null;
+const fmtMdMonth = new Intl.DateTimeFormat("it-IT", { month: "short" });
+function setMatchDay(date) {
+  matchDate = date;
+  $("match-dialog-date").textContent = capFirst(fmtLong.format(parse(date)));
+}
+function renderMatchDays(focusSel) {
+  const box = $("md-days");
+  const sel = matchDate;
+  const dates = mdExtra ? [...mdBase, mdExtra] : [...mdBase];
+  const items = dates.map((date) => {
+    const d = parse(date), extra = date === mdExtra;
+    const lab = el("label", "md-opt" + (date === todayStr ? " today" : "") + (date < todayStr ? " past" : "") + (extra ? " extra" : ""));
+    const inp = el("input"); inp.type = "radio"; inp.name = "mday"; inp.value = date; inp.checked = date === sel;
+    inp.setAttribute("aria-label", capFirst(fmtLong.format(d)) + (date === todayStr ? " (oggi)" : ""));
+    inp.addEventListener("change", () => { if (inp.checked) setMatchDay(date); syncMatchDayMessage(); });
+    lab.append(inp, el("span", "md-face", "")); 
+    const face = lab.lastChild;
+    face.append(el("span", "md-wd", fmtWeekday.format(d).replace(".", "")), el("span", "md-num", extra ? `${d.getDate()} ${fmtMdMonth.format(d).replace(".", "")}` : String(d.getDate())));
+    return lab;
+  });
+  const other = el("button", "md-other"); other.type = "button";
+  other.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">calendar_month</span>Altra data';
+  other.addEventListener("click", () => {
+    const i = $("md-other"); i.value = matchDate;
+    try { i.showPicker(); } catch { i.focus(); i.click(); }
+  });
+  box.replaceChildren(...items, other);
+  if (focusSel) box.querySelector("input:checked")?.focus();
+}
+// porta la pastiglia scelta in vista (scorrimento solo orizzontale, senza muovere il dialog)
+function scrollMatchDayIntoView() {
+  const box = $("md-days"), on = box.querySelector("input:checked")?.parentElement;
+  if (!on) return;
+  if (box.scrollWidth <= box.clientWidth + 1) { box.scrollLeft = 0; return; } // la fila entra tutta: niente scorrimento
+  box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2);
+}
+// un giorno qualsiasi (da «Altra data» o dal messaggio): nella fila se c'è, se no come pastiglia in più
+function pickMatchDay(date, focusSel = false) {
+  if (!date) return;
+  setMatchDay(date);
+  if (!mdBase.includes(date)) mdExtra = date;
+  renderMatchDays(focusSel);
+  scrollMatchDayIntoView();
+}
+function syncMatchDayMessage() { if (mmParse) renderMatchMessage(); }
+$("md-other").addEventListener("change", (e) => {
+  const v = e.target.value;
+  if (!v) return;
+  if (parse(v).getDay() === 0) { toast("La domenica non c'è: scegli un altro giorno"); return; }
+  pickMatchDay(v, true); syncMatchDayMessage();
+});
+function openMatchDialog(date, m = null, opts = {}) {
   editingMatch = m;
   matchDate = date;
+  mdFrom = opts.from || null; // V32: "open" = da «Da fare», altrimenti dalla settimana
   const f = $("match-form");
   f.reset();
   $("match-dialog-title").textContent = m ? "Modifica partita" : "Nuova partita";
   $("match-dialog-date").textContent = capFirst(fmtLong.format(parse(date))); // V31
   $("match-delete").hidden = !m;
+  // V32: solo partita nuova; in modifica il giorno resta testo
+  mdExtra = null;
+  $("md-day").hidden = !!m;
+  if (!m) {
+    // V32: la fila è sempre la stessa: i prossimi 10 giorni da oggi, senza la domenica (non c'è)
+    mdBase = Array.from({ length: 12 }, (_, i) => addDays(parse(todayStr), i)).filter((d) => d.getDay() !== 0).slice(0, 10).map(fmt);
+    if (!mdBase.includes(date)) mdExtra = date;
+    renderMatchDays(false);
+  }
   fillTimeSlots(m ? m.time : null);
   if (m) f.elements.type.value = m.type;
   syncTypeHint();
@@ -5769,6 +5833,7 @@ function openMatchDialog(date, m = null) {
   $("mm-result").hidden = true;
   $("match-save").textContent = "Salva";
   $("match-dialog").showModal();
+  if (!m) scrollMatchDayIntoView();
 }
 
 $("match-form").addEventListener("submit", async (e) => {
@@ -5789,7 +5854,9 @@ $("match-form").addEventListener("submit", async (e) => {
       });
     });
     if (!created) return;
-    selectNewMatch(ref.id); // pronta da riempire: il pannello mostra subito i compatibili
+    // V32: data fuori dalla settimana mostrata → la settimana va lì (da «Da fare» si resta dove si è)
+    if (mdFrom !== "open" && !weekDates().includes(matchDate)) openMatchWeek({ id: ref.id, date: matchDate });
+    else selectNewMatch(ref.id); // pronta da riempire: il pannello mostra subito i compatibili
   } else {
     const m = editingMatch;
     const need = TYPES[type].need;
@@ -5889,7 +5956,7 @@ function readMatchMessage() {
   const r = parseMatchMessage(text);
   mmParse = r;
   mmKeep = new Set();
-  if (r.date) { matchDate = r.date; $("match-dialog-date").textContent = capFirst(fmtLong.format(parse(r.date))); }
+  if (r.date) pickMatchDay(r.date); // V32: la fila si allinea alla data del messaggio
   if (r.time) { timeInput.value = r.time; timeInput.classList.remove("invalid"); }
   // tipo: dal messaggio, se no quello della partita trovata, se no dai giocatori (tutte donne = femminile…)
   const f = $("match-form").elements;
@@ -7462,7 +7529,7 @@ $("fab").addEventListener("click", () => {
   if (state.tab === "week") setFabMenu($("fab-menu").hidden);
   else if (state.tab === "players") openPlayerDialog();
   else if (state.tab === "todo") focusTodoAdd(); // V24: niente più foglio
-  else if (state.tab === "open") openMatchDialog(todayStr); // REDESIGN v3
+  else if (state.tab === "open") openMatchDialog(todayStr, null, { from: "open" }); // REDESIGN v3 + V32
   else if (state.tab === "notes") $("general-notes").focus(); // REDESIGN v3: il cerchio apre la scrittura delle note
 });
 // REDESIGN v3: selettore Note | Da fare nella pagina Squadra

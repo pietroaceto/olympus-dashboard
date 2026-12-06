@@ -344,6 +344,12 @@
         <p id="match-dialog-date" class="fd-sub"></p>
       </header>
       <div class="fd-body">
+        <!-- V32: giorno della partita nuova (pastiglie; in modifica nascosto) -->
+        <div id="md-day" class="md-day" hidden>
+          <div class="fd-lbl" id="md-day-lbl">Giorno</div>
+          <div class="md-days" id="md-days" role="radiogroup" aria-labelledby="md-day-lbl"></div>
+          <input type="date" id="md-other" class="md-other-in" tabindex="-1" aria-hidden="true">
+        </div>
         <!-- da un messaggio incollato (anche quello che l'app copia per WhatsApp): crea la partita o aggiorna quella che esiste già -->
         <div class="fd-pills pl-pills"><button type="button" id="mm-open" class="pl-pill"><span class="material-symbols-outlined">content_paste</span>Da un messaggio</button></div>
         <div id="mm-box" class="tr-msg" hidden>
