@@ -4145,6 +4145,13 @@ function renderPlayers() {
     const order = new Map(agRanked(sel, true).map((r, i) => [r.p.id, i]));
     arr.sort((a, b) => (order.has(a.id) ? order.get(a.id) : 999) - (order.has(b.id) ? order.get(b.id) : 999) || byName(a, b));
   }
+  // V33: chi è già stato contattato per la partita esce dai consigliati e dagli altri compatibili: va in fondo, in «Già contattati» (prima in attesa, poi «no», ciascuno in ordine alfabetico)
+  let ctArr = [];
+  if (sel && (sel.contacted || []).length) {
+    const cs = new Set(sel.contacted);
+    ctArr = arr.filter((p) => cs.has(p.id)).sort((a, b) => (ctDeclined(sel, a.id) ? 1 : 0) - (ctDeclined(sel, b.id) ? 1 : 0) || byName(a, b));
+    arr = arr.filter((p) => !cs.has(p.id));
+  }
   if (sel) {
     banner.hidden = false;
     const d = parse(sel.date);
@@ -4180,7 +4187,7 @@ function renderPlayers() {
   } else {
     banner.hidden = true;
   }
-  $("players-count").textContent = sel || day ? `(${arr.length}/${total})` : `(${total})`;
+  $("players-count").textContent = sel || day ? `(${arr.length + ctArr.length}/${total})` : `(${total})`; // V33: con i contattati
   // al PC, con un giorno aperto nel pannello, "Da fare" lascia il posto alla disponibilità del giorno
   const busy = sel || (state.focusDay && !isMobile()) || (state.panelDay && !isMobile() && !state.focusDay); // V25: con l'agenda aperta niente «Livelli da rivedere»
   renderLevelReview(busy);
@@ -4194,7 +4201,7 @@ function renderPlayers() {
   const ordered = recs.size ? [...arr.filter((p) => recs.has(p.id)).sort((a, b) => [...recs.keys()].indexOf(a.id) - [...recs.keys()].indexOf(b.id)),
     ...arr.filter((p) => !recs.has(p.id))] : arr;
   const cards = ordered.map((p) => playerCard(p, sel, load.get(p.id) || 0, aff.get(p.id) || 0, recs.get(p.id)));
-  renderPlayersSummary(arr, total); // PLAYERS v6
+  renderPlayersSummary(arr.concat(ctArr), total); // PLAYERS v6
   renderPills(); // PLAYERS v6
   if (recs.size) {
     const dd = day && parse(day);
@@ -4202,7 +4209,7 @@ function renderPlayers() {
     if (ordered.length > recs.size) cards.splice(recs.size + 1, 0, el("div", "rec-head other", day ? "Altri liberi quel giorno" : "Altri compatibili"));
   }
   else if (agSel && cards.length) cards.splice(0, 0, el("div", "rec-head ag-lib", `${agLiberiTitle(sel)} per ${agTypeFor(sel)}`)); // V25
-  if (!cards.length) {
+  if (!cards.length && !ctArr.length) { // V33
     cards.push(el("div", "empty", total ? "Nessun giocatore corrisponde" : "Nessun giocatore: aggiungine uno con “+ Giocatore”"));
   }
   const top = list.scrollTop;
@@ -4232,6 +4239,36 @@ function renderPlayers() {
       list.replaceChildren(...flat);
     }
   } else list.replaceChildren(...cards);
+  // V33: «Già contattati» in fondo, richiudibile
+  if (ctArr.length) {
+    const key = "ct-done";
+    const sec = el("section", "ct-done-sec");
+    sec.classList.toggle("collapsed", !isOpen(key, true));
+    const nP = ctArr.filter((p) => !ctDeclined(sel, p.id)).length, nN = ctArr.length - nP;
+    const h = el("div", "rec-head ct-done col-head");
+    h.append(chevBtn(sec, key, true, "Apri/chiudi «Già contattati»"),
+      el("span", "ct-done-t", `Già contattati per le ${sel.time}` + (nP ? ` · ${nP} in attesa` : "") + (nN ? ` · ${nN} no` : "")));
+    h.addEventListener("click", () => toggleOpen(sec, key, true));
+    const g = el("div", "pl-group");
+    ctArr.forEach((p) => {
+      const row = playerCard(p, sel, load.get(p.id) || 0, 0, null);
+      if (waNumber(p.telefono)) { // «Riscrivi»: sempre visibile a destra, come WhatsApp dell'invito (resta contattato)
+        const b = el("button", "ct-rewrite");
+        b.type = "button";
+        b.title = `Riscrivi su WhatsApp per la partita delle ${sel.time}`;
+        b.setAttribute("aria-label", `Riscrivi a ${fullName(p)} su WhatsApp per la partita delle ${sel.time}`);
+        b.innerHTML = WA_SVG;
+        b.append(el("span", "ct-rw-t", "Riscrivi"));
+        b.addEventListener("click", (e) => { e.stopPropagation(); waInvite(p, sel); });
+        row.insertBefore(b, row.querySelector(".prow-acts"));
+        row.classList.add("has-rewrite");
+      }
+      g.append(row);
+    });
+    sec.append(h, g);
+    if (!ordered.length) list.replaceChildren();
+    list.append(sec);
+  }
   list.scrollTop = top;
   renderAZ(alpha && isMobile()); // PLAYERS v6
 }
@@ -7741,7 +7778,7 @@ function pickerCandidates() {
   if (c.kind !== "avail" && !m) return { arr: [], m: null };
   const date = m ? m.date : c.date;
   let arr = [...state.players.values()];
-  if (c.kind === "match") arr = arr.filter((p) => eligibleFor(m, p) && (!c.team || teamCheck(m, p.id, c.team).ok));
+  if (c.kind === "match") arr = arr.filter((p) => (eligibleFor(m, p) || ctDeclined(m, p.id)) && (!c.team || teamCheck(m, p.id, c.team).ok));
   else if (c.kind === "contacted") arr = arr.filter((p) => checkContact(p.id, m).ok);
   else {
     // come nella lista del giorno: chi è già in una partita non va tra i disponibili
@@ -7882,9 +7919,13 @@ function renderPicker() {
   $("picker-pills").replaceChildren(...pills);
 
   if (pkHold) { pkPending = true; return; }
+  // V33: i contattati della partita escono dai gruppi e vanno in fondo in «Già contattati»
+  const ctSet = c.kind === "match" && m ? new Set(m.contacted || []) : new Set();
+  const ctPk = arr.filter((p) => ctSet.has(p.id)).sort((a, b) => (ctDeclined(m, a.id) ? 1 : 0) - (ctDeclined(m, b.id) ? 1 : 0) || byName(a, b));
+  if (ctPk.length) arr.splice(0, arr.length, ...arr.filter((p) => !ctSet.has(p.id)));
   const recs = c.kind === "match" ? topRecs(m, arr) : new Map();
   // gruppi, nell'ordine di prima: consigliati, disponibili quel giorno, di solito liberi, altri
-  const groups = [["rec", "Consigliati", []], ["av", `Disponibili ${DOW_FULL[parse(date).getDay()]}`, []], ["habit", "Di solito liberi", []], ["other", "Altri", []]];
+  const groups = [["rec", "Consigliati", []], ["av", `Disponibili ${DOW_FULL[parse(date).getDay()]}`, []], ["habit", "Di solito liberi", []], ["other", "Altri", []], ["ct", "Già contattati", ctPk]];
   const ids = [...recs.keys()];
   const ordered = [...arr].sort((a, b) => (recs.has(b.id) - recs.has(a.id)) || (recs.has(a.id) ? ids.indexOf(a.id) - ids.indexOf(b.id) : 0));
   ordered.forEach((p) => {
@@ -7896,9 +7937,12 @@ function renderPicker() {
   const secs = groups.filter((g) => g[2].length).map(([k, title, ps]) => {
     const sec = el("section", "pk-sec");
     const h = el("div", "pk-grp");
-    h.append(el("span", "", title), el("span", "pk-n", String(ps.length)));
+    if (k === "ct") { // V33: «Già contattati · 2 in attesa · 1 no»
+      const nN = ps.filter((p) => ctDeclined(m, p.id)).length, nP = ps.length - nN;
+      h.append(el("span", "", title + (nP ? ` · ${nP} in attesa` : "") + (nN ? ` · ${nN} no` : "")));
+    } else h.append(el("span", "", title), el("span", "pk-n", String(ps.length)));
     const box = el("div", "pl-group");
-    ps.forEach((p) => box.append(pkRow(p, { c, m, date, recs })));
+    ps.forEach((p) => box.append(pkRow(p, { c, m, date, recs, rewrite: k === "ct" })));
     sec.append(h, box);
     return sec;
   });
@@ -7907,7 +7951,7 @@ function renderPicker() {
 }
 
 // V28: riga uguale a quelle della scheda Giocatori (iniziali, nome, affinità/preferito, lato, livello; sotto lo stato in un solo colore)
-function pkRow(p, { c, m, date, recs }) {
+function pkRow(p, { c, m, date, recs, rewrite = false }) {
   const rec = recs.has(p.id);
   const wrap = el("div", `prow pk-item sex-${p.sesso}` + (rec ? " rec" : "") + (waNumber(p.telefono) ? " has-wa" : ""));
   wrap.dataset.pid = p.id;
@@ -7964,7 +8008,11 @@ function pkRow(p, { c, m, date, recs }) {
   card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
   wrap.append(card);
   // il link WhatsApp sta accanto alla riga (un link dentro un pulsante non è valido)
-  if (waNumber(p.telefono)) wrap.append(waButton(p, m));
+  if (waNumber(p.telefono)) {
+    const w = waButton(p, m);
+    if (rewrite) { w.title = "Riscrivi su WhatsApp"; w.setAttribute("aria-label", "Riscrivi su WhatsApp a " + fullName(p)); } // V33
+    wrap.append(w);
+  }
   return wrap;
 }
 

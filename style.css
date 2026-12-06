@@ -4162,3 +4162,34 @@ dialog.form-dialog label.md-opt > input { position: absolute; inset: 0; width: 1
   .md-other { min-height: 60px; }
 }
 .md-days:focus, .md-days:focus-visible { outline: none; }
+
+/* ==================================================================
+ *  V33: «Già contattati» in fondo all'elenco Giocatori (PC, partita selezionata) con «Riscrivi»; stesso gruppo nel foglio «Manca N»
+ * ================================================================== */
+.ct-done-sec { margin-top: 10px; }
+.rec-head.ct-done { display: flex; align-items: center; gap: 2px; padding: 0 2px 6px 0; margin-left: -4px; font-size: .75rem; font-weight: 600; text-transform: none; letter-spacing: 0;
+  color: var(--on-surface-var); cursor: pointer; }
+.rec-head.ct-done .ct-done-t { font-variant-numeric: tabular-nums; }
+.ct-done-sec.collapsed > .pl-group { display: none; }
+.ct-done-sec.collapsed > .rec-head.ct-done { padding-bottom: 0; }
+.ct-done-sec .prow.has-rewrite > .pcard { padding-right: 8px; }
+button.ct-rewrite { flex: none; align-self: center; position: relative; z-index: 3; display: inline-flex; align-items: center; gap: 2px; height: 40px; margin: 0 8px 0 0; padding: 0 12px 0 4px;
+  border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--on-surface-var); font: inherit; font-size: .8125rem; font-weight: 500; cursor: pointer;
+  transition: background .12s ease-out, border-color .12s ease-out, color .12s ease-out; }
+button.ct-rewrite svg { width: 32px; height: 32px; padding: 5px; box-sizing: border-box; flex: none; color: var(--wa); }
+:root:not([data-theme="dark"]) button.ct-rewrite svg { color: color-mix(in srgb, var(--wa) 58%, #000); }
+button.ct-rewrite:hover { background: color-mix(in srgb, var(--wa) 14%, var(--surface)); border-color: color-mix(in srgb, var(--wa) 40%, var(--outline-var)); color: var(--on-surface); }
+button.ct-rewrite:active { background: color-mix(in srgb, var(--wa) 22%, var(--surface)); }
+button.ct-rewrite:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+/* al passaggio del mouse (o col fuoco sulla riga) le azioni rapide V26 occupano il posto e includono già WhatsApp: «Riscrivi» si nasconde */
+@media (min-width: 761px) {
+  .prow:hover > button.ct-rewrite, .prow:focus-within:not(:has(button.ct-rewrite:focus-visible)) > button.ct-rewrite { opacity: 0; visibility: hidden; }
+}
+body.is-dragging button.ct-rewrite { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { button.ct-rewrite { transition: none; } }
+/* colonna stretta: la riga a capo invece di tagliare lo stato e il tag «contattato»; «Riscrivi» più compatto */
+.ct-done-sec .pr-meta { flex-wrap: wrap; white-space: normal; column-gap: 0; }
+.ct-done-sec .pr-meta > * { white-space: nowrap; }
+.ct-done-sec .pr-meta > .pr-sep { margin: 0 4px; }
+button.ct-rewrite { gap: 0; margin-right: 6px; padding: 0 10px 0 2px; }
+button.ct-rewrite svg { width: 30px; height: 30px; padding: 4px; }
