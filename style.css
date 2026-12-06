@@ -4196,3 +4196,26 @@ body.is-dragging button.ct-rewrite { pointer-events: none; }
 .ct-done-sec .pr-meta > .pr-sep { margin: 0 4px; }
 button.ct-rewrite { gap: 0; margin-right: 6px; padding: 0 10px 0 2px; }
 button.ct-rewrite svg { width: 30px; height: 30px; padding: 4px; }
+
+/* V34: pannello della partita aperta in Da fare: contesto, «Invita»/«Contattato» e «+» */
+.oq-ctx { display: grid; gap: 2px; padding: 0 0 6px; }
+.oq-ctx-l { font-size: .8125rem; line-height: 1.35; color: var(--on-surface-var); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.oq-ctx-no { opacity: .8; }
+.oq-pl-acts { gap: 6px; }
+button.oq-main { height: 44px; padding: 0 14px 0 11px; gap: 6px; border-radius: 22px; font-size: .875rem; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+button.oq-main .material-symbols-outlined { font-size: 20px; margin: 0; }
+button.oq-invite { background: var(--wa); color: var(--on-wa); }
+button.oq-ct { background: var(--primary); color: var(--on-primary); } /* V34: «Segna contattato» pieno anche in scuro */
+:root[data-theme="dark"] button.oq-ct { background: var(--primary); color: var(--on-primary); }
+button.oq-main:disabled { background: var(--surface-2); color: var(--on-surface-var); opacity: .75; cursor: not-allowed; }
+.oq-wa-ic { display: inline-grid; place-items: center; width: 20px; height: 20px; }
+.oq-wa-ic svg { width: 20px; height: 20px; }
+button.oq-add { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--secondary-container); color: var(--on-secondary-container); }
+button.oq-add .material-symbols-outlined { font-size: 22px; }
+button.oq-add:disabled { background: var(--surface-2); color: var(--on-surface-var); opacity: .6; cursor: not-allowed; }
+button.oq-main:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.oq-done { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; font-size: .8125rem; font-weight: 600; color: var(--on-ok-container); animation: oq-done-in .18s ease-out; }
+.oq-done .material-symbols-outlined { font-size: 22px; margin: 0; color: var(--ok); font-variation-settings: "FILL" 1; }
+@keyframes oq-done-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .oq-done { animation: none; } }
+.oq-ctx-ct { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }

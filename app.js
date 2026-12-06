@@ -2183,17 +2183,51 @@ function seatDots(m, cls = "") {
   return wrap;
 }
 // giocatori compatibili e consigliati per una partita: i consigliati dell'app per primi, poi chi ha dato disponibilità o è affine
-function queueRecs(m, max = 4) {
-  const cands = [...state.players.values()].filter((p) => eligibleFor(m, p));
+// V34: i contattati (in attesa o no) non sono più consigliati; restano solo per ~1,2 s, con la conferma, quelli appena contattati da qui
+const oqHold = new Set(); // "idPartita:idGiocatore" in conferma «Contattato · in attesa»
+function queueRecs(m, max = 3) {
+  const ct = new Set(m.contacted || []);
+  const cands = [...state.players.values()].filter((p) => eligibleFor(m, p) && (!ct.has(p.id) || oqHold.has(`${m.id}:${p.id}`)));
   const recs = topRecs(m, cands);
   const ids = [...recs.keys()];
-  const rank = (p) => (recs.has(p.id) ? ids.indexOf(p.id) : 10) + (getAvail(m.date, p.id)?.status === "available" ? 0 : habitFit(m, p) === "yes" ? 3 : habitFit(m, p) === "no" ? 6 : 4.5);
+  const rank = (p) => (oqHold.has(`${m.id}:${p.id}`) ? -1 : 0) + (recs.has(p.id) ? ids.indexOf(p.id) : 10) + (getAvail(m.date, p.id)?.status === "available" ? 0 : habitFit(m, p) === "yes" ? 3 : habitFit(m, p) === "no" ? 6 : 4.5);
   const out = cands.sort((a, b) => rank(a) - rank(b) || byName(a, b)).slice(0, max);
   return out.map((p) => ({ p, why: recs.get(p.id) || null }));
+}
+// V34: dopo «Invita»/«Contattato» la riga resta ~1,2 s con la conferma, poi esce e sale il consigliato successivo
+function oqConfirm(m, p) {
+  const k = `${m.id}:${p.id}`;
+  oqHold.add(k);
+  setTimeout(() => { oqHold.delete(k); renderOpenList(); }, 1200);
+}
+// V34: «Serve un SX · livello medio 3.5» + «Contattati: Sala G. (in attesa) · Marini D. (no)»
+function queueContext(m) {
+  const bits = [];
+  const need = pkNeed({ kind: "match", team: null }, m);
+  if (need) bits.push(`Serve un ${need === "D" ? "DX" : "SX"}`);
+  const lv = matchLevel(m);
+  if (lv !== null) bits.push(`${bits.length ? "livello" : "Livello"} medio ${lv.toFixed(1)}`);
+  const wrap = el("div", "oq-ctx");
+  if (bits.length) wrap.append(el("div", "oq-ctx-l", bits.join(" · ")));
+  const ct = [...ctPending(m).map((id) => [id, false]), ...ctNo(m).map((id) => [id, true])]
+    .map(([id, no]) => [state.players.get(id), no]).filter(([p]) => p);
+  if (ct.length) {
+    const l = el("div", "oq-ctx-l oq-ctx-ct");
+    l.append(document.createTextNode("Contattati: "));
+    ct.forEach(([p, no], i) => {
+      if (i) l.append(" · ");
+      l.append(shortName(p).trim() + " ");
+      l.append(el("span", no ? "oq-ctx-no" : "", no ? "(no)" : "(in attesa)"));
+    });
+    wrap.append(l);
+  }
+  return wrap.childNodes.length ? wrap : null;
 }
 function queueRecPanel(m) {
   const box = el("div", "oq-rec");
   box.append(el("div", "oq-rec-head", `Consigliati per le ${m.time}`));
+  const ctx = queueContext(m);
+  if (ctx) box.append(ctx);
   const list = queueRecs(m);
   if (!list.length) box.append(el("div", "oq-rec-empty", "Nessun giocatore compatibile libero."));
   list.forEach(({ p, why }) => {
@@ -2206,27 +2240,79 @@ function queueRecPanel(m) {
     sub.append(el("span", "chip-level", fmtLevel(p.livello)));
     const side = sideBadge(p);
     if (side) sub.append(side);
-    sub.append(el("span", "oq-pl-why", why && why.length ? capFirst(why[0]) : availLabel(a, p, m.date)));
+    // V34: il motivo solo se non ripete livello o lato già mostrati; altrimenti la disponibilità del giorno
+    const w0 = why && why.length ? String(why[0]) : "";
+    const useWhy = w0 && !/^livello/i.test(w0) && !/\b(lato|sinistra|destra)\b/i.test(w0);
+    const whyEl = el("span", "oq-pl-why", useWhy ? capFirst(w0) : availLabel(a, p, m.date));
+    if (!useWhy) {
+      const as = a ? (a.training ? "" : a.status === "unavailable" ? "st-unavailable" : "st-available") : "";
+      if (as) whyEl.classList.add(as);
+    }
+    sub.append(whyEl);
     info.append(top, sub);
     const acts = el("div", "oq-pl-acts");
+    if (oqHold.has(`${m.id}:${p.id}`)) {
+      // V34: conferma al posto dei pulsanti (stessa altezza, niente salti)
+      const okEl = el("span", "oq-done");
+      okEl.setAttribute("role", "status");
+      okEl.append(icon("check_circle"), el("span", "", "Contattato · in attesa"));
+      acts.append(okEl);
+      row.append(info, acts);
+      box.append(row);
+      return;
+    }
+    const hasWa = !!waNumber(p.telefono);
+    const main = el("button", "oq-main " + (hasWa ? "oq-invite" : "oq-ct"));
+    main.type = "button";
+    if (hasWa) {
+      main.title = `Invita ${p.nome} ${p.cognome} su WhatsApp (poi è tra i contattati)`;
+      main.setAttribute("aria-label", `Invita ${p.nome} ${p.cognome} su WhatsApp`);
+      const w = el("span", "oq-wa-ic"); w.innerHTML = WA_SVG;
+      main.append(w, el("span", "", "Invita"));
+      main.addEventListener("click", (e) => {
+        e.stopPropagation();
+        oqConfirm(m, p);
+        waInvite(p, m);
+        renderOpenList();
+      });
+    } else {
+      const cc = checkContact(p.id, m);
+      main.append(icon("call"), el("span", "", "Segna contattato")); // V34: etichetta esplicita
+      if (cc.ok) {
+        main.title = `Segna ${p.nome} ${p.cognome} tra i contattati`;
+        main.setAttribute("aria-label", `Segna ${p.nome} ${p.cognome} tra i contattati`);
+        main.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          oqConfirm(m, p);
+          const ok = await dropOnContacted({ pid: p.id, from: { kind: "panel" } }, m);
+          if (ok) { toast(`${p.nome} ${p.cognome} segnato tra i contattati`, 2500); renderOpenList(); }
+          else { oqHold.delete(`${m.id}:${p.id}`); renderOpenList(); }
+        });
+      } else {
+        main.disabled = true;
+        main.title = cc.reason;
+        main.setAttribute("aria-label", `Contattato non disponibile: ${cc.reason}`);
+      }
+    }
     const add = el("button", "oq-add");
     add.type = "button";
-    add.setAttribute("aria-label", `Aggiungi ${p.nome} ${p.cognome} alla partita delle ${m.time}`);
-    add.append(icon("person_add"), el("span", "", "Aggiungi"));
-    add.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const ok = await dropOnMatch({ pid: p.id, from: { kind: "panel" } }, m, null);
-      if (ok) toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} alla partita`, 2500);
-    });
-    if (waNumber(p.telefono)) {
-      const wa = waButton(p, m);
-      wa.className = "oq-wa";
-      wa.title = `Scrivi a ${p.nome} su WhatsApp`;
-      wa.setAttribute("aria-label", `Scrivi a ${p.nome} su WhatsApp`);
-      wa.replaceChildren(icon("chat"));
-      acts.append(wa);
+    const addLbl = `Aggiungi ${p.nome} ${p.cognome} alla partita delle ${m.time}`;
+    const cj = checkJoin(p.id, m);
+    add.append(icon("person_add"));
+    if (cj.ok) {
+      add.title = addLbl;
+      add.setAttribute("aria-label", addLbl);
+      add.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const ok = await dropOnMatch({ pid: p.id, from: { kind: "panel" } }, m, null);
+        if (ok) toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} alla partita`, 2500);
+      });
+    } else {
+      add.disabled = true;
+      add.title = cj.reason;
+      add.setAttribute("aria-label", `${addLbl}: non possibile, ${cj.reason}`);
     }
-    acts.append(add);
+    acts.append(main, add);
     row.append(info, acts);
     box.append(row);
   });
