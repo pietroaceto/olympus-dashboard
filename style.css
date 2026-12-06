@@ -3941,3 +3941,43 @@ dialog.picker .search input::placeholder { color: var(--on-surface-var); opacity
   .pk-item .pcard-rec { display: flex; }
   .pk-item.rec .pr-top .pcard-name::after { content: none; }
 }
+
+/* ==================================================================
+ *  V29 (telefono): testata della partita su una riga, riga della nota, foglio della pressione lunga, niente selezione del testo
+ * ================================================================== */
+@media (max-width: 760px) {
+  /* una sola riga: freccia · orario · tipo · contattati · voto · «–N» / ✓ */
+  .match-head { flex-wrap: nowrap; }
+  button.match-select { flex-wrap: nowrap; gap: 4px 6px; overflow: hidden; }
+  button.match-select > * { flex: none; }
+  button.match-select .badge { white-space: nowrap; }
+  .match-head > .badge.cnt { margin-left: auto; }
+  /* nota: riga di testo sotto la testata (anche a scheda chiusa), un tocco la apre */
+  button.match-note.mn-line { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; align-items: start;
+    width: calc(100% - 36px); min-height: 44px; margin: 0 0 4px 36px; padding: 6px 8px 6px 4px; border: 0; border-radius: var(--r-sm);
+    background: transparent; color: var(--on-surface-var); font-size: .8125rem; line-height: 1.4; }
+  button.match-note.mn-line > .material-symbols-outlined { grid-row: auto; margin: 2px 0 0; font-size: 16px; width: 16px; }
+  .match-note.mn-line .mn-text { -webkit-line-clamp: 2; }
+  .match-note.mn-line .mn-by { display: none; }
+  button.match-note.mn-line.unread { background: var(--star-container); color: var(--on-star-container); padding-left: 8px; width: calc(100% - 36px); }
+  button.match-note.mn-line.unread .mn-by { display: block; grid-column: 2; }
+  button.match-note.mn-line:active { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+
+  /* foglio della pressione lunga: riassunto + 4 righe da 56px */
+  dialog.match-sheet { padding: 24px 8px calc(12px + env(safe-area-inset-bottom)); }
+  .match-sheet .ms-head { padding: 0 16px 8px; }
+  .match-sheet .ms-head h2 { font-size: 1.25rem; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  .match-sheet .ms-head p { margin: 2px 0 0; font-size: .9375rem; color: var(--on-surface-var); }
+  .match-sheet .ms-list { display: flex; flex-direction: column; }
+  .match-sheet .ms-act { display: flex; align-items: center; justify-content: flex-start; gap: 16px; width: 100%; height: 56px; padding: 0 16px;
+    border-radius: var(--r-sm); background: transparent; color: var(--on-surface); font-size: 1rem; font-weight: 500; letter-spacing: 0; text-align: left; }
+  .match-sheet .ms-act .material-symbols-outlined { font-size: 24px; width: 24px; margin: 0; color: var(--on-surface-var); }
+  .match-sheet .ms-act:active { background: color-mix(in srgb, var(--on-surface) 10%, transparent); }
+  .match-sheet .ms-act.danger, .match-sheet .ms-act.danger .material-symbols-outlined { color: var(--error); }
+}
+
+/* Niente selezione del testo né menu di copia al telefono: restano selezionabili i campi (ricerca, promemoria, note) */
+@media (max-width: 760px) {
+  body, #app, dialog, dialog *, #toast, #menu, #menu * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, select, [contenteditable=""], [contenteditable="true"], .selectable, .selectable * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+}

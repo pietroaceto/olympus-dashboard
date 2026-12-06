@@ -2147,6 +2147,7 @@ function render() {
   renderDayStrip(dates);
   renderOpenList();
   if ($("picker").open) renderPicker();
+  maybeLongPressHint(); // V29
   if (csId) csRefresh(); // V14: il riquadro statistiche segue partite e disponibilità (ogni snapshot rifà render)
 }
 
@@ -3170,6 +3171,79 @@ function ratingBox(m) {
   return box;
 }
 
+/* V29: pressione lunga sulla scheda della partita (telefono) = foglio dal basso con le azioni.
+ * Scelta: dialog nuovo (#match-sheet) e non openMenu: openMenu è un popover ancorato a un pulsante, qui serve un bottom sheet
+ * come gli altri fogli (maniglia, angoli, tocco fuori e trascinamento giù li dà già il CSS/swipeToClose dei dialog). */
+const LP_MS = 500, LP_MOVE = 10;
+// elementi sui quali la pressione lunga NON agisce (restano swipe, trascinamenti, tocchi): righe giocatore, «Manca N», contattati, pulsanti, link, campi
+const LP_SKIP = "button:not(.match-select):not(.chev-btn), a, input, textarea, select, label, [draggable=true], [contenteditable], .chip, .contacted, .slot-miss, .teams, .slots, .match-note, .swap-hint, .rating, .score-line";
+let lpOpenedAt = 0;
+function attachMatchLongPress(card, m) {
+  let t = null, x0 = 0, y0 = 0;
+  const cancel = () => { clearTimeout(t); t = null; };
+  const ok = (target) => target instanceof Element && !target.closest(LP_SKIP);
+  card.addEventListener("pointerdown", (e) => {
+    cancel();
+    card._lpAt = 0; // un nuovo tocco non è il rilascio della pressione lunga
+    if (!isMobile() || (e.pointerType === "mouse" && e.button !== 0) || !e.isPrimary || !ok(e.target)) return;
+    x0 = e.clientX; y0 = e.clientY;
+    t = setTimeout(() => {
+      t = null;
+      card._lpAt = Date.now(); // il click che segue il rilascio non deve aprire/chiudere la partita
+      navigator.vibrate?.(10);
+      openMatchSheet(m);
+    }, LP_MS);
+  });
+  card.addEventListener("pointermove", (e) => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > LP_MOVE) cancel(); });
+  ["pointerup", "pointercancel", "pointerleave", "dragstart"].forEach((n) => card.addEventListener(n, cancel));
+  card.addEventListener("touchmove", cancel, { passive: true });
+  addEventListener("scroll", cancel, true);
+  card.addEventListener("click", (e) => {
+    if (card._lpAt && Date.now() - card._lpAt < 1200) { e.stopPropagation(); e.preventDefault(); card._lpAt = 0; }
+  }, true);
+  // menu contestuale (tasto destro, tasto «menu», lettori di schermo; su Android è anche la pressione lunga nativa): stesso foglio
+  card.addEventListener("contextmenu", (e) => {
+    if (!isMobile() || !ok(e.target)) return;
+    e.preventDefault();
+    cancel();
+    if (!$("match-sheet").open) openMatchSheet(m);
+  });
+}
+function openMatchSheet(m) {
+  const dlg = $("match-sheet");
+  if (dlg.open) return;
+  const t = TYPES[m.type] || TYPES.X;
+  const d = fmtLong.format(parse(m.date));
+  $("ms-title").textContent = `${d.charAt(0).toUpperCase()}${d.slice(1)} · ${m.time}`;
+  $("ms-sub").textContent = `${t.label} · ${m.players.length}/4`;
+  const rows = [
+    ["content_copy", "Copia", () => copyMatch(m)],
+    ["sticky_note_2", m.nota ? "Nota" : "Aggiungi nota", () => openNoteDialog(m)],
+    ["edit", "Modifica", () => openMatchDialog(m.date, m)],
+    ["delete", "Elimina", () => deleteMatch(m), true],
+  ];
+  $("ms-list").replaceChildren(...rows.map(([ic, label, fn, danger]) => {
+    const b = el("button", "ms-act" + (danger ? " danger" : ""));
+    b.type = "button";
+    b.append(icon(ic), el("span", "", label));
+    b.addEventListener("click", () => { dlg.close(); fn(); });
+    return b;
+  }));
+  lpOpenedAt = Date.now();
+  dlg.showModal();
+}
+$("match-sheet").addEventListener("click", (e) => { // tocco fuori dal foglio = chiude (ma non col rilascio della pressione lunga)
+  if (e.target === $("match-sheet") && Date.now() - lpOpenedAt > 450) $("match-sheet").close();
+});
+// V29: avviso una sola volta
+function maybeLongPressHint() {
+  try {
+    if (!isMobile() || state.tab !== "week" || localStorage.getItem("hint-lp") || !document.querySelector(".match")) return;
+    localStorage.setItem("hint-lp", "1");
+  } catch { return; }
+  setTimeout(() => toast("Tieni premuto una partita per copiarla, modificarla o eliminarla", 6000), 700);
+}
+
 // V28: riassunto di una partita da completare a scheda chiusa (telefono): «Bittarelli L., Boco A. · 1 contattato»
 function openSummary(m) {
   const box = el("div", "match-sum match-sum-open");
@@ -3283,12 +3357,13 @@ function matchCard(m, ex = false, detail = false) {
   // Nelle colonne strette della settimana al PC solo la nota, se c'è: il resto è nel pannello della partita (clic sulla scheda).
   // nel pannello al PC (detail) le azioni stanno nel titolo del pannello
   const wide = ex || isMobile();
-  if (detail) { /* niente */ }
+  const phone = isMobile() && !detail; // V29: al telefono niente icone nella testata (copia/nota/modifica/elimina stanno nel foglio della pressione lunga)
+  if (detail || phone) { /* niente */ }
   else if (wide) head.append(matchActs(m));
   else if (m.nota) head.append(noteBtn(m));
   head.append(status);
-  // nota presente: a scheda chiusa un segno (si legge aprendola)
-  if (m.nota) { const n = icon("sticky_note_2", "sum-note"); n.title = "C'è una nota"; pick.append(n); }
+  // nota presente: a scheda chiusa un segno (si legge aprendola); V29: al telefono c'è la riga della nota sotto la testata
+  if (m.nota && !phone) { const n = icon("sticky_note_2", "sum-note"); n.title = "C'è una nota"; pick.append(n); }
 
   // completa e chiusa: riassunto da leggere al posto delle azioni (giocatori, coppie, risultato)
   const sum = full ? matchSummary(m) : mob ? openSummary(m) : null; // V28: anche le aperte hanno la riga di riassunto da chiuse
@@ -3321,6 +3396,7 @@ function matchCard(m, ex = false, detail = false) {
   }
   if (played && teamsComplete(m)) body.append(scoreLine(m));
 
+  let noteLine = null; // V29
   if (m.nota) {
     // vista espansa e telefono: il testo è nel corpo (nella settimana al PC resta solo l'icona)
     const nt = el("button", "match-note" + (noteUnread(m) ? " unread" : ""));
@@ -3330,7 +3406,8 @@ function matchCard(m, ex = false, detail = false) {
     txt.append(richText(m.nota));
     nt.append(icon("sticky_note_2"), txt, el("span", "mn-by", noteAuthor(m)));
     nt.addEventListener("click", (e) => { e.stopPropagation(); openNoteDialog(m); });
-    body.append(nt);
+    if (phone) { nt.classList.add("mn-line"); noteLine = nt; } // V29: riga sotto la testata, visibile anche a scheda chiusa
+    else body.append(nt);
   }
   if (hasTeams(m)) body.append(teamsBox(m));
   else body.append(flatBox(m, t));
@@ -3356,7 +3433,7 @@ function matchCard(m, ex = false, detail = false) {
   if (played && full) body.append(ratingBox(m));
   // giocata e completa: i contattati non servono più (se ce n'è qualcuno restano visibili)
   if (!(played && full && !m.contacted.length)) body.append(contactedBox(m, ex));
-  card.append(head, ...(sum ? [sum] : []), body);
+  card.append(head, ...(sum ? [sum] : []), ...(noteLine ? [noteLine] : []), body);
 
   if (detail) card.classList.add("detail");
   // selezione = filtro giocatori compatibili; completa e chiusa: il tocco la apre
@@ -3368,6 +3445,10 @@ function matchCard(m, ex = false, detail = false) {
     if (sum && card.classList.contains("collapsed")) toggleOpen(card, key, def);
     else selectMatch(m.id);
   });
+  if (phone) { // V29: pressione lunga (o menu contestuale) = foglio con copia, nota, modifica, elimina
+    pick.setAttribute("aria-haspopup", "dialog");
+    attachMatchLongPress(card, m);
+  }
   hoverExpand(card, key);
   matchDropTarget(card, m);
   return card;
