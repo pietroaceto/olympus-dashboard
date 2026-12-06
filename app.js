@@ -4259,7 +4259,7 @@ function renderPlayers() {
         b.setAttribute("aria-label", `Riscrivi a ${fullName(p)} su WhatsApp per la partita delle ${sel.time}`);
         b.innerHTML = WA_SVG;
         b.append(el("span", "ct-rw-t", "Riscrivi"));
-        b.addEventListener("click", (e) => { e.stopPropagation(); waInvite(p, sel); });
+        b.addEventListener("click", (e) => { e.stopPropagation(); openWhatsApp(waNumber(p.telefono), ""); }); // V33e: riscrivi = chat vuota, non l'invito
         row.insertBefore(b, row.querySelector(".prow-acts"));
         row.classList.add("has-rewrite");
         // V33b: le azioni in hover stanno a sinistra di «Riscrivi»: la sua larghezza (variabile col testo) va in --rw sulla riga
@@ -8012,7 +8012,7 @@ function pkRow(p, { c, m, date, recs, rewrite = false }) {
   wrap.append(card);
   // il link WhatsApp sta accanto alla riga (un link dentro un pulsante non è valido)
   if (waNumber(p.telefono)) {
-    const w = waButton(p, m);
+    const w = waButton(p, rewrite ? null : m); // V33e: riscrivi = chat vuota, non l'invito
     if (rewrite) { w.title = "Riscrivi su WhatsApp"; w.setAttribute("aria-label", "Riscrivi su WhatsApp a " + fullName(p)); } // V33
     wrap.append(w);
   }
