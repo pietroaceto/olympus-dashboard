@@ -3981,3 +3981,151 @@ dialog.picker .search input::placeholder { color: var(--on-surface-var); opacity
   body, #app, dialog, dialog *, #toast, #menu, #menu * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   input, textarea, select, [contenteditable=""], [contenteditable="true"], .selectable, .selectable * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 }
+
+/* ==================================================================
+ *  V31: Disponibilità, Allenamento e Partita come il foglio «Manca N»: testata, campi pieni arrotondati,
+ *  pastiglie e pulsanti segmentati, righe come la scheda Giocatori, azioni fisse in basso
+ * ================================================================== */
+/* --- struttura: testata, corpo che scorre, azioni fisse */
+dialog.form-dialog { padding: 0; width: min(480px, 92vw); max-height: min(88vh, 780px); overflow: hidden; }
+@media (min-width: 761px) { dialog.form-dialog.training-dialog { width: min(520px, 94vw); } }
+dialog.form-dialog[open] { display: flex; flex-direction: column; }
+.fd-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.fd-head { flex: none; padding: 22px 24px 10px; }
+.fd-head-pl { display: flex; align-items: center; gap: 14px; }
+.fd-head h2 { margin: 0; font-size: 1.25rem; font-weight: 500; line-height: 1.25; letter-spacing: -.005em; }
+.fd-ht { min-width: 0; flex: 1; }
+.fd-sub { margin: 2px 0 0; font-size: .875rem; line-height: 1.4; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+.fd-sub:empty { display: none; }
+.fd-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 24px 18px; }
+.fd-actions { flex: none; margin: 0; padding: 10px 16px 12px 24px; flex-wrap: wrap; border-top: 1px solid var(--outline-var); background: var(--surface-2); }
+.fd-hint { margin: 8px 0 0; font-size: .8125rem; }
+.fd-hint:empty { display: none; }
+.fd-seg + .fd-hint { margin: 10px 0 18px; }
+/* testata del giocatore: iniziali, «Cognome Nome», lato e livello */
+.fd-av { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 1rem; font-weight: 600; letter-spacing: .02em;
+  background: var(--surface-3); color: var(--on-surface); }
+.fd-av.sex-M { background: color-mix(in srgb, var(--male) 18%, var(--surface)); color: color-mix(in srgb, var(--male) 55%, var(--on-surface)); }
+.fd-av.sex-F { background: color-mix(in srgb, var(--female) 18%, var(--surface)); color: color-mix(in srgb, var(--female) 55%, var(--on-surface)); }
+.fd-head-pl h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fd-head-pl .side, .fd-head-pl .chip-level { font-size: .75rem; font-variant-numeric: tabular-nums; }
+.fd-head-pl .chip-level { padding: 2px 7px; font-weight: 600; color: var(--on-surface); }
+
+/* --- campi pieni arrotondati (anche squadra e allenatori, che usano la stessa classe) */
+dialog:is(.form-dialog, .training-dialog) :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=search]) {
+  height: 40px; min-height: 0; padding: 0 14px; font-size: .9375rem; color: var(--on-surface);
+  background-color: var(--surface); border: 1px solid var(--outline-var); border-radius: 14px; box-shadow: none; }
+dialog:is(.form-dialog, .training-dialog) textarea:not([type=checkbox]):not([type=radio]):not([type=search]) { height: auto; min-height: 104px; padding: 10px 14px; line-height: 1.45; resize: vertical; }
+dialog:is(.form-dialog, .training-dialog) :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=search]):hover { border-color: var(--outline); }
+dialog:is(.form-dialog, .training-dialog) :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=search]):focus {
+  border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 26%, transparent); }
+dialog:is(.form-dialog, .training-dialog) :is(input, select, textarea)::placeholder { color: var(--on-surface-var); opacity: 1; }
+dialog:is(.form-dialog, .training-dialog) input.invalid, dialog:is(.form-dialog, .training-dialog) input.invalid:focus { border-color: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 22%, transparent); }
+dialog:is(.form-dialog, .training-dialog) input[type=date] { padding-right: 10px; }
+dialog.form-dialog label { margin: 0 0 14px; font-size: .75rem; font-weight: 500; color: var(--on-surface-var); }
+dialog.form-dialog label > input, dialog.form-dialog label > select, dialog.form-dialog label > textarea { margin-top: 6px; }
+dialog.form-dialog .combo { margin-top: 6px; }
+dialog.form-dialog .combo input { padding-right: 44px; }
+dialog.form-dialog .combo .icon-btn { right: 4px; width: 32px; height: 32px; }
+dialog.form-dialog .combo .icon-btn .material-symbols-outlined { font-size: 24px; }
+dialog.form-dialog .row2 { gap: 12px; }
+.fd-opt-txt { font-weight: 400; }
+dialog.form-dialog .search { margin: 0 0 8px; }
+dialog.form-dialog .search input { height: 44px; padding: 0 14px 0 40px; border-radius: 28px; font-size: .9375rem; background-color: var(--surface); border: 1px solid var(--outline-var); }
+dialog.form-dialog .search input:hover { border-color: var(--outline); background-color: var(--surface); }
+dialog.form-dialog .search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 26%, transparent); }
+
+/* --- pulsanti segmentati (radio veri): stato della disponibilità e tipo di partita */
+.fd-lbl { margin: 4px 0 6px; font-size: .75rem; font-weight: 500; color: var(--on-surface-var); }
+.fd-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+dialog.form-dialog label.fd-opt { position: relative; display: block; margin: 0; cursor: pointer; font-size: .875rem; color: var(--on-surface); }
+.fd-opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.fd-opt > span { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 8px; border-radius: 14px; text-align: center;
+  font-size: .875rem; font-weight: 500; line-height: 1.2; letter-spacing: 0; background: var(--surface); color: var(--on-surface); border: 1px solid var(--outline-var);
+  transition: background-color .15s, border-color .15s; }
+.fd-opt:hover > span { background: var(--surface-3); }
+.fd-opt input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+.fd-opt input:checked + span { font-weight: 700; }
+.fd-opt input:checked + span::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+.fd-opt.st-yes input:checked + span { background: var(--ok-container); color: var(--on-ok-container); border-color: var(--ok); }
+.fd-opt.st-no input:checked + span { background: color-mix(in srgb, var(--error) 11%, var(--surface)); color: var(--on-error-container); border-color: color-mix(in srgb, var(--error) 65%, transparent); }
+.fd-opt.st-none input:checked + span { background: var(--surface-3); color: var(--on-surface); border-color: var(--outline); }
+.fd-opt.type-M input:checked + span { background: var(--type-m-bg); color: var(--type-m-fg); border-color: color-mix(in srgb, var(--type-m-fg) 55%, transparent); }
+.fd-opt.type-X input:checked + span { background: var(--type-x-bg); color: var(--type-x-fg); border-color: color-mix(in srgb, var(--type-x-fg) 55%, transparent); }
+.fd-opt.type-F input:checked + span { background: var(--type-f-bg); color: var(--type-f-fg); border-color: color-mix(in srgb, var(--type-f-fg) 55%, transparent); }
+
+/* --- pastiglie dentro le finestre: vanno a capo, 44px di tocco */
+.fd-pills.pl-pills { flex-wrap: wrap; overflow: visible; margin: 0 -2px 6px; padding: 0; -webkit-mask-image: none; mask-image: none; }
+.fd-pills.pl-pills:not(:has(> :not([hidden]))) { display: none; }
+.fd-times { margin-top: 12px; }
+.fd-times .row2 { margin-top: 2px; }
+dialog.form-dialog button.pl-pill { height: 44px; }
+
+/* --- Allenamento: «Chi si allena» con righe come il foglio Manca N */
+.fd-players { margin-top: 4px; min-width: 0; }
+.fd-grp { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px 8px; font-size: .8125rem; font-weight: 600; color: var(--on-surface-var); }
+.fd-grp .pk-n { margin-left: auto; font-weight: 600; color: var(--primary); }
+#training-dialog #tr-list { display: block; max-height: none; overflow: visible; gap: 0; }
+#training-dialog #tr-list.pl-group { overflow: hidden; margin: 0; }
+#training-dialog #tr-list:not(.pl-group) { padding: 0 4px; }
+#tr-list .tr-item { transition: none; }
+#tr-list .tr-item + .tr-item::before { left: 60px; }
+#tr-list .prow > .pcard { min-height: 56px; padding: 6px 14px 6px 12px; gap: 12px; }
+#tr-list .pr-av { width: 36px; height: 36px; font-size: .8125rem; }
+#tr-list .pr-top .pcard-name { font-size: .9375rem; }
+#tr-list .pr-top .side, #tr-list .pr-top .chip-level, #tr-list .pr-meta { font-size: .75rem; }
+#tr-list .tr-ext, #tr-list .tr-freq { font-size: .75rem; }
+#tr-list .tr-ext { padding: 0 6px; }
+#tr-list .tr-item.on > .pcard, #tr-list .tr-item.on > .pcard:hover { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); }
+#tr-list .tr-item.on .pr-av { background: var(--primary); color: var(--on-primary); }
+#tr-list .tr-item.on .pr-av .material-symbols-outlined { font-size: 22px; margin: 0; font-variation-settings: "wght" 600; }
+#tr-list .tr-item .pcard:active { background: var(--surface-1); }
+#tr-list .tr-item.on .pcard:active { background: color-mix(in srgb, var(--primary) 18%, var(--surface)); }
+#tr-list > .hint { margin: 6px 4px; font-size: .8125rem; }
+
+/* --- messaggio incollato e riquadri: stesso aspetto tonale del riquadro del foglio Manca N */
+dialog.form-dialog .tr-msg { margin: 0 0 14px; }
+dialog.form-dialog .tr-msg-actions { margin-top: 8px; gap: 8px; }
+dialog.form-dialog .tr-msg-actions button { height: 40px; }
+dialog.form-dialog .tr-unknown, dialog.form-dialog .tr-lesson { margin: 0 0 14px; padding: 12px 14px; border-radius: var(--r-lg); font-size: .875rem; gap: 8px;
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--outline-var)); }
+dialog.form-dialog .tr-unknown button.tr-pick { height: 32px; padding: 0 12px; border-radius: 16px; font-size: .8125rem; }
+dialog.form-dialog .tr-parse-tok, dialog.form-dialog .tr-unk-head, dialog.form-dialog .tr-lesson-names { font-size: .8125rem; color: var(--on-surface-var); }
+dialog.form-dialog .tr-unk-head { font-weight: 600; color: var(--on-surface); font-size: .875rem; }
+dialog.form-dialog .tr-unk-row { background: var(--surface); border-color: var(--outline-var); border-radius: var(--r-md); }
+dialog.form-dialog button.tr-unk-name { font-size: 1rem; }
+dialog.form-dialog .mm-note { font-size: .8125rem; }
+/* lezione: giorno, ora e squadra non si cambiano qui */
+#training-form.is-lesson input:disabled, #training-form.is-lesson select:disabled { opacity: 1; cursor: not-allowed; color: var(--on-surface-var); -webkit-text-fill-color: var(--on-surface-var);
+  background-color: var(--surface-1); border-style: dashed; border-color: var(--outline); }
+
+@media (max-width: 760px) {
+  /* foglio dal basso: maniglia sopra la testata, azioni sopra la zona sicura */
+  dialog.form-dialog { padding: 0; width: 100%; max-width: 100%; max-height: 92vh; max-height: 92dvh; }
+  dialog.form-dialog::before { flex: none; margin: 8px auto 0; }
+  .fd-head { padding: 12px 16px 8px; }
+  .fd-body { padding: 6px 16px 14px; }
+  .fd-actions { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) 16px; gap: 4px; }
+  .fd-actions button { min-height: 44px; font-size: .875rem; }
+  dialog:is(.form-dialog, .training-dialog) :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=search]) { height: 48px; font-size: 1rem; }
+  dialog:is(.form-dialog, .training-dialog) textarea:not([type=checkbox]):not([type=radio]):not([type=search]) { height: auto; min-height: 112px; }
+  dialog.form-dialog .row2 { gap: 10px; }
+  dialog.form-dialog .row2 input, dialog.form-dialog .row2 select { height: 48px; }
+  dialog.form-dialog .search input { height: 48px; font-size: 1rem; }
+  dialog.form-dialog .combo .icon-btn { width: 40px; height: 40px; right: 4px; }
+  dialog.form-dialog label { font-size: .8125rem; }
+  .fd-opt > span { min-height: 48px; }
+  .fd-pills.pl-pills { margin-bottom: 8px; }
+  #tr-list .prow > .pcard { min-height: 60px; }
+  #tr-list .pr-av { width: 40px; height: 40px; }
+  #tr-list .tr-item + .tr-item::before { left: 64px; }
+  #tr-list .pr-top .pcard-name { font-size: 1rem; }
+  dialog.form-dialog .tr-msg-actions button { height: 44px; }
+  dialog.form-dialog .tr-unknown button.tr-pick { height: 40px; }
+}
+@media (min-width: 761px) {
+  dialog.form-dialog button.pl-pill { height: 36px; }
+  dialog.form-dialog button.pl-pill::before { inset: 2px 0; }
+}

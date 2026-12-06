@@ -5746,16 +5746,21 @@ $("time-btn").addEventListener("click", (e) => {
   })), { cls: "scroll", align: "left", selected: near });
 });
 
+// V31: tipo = tre pulsanti (radio con lo stesso nome «type»); sotto, in piccolo, chi serve
+const TYPE_HINT = { M: "4 uomini", X: "2 uomini + 2 donne", F: "4 donne" };
+function syncTypeHint() { $("type-hint").textContent = TYPE_HINT[$("match-form").elements.type.value] || ""; }
+$("type-seg").addEventListener("change", syncTypeHint);
 function openMatchDialog(date, m = null) {
   editingMatch = m;
   matchDate = date;
   const f = $("match-form");
   f.reset();
   $("match-dialog-title").textContent = m ? "Modifica partita" : "Nuova partita";
-  $("match-dialog-date").textContent = fmtLong.format(parse(date));
+  $("match-dialog-date").textContent = capFirst(fmtLong.format(parse(date))); // V31
   $("match-delete").hidden = !m;
   fillTimeSlots(m ? m.time : null);
   if (m) f.elements.type.value = m.type;
+  syncTypeHint();
   // lettura da messaggio: solo per una partita nuova, chiusa all'apertura
   mmParse = null;
   $("mm-open").hidden = !!m;
@@ -5884,7 +5889,7 @@ function readMatchMessage() {
   const r = parseMatchMessage(text);
   mmParse = r;
   mmKeep = new Set();
-  if (r.date) { matchDate = r.date; $("match-dialog-date").textContent = fmtLong.format(parse(r.date)); }
+  if (r.date) { matchDate = r.date; $("match-dialog-date").textContent = capFirst(fmtLong.format(parse(r.date))); }
   if (r.time) { timeInput.value = r.time; timeInput.classList.remove("invalid"); }
   // tipo: dal messaggio, se no quello della partita trovata, se no dai giocatori (tutte donne = femminile…)
   const f = $("match-form").elements;
@@ -5902,6 +5907,7 @@ function readMatchMessage() {
     const p = matchMessagePlan();
     p.removed.forEach((id) => mmKeep.add(id));
   }
+  syncTypeHint(); // V31
   renderMatchMessage();
 }
 
@@ -6023,7 +6029,7 @@ $("mm-paste").addEventListener("click", async () => {
 $("mm-read").addEventListener("click", () => readMatchMessage());
 // cambiando orario o tipo a mano si ricalcola (può diventare un'altra partita)
 timeInput.addEventListener("input", () => { if (mmParse) renderMatchMessage(); });
-$("match-form").elements.type.addEventListener("change", () => { if (mmParse) renderMatchMessage(); });
+$("type-seg").addEventListener("change", () => { if (mmParse) renderMatchMessage(); }); // V31: radio
 
 // Seleziona la partita appena creata e la porta in vista. Se Firestore non l'ha ancora
 // consegnata, la selezione avviene all'arrivo dei dati (vedi subscribeWeek).
@@ -6110,29 +6116,76 @@ $("match-delete").addEventListener("click", async () => {
  *  Dialog: stato del giocatore nel giorno
  * ------------------------------------------------------------------ */
 let statusCtx = null;
-function toggleTimes() { $("status-times").hidden = $("status-form").elements.status.value !== "available"; }
-$("status-form").elements.status.addEventListener("change", toggleTimes);
+// V31: lo stato è un gruppo di tre radio (stesso nome «status»: FormData e .value restano quelli di prima)
+const statusVal = () => $("status-form").elements.status.value;
+function toggleTimes() { $("status-times").hidden = statusVal() !== "available"; }
+const stRange = () => { const f = $("status-form").elements; return { from: f.from ? f.from.value.trim() : "", to: f.to ? f.to.value.trim() : "" }; };
+// V31: pastiglie rapide «Tutto il giorno» / «Come di solito»: accese quando i campi coincidono
+function syncStatusPills() {
+  if (!statusCtx) return;
+  const r = stRange();
+  const nf = normTime(r.from) || "", nt = normTime(r.to) || "";
+  const allDay = !r.from && !r.to;
+  const h = statusCtx.habit;
+  $("status-allday").classList.toggle("on", allDay);
+  $("status-allday").setAttribute("aria-pressed", String(allDay));
+  const same = !!h && !allDay && nf === h.from && nt === h.to;
+  $("status-usual").classList.toggle("on", same);
+  $("status-usual").setAttribute("aria-pressed", String(same));
+}
+function setStatusRange(from, to) {
+  const f = $("status-form").elements;
+  f.from.value = from; f.to.value = to;
+  f.from.classList.remove("invalid"); f.to.classList.remove("invalid");
+  syncStatusPills();
+}
+$("status-form").addEventListener("change", (e) => { if (e.target.name === "status") toggleTimes(); syncStatusPills(); });
+$("status-form").addEventListener("input", (e) => { if (e.target.name === "from" || e.target.name === "to") syncStatusPills(); });
+$("status-allday").addEventListener("click", () => setStatusRange("", ""));
+$("status-usual").addEventListener("click", () => { const h = statusCtx && statusCtx.habit; if (h) setStatusRange(h.from, h.to); });
 
 function openStatusDialog(date, pid) {
   const p = state.players.get(pid);
   if (!p) return;
-  statusCtx = { date, pid };
   const a = rawAvail(date, pid);
   const f = $("status-form");
-  $("status-title").textContent = `${p.nome} ${p.cognome} · ${fmtLong.format(parse(date))}`;
-  f.elements.status.value = a ? a.status : "";
   // se non c'è ancora una fascia per questa data si propone quella abituale
   const h = habitFor(p, date);
+  statusCtx = { date, pid, habit: h && (h.from || h.to) ? h : null };
+  // V31: testata con iniziali, nome, lato e livello; sotto il giorno
+  const av = $("status-av");
+  av.textContent = ((p.nome || "").charAt(0) + (p.cognome || "").charAt(0)).toUpperCase();
+  av.className = `fd-av sex-${p.sesso}`;
+  const ttl = $("status-title");
+  ttl.replaceChildren(el("span", "fd-name", `${p.cognome} ${p.nome}`));
+  const sb = sideBadge(p);
+  if (sb) ttl.append(sb);
+  if (hasLevel(p)) ttl.append(el("span", "chip-level", fmtLevel(p.livello)));
+  $("status-date").textContent = capFirst(fmtLong.format(parse(date)));
+  f.elements.status.value = a ? a.status : "";
   const useH = !a || a.status !== "available";
   $("status-from").replaceChildren(timeField("from", a?.from || (useH && h ? h.from : "")));
   $("status-to").replaceChildren(timeField("to", a?.to || (useH && h ? h.to : "")));
-  $("status-habit").textContent = hasHabit(p)
-    ? (h ? `Disponibilità abituale del ${DAY_LONG[weekdayIdx(date)]}: ${h.from || h.to ? `${h.from || "…"}–${h.to || "…"}` : "tutto il giorno"}`
+  // il combo manda «change» quando si sceglie dall'elenco
+  $("status-times").querySelectorAll(".combo input").forEach((i) => i.addEventListener("change", syncStatusPills));
+  const d = parse(date);
+  $("status-scope").textContent = `Vale solo per ${DOW_FULL[d.getDay()]} ${d.getDate()}, al posto dell'abituale.`;
+  const usual = $("status-usual");
+  usual.hidden = !statusCtx.habit;
+  if (statusCtx.habit) usual.textContent = `Come di solito ${habitShort(statusCtx.habit)}`;
+  // V31: la riga abituale compare solo se la pastiglia «Come di solito» non c'è (non ripete la stessa fascia)
+  const habTxt = statusCtx.habit ? "" : hasHabit(p)
+    ? (h ? `Di solito il ${DAY_LONG[weekdayIdx(date)]}: tutto il giorno`
       : `Di solito il ${DAY_LONG[weekdayIdx(date)]} non è disponibile`)
     : "";
+  $("status-habit").textContent = habTxt;
+  $("status-habit").hidden = !habTxt;
   toggleTimes();
+  syncStatusPills();
   $("status-dialog").showModal();
 }
+// V31: «18–21», «9.30–12», «…–21»
+const habitShort = (h) => `${h.from ? shortTime(h.from) : "…"}–${h.to ? shortTime(h.to) : "…"}`;
 
 $("status-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -8393,6 +8446,7 @@ function openTrainingDialog(date, t = null, preset = null) {
   editingTraining = t;
   trGhost = !t && preset && preset.ghost ? preset : null;
   trForm.reset();
+  $("tr-last").hidden = true;
   trSel = new Set(t ? t.players : []);
   trParse = null;
   $("training-title").textContent = t ? "Modifica allenamento" : "Nuovo allenamento";
@@ -8459,7 +8513,21 @@ function openTrainingDialog(date, t = null, preset = null) {
   setTrainingMode(src ? "squad" : mode);
   renderTrainingParse();
   renderTrainingList();
+  updateTrainingSummary();
   $("training-dialog").showModal();
+}
+
+// V31: riassunto vivo sotto il titolo: «Martedì 8 dicembre · 19:30–21:00 · Squadra A» (le parti che mancano si omettono)
+function updateTrainingSummary() {
+  const f = trForm.elements;
+  const t = editingTraining;
+  const parts = [];
+  if (f.date.value) parts.push(capFirst(fmtLong.format(parse(f.date.value))));
+  const st = normTime(f.time.value), en = f.end.value.trim() ? normTime(f.end.value) : "";
+  if (st) parts.push(en ? `${st}–${en}` : st);
+  if (t && t.lesson) { if (t.court) parts.push(t.court); }
+  else { const sq = squadById(f.squad.value); if (sq) parts.push(sq.name); }
+  $("training-sum").textContent = parts.join(" · ");
 }
 
 function setTrainingMode(mode) {
@@ -8509,32 +8577,56 @@ function renderTrainingList() {
     arr = [...extra, ...members];
   }
   const rows = arr.map((p) => {
-    const r = el("label", "tr-row" + (trSel.has(p.id) ? " on" : ""));
-    const cb = el("input");
-    cb.type = "checkbox";
-    cb.checked = trSel.has(p.id);
-    cb.addEventListener("change", () => {
-      if (cb.checked) trSel.add(p.id); else trSel.delete(p.id);
-      r.classList.toggle("on", cb.checked);
-      updateTrainingCount();
-    });
-    const nm = el("span", "tr-row-name", `${p.cognome} ${p.nome}`);
-    const meta = el("span", "tr-row-meta");
-    if (sq && !sq.members.includes(p.id)) meta.append(el("span", "tr-ext", "esterno"));
+    const on = trSel.has(p.id);
+    const r = el("div", `prow tr-item sex-${p.sesso}` + (on ? " on" : ""));
+    const card = el("div", "pcard");
+    card.tabIndex = 0;
+    card.setAttribute("role", "checkbox");
+    card.setAttribute("aria-checked", String(on));
+    const ini = ((p.nome || "").charAt(0) + (p.cognome || "").charAt(0)).toUpperCase();
+    const av = el("span", "pr-av", ini);
+    av.setAttribute("aria-hidden", "true");
+    if (on) av.replaceChildren(icon("check"));
+    const main = el("div", "pr-main");
+    const top = el("div", "pr-top");
+    top.append(el("span", "pcard-name", `${p.cognome} ${p.nome}`));
+    const side = sideBadge(p);
+    if (side) top.append(side);
+    top.append(el("span", "chip-level", fmtLevel(p.livello)));
+    const bits = [];
+    if (sq && !sq.members.includes(p.id)) bits.push(el("span", "tr-ext", "esterno"));
     const other = trainingOf(trForm.elements.date.value, p.id);
-    if (other && other.id !== editingTraining?.id) meta.append(el("span", "tr-ext warn", `già all. ${other.time}`));
+    if (other && other.id !== editingTraining?.id) bits.push(el("span", "tr-ext warn", `già all. ${other.time}`));
     if (sq && sq.members.includes(p.id)) {
       const n = trainCountWith(p.id, sq.id);
-      if (n) { const c = el("span", "tr-freq", String(n)); c.title = `${n} allenament${n === 1 ? "o" : "i"} con ${sq.name}`; meta.append(c); }
+      if (n) { const c = el("span", "tr-freq", `${n} ${n === 1 ? "volta" : "volte"}`); c.title = `${n} allenament${n === 1 ? "o" : "i"} con ${sq.name}`; bits.push(c); }
     }
-    meta.append(el("span", "chip-level", fmtLevel(p.livello)));
-    r.append(cb, nm, meta);
+    main.append(top);
+    if (bits.length) {
+      const meta = el("div", "pr-meta");
+      bits.forEach((b, i) => { if (i) meta.append(el("span", "pr-sep", "·")); meta.append(b); });
+      main.append(meta);
+    }
+    card.append(av, main);
+    const flip = () => {
+      const now = !trSel.has(p.id);
+      if (now) trSel.add(p.id); else trSel.delete(p.id);
+      r.classList.toggle("on", now);
+      card.setAttribute("aria-checked", String(now));
+      if (now) av.replaceChildren(icon("check")); else av.textContent = ini;
+      updateTrainingCount();
+      renderLastButton();
+    };
+    card.addEventListener("click", flip);
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
+    r.append(card);
     return r;
   });
   if (!rows.length) {
     rows.push(el("p", "hint", q ? "Nessun giocatore trovato." : sq ? `${sq.name} non ha ancora componenti: aggiungili dalla scheda Giocatori › Squadre, o cerca qui sopra.`
       : "Scegli una squadra per vedere i suoi giocatori, oppure cerca qui sopra (anche chi non è in una squadra)."));
   }
+  list.classList.toggle("pl-group", arr.length > 0);
   list.replaceChildren(...rows);
   updateTrainingCount();
   renderLastButton();
@@ -8556,7 +8648,7 @@ function renderLastButton() {
   const add = t ? t.players.filter((id) => state.players.has(id) && !trSel.has(id)) : [];
   b.hidden = !add.length;
   if (!t) return;
-  b.querySelector("span:last-child").textContent = `Come l'ultima volta · ${dayLabel(t.date).toLowerCase()} (${t.players.length})`;
+  b.querySelector("span:last-child").textContent = `Come l'ultima volta · ${dayLabel(t.date).toLowerCase()} (${t.players.length})`; // V31: pastiglia
   b.title = `Spunta chi si è allenato ${dayLabel(t.date).toLowerCase()} alle ${t.time}`;
 }
 $("tr-last").addEventListener("click", () => {
@@ -8584,7 +8676,7 @@ $("training-skip").addEventListener("click", async () => {
 });
 function updateTrainingCount() {
   const n = trSel.size;
-  $("tr-count").textContent = n ? `· ${n} selezionat${n === 1 ? "o" : "i"}` : "";
+  $("tr-count").textContent = n ? `${n} ${n === 1 ? "scelto" : "scelti"}` : "";
 }
 
 // Messaggio letto: nomi non riconosciuti o con più giocatori possibili
@@ -8673,6 +8765,7 @@ function readTrainingMessage() {
   $("tr-search").value = "";
   renderTrainingParse();
   renderTrainingList();
+  updateTrainingSummary();
 }
 
 trForm.addEventListener("submit", async (e) => {
@@ -8712,6 +8805,7 @@ trForm.addEventListener("submit", async (e) => {
 });
 ["time", "end"].forEach((k) => trForm.elements[k].addEventListener("input", () => trForm.elements[k].classList.remove("invalid")));
 trForm.elements.date.addEventListener("change", () => renderTrainingList());
+["date", "time", "end", "squad"].forEach((k) => ["input", "change"].forEach((ev) => trForm.elements[k].addEventListener(ev, updateTrainingSummary))); // V31
 trForm.elements.time.addEventListener("input", () => renderLastButton());
 
 $("training-delete").addEventListener("click", async () => {

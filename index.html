@@ -337,36 +337,38 @@
   </dialog>
 
   <!-- DIALOG PARTITA -->
-  <dialog id="match-dialog">
-    <form id="match-form">
-      <h2 id="match-dialog-title">Nuova partita</h2>
-      <p id="match-dialog-date" class="muted"></p>
-      <!-- da un messaggio incollato (anche quello che l'app copia per WhatsApp): crea la partita o aggiorna quella che esiste già -->
-      <button type="button" id="mm-open" class="text-btn mm-open"><span class="material-symbols-outlined">content_paste</span>Da un messaggio</button>
-      <div id="mm-box" class="tr-msg" hidden>
-        <textarea id="mm-text" rows="5" placeholder="Incolla qui il messaggio della partita, per esempio:&#10;Giovedì 3 dicembre ore 19:30, partita mista&#10;🎾 Mario Rossi&#10;🎾 Bianchi"></textarea>
-        <div class="tr-msg-actions">
-          <button type="button" id="mm-paste" class="text-btn"><span class="material-symbols-outlined">content_paste</span>Incolla</button>
-          <button type="button" id="mm-read" class="tonal"><span class="material-symbols-outlined">auto_fix_high</span>Leggi messaggio</button>
+  <dialog id="match-dialog" class="form-dialog">
+    <form id="match-form" class="fd-form"> <!-- V31: testata, corpo che scorre, azioni fisse -->
+      <header class="fd-head">
+        <h2 id="match-dialog-title">Nuova partita</h2>
+        <p id="match-dialog-date" class="fd-sub"></p>
+      </header>
+      <div class="fd-body">
+        <!-- da un messaggio incollato (anche quello che l'app copia per WhatsApp): crea la partita o aggiorna quella che esiste già -->
+        <div class="fd-pills pl-pills"><button type="button" id="mm-open" class="pl-pill"><span class="material-symbols-outlined">content_paste</span>Da un messaggio</button></div>
+        <div id="mm-box" class="tr-msg" hidden>
+          <textarea id="mm-text" rows="5" placeholder="Incolla qui il messaggio della partita, per esempio:&#10;Giovedì 3 dicembre ore 19:30, partita mista&#10;🎾 Mario Rossi&#10;🎾 Bianchi"></textarea>
+          <div class="tr-msg-actions">
+            <button type="button" id="mm-paste" class="text-btn"><span class="material-symbols-outlined">content_paste</span>Incolla</button>
+            <button type="button" id="mm-read" class="tonal"><span class="material-symbols-outlined">auto_fix_high</span>Leggi messaggio</button>
+          </div>
         </div>
-      </div>
-      <div id="mm-result" class="tr-unknown mm-result" hidden></div>
-      <div class="row2">
+        <div id="mm-result" class="tr-unknown mm-result" hidden></div>
+        <div class="fd-lbl" id="type-lbl">Tipo</div>
+        <div class="fd-seg fd-seg3" role="radiogroup" aria-labelledby="type-lbl" id="type-seg">
+          <label class="fd-opt type-M"><input type="radio" name="type" value="M" checked><span>Maschile</span></label>
+          <label class="fd-opt type-X"><input type="radio" name="type" value="X"><span>Misto</span></label>
+          <label class="fd-opt type-F"><input type="radio" name="type" value="F"><span>Femminile</span></label>
+        </div>
+        <p id="type-hint" class="hint fd-hint">4 uomini</p>
         <label>Orario
           <span id="time-field" class="combo">
             <input id="time-input" name="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" required>
             <button type="button" id="time-btn" class="icon-btn sm" title="Scegli dall'elenco" aria-label="Scegli dall'elenco" aria-haspopup="listbox"><span class="material-symbols-outlined">arrow_drop_down</span></button>
           </span>
         </label>
-        <label>Tipo
-          <select name="type" required>
-            <option value="M">Maschile (4 uomini)</option>
-            <option value="X">Misto (2 uomini + 2 donne)</option>
-            <option value="F">Femminile (4 donne)</option>
-          </select>
-        </label>
       </div>
-      <div class="actions">
+      <div class="actions fd-actions">
         <button type="button" id="match-delete" class="text-btn danger" hidden>Elimina</button>
         <span class="spacer"></span>
         <button type="button" class="text-btn" data-close>Annulla</button>
@@ -376,40 +378,45 @@
   </dialog>
 
   <!-- DIALOG ALLENAMENTO: dalla squadra (si spunta chi si allena) o da un messaggio incollato -->
-  <dialog id="training-dialog" class="training-dialog">
-    <form id="training-form" novalidate>
-      <h2 id="training-title">Nuovo allenamento</h2>
-      <div id="tr-mode" class="seg" role="group" aria-label="Come inserirlo">
-        <button type="button" data-mode="squad"><span class="material-symbols-outlined">groups</span>Dalla squadra</button>
-        <button type="button" data-mode="msg"><span class="material-symbols-outlined">content_paste</span>Da messaggio</button>
-      </div>
-      <div id="tr-msg" class="tr-msg" hidden>
-        <textarea id="tr-text" rows="5" placeholder="Incolla qui il messaggio dell'allenamento, per esempio:&#10;Allenamento martedì 1 dicembre 19:30&#10;• Rossi&#10;• Bianchi"></textarea>
-        <div class="tr-msg-actions">
-          <button type="button" id="tr-paste" class="text-btn"><span class="material-symbols-outlined">content_paste</span>Incolla</button>
-          <button type="button" id="tr-read" class="tonal"><span class="material-symbols-outlined">auto_fix_high</span>Leggi messaggio</button>
+  <dialog id="training-dialog" class="training-dialog form-dialog">
+    <form id="training-form" class="fd-form" novalidate> <!-- V31 -->
+      <header class="fd-head">
+        <h2 id="training-title">Nuovo allenamento</h2>
+        <p id="training-sum" class="fd-sub"></p>
+      </header>
+      <div class="fd-body">
+        <div id="tr-mode" class="fd-pills pl-pills" role="group" aria-label="Come inserirlo">
+          <button type="button" class="pl-pill" data-mode="squad"><span class="material-symbols-outlined">groups</span>Dalla squadra</button>
+          <button type="button" class="pl-pill" data-mode="msg"><span class="material-symbols-outlined">content_paste</span>Da messaggio</button>
+        </div>
+        <div id="tr-msg" class="tr-msg" hidden>
+          <textarea id="tr-text" rows="5" placeholder="Incolla qui il messaggio dell'allenamento, per esempio:&#10;Allenamento martedì 1 dicembre 19:30&#10;• Rossi&#10;• Bianchi"></textarea>
+          <div class="tr-msg-actions">
+            <button type="button" id="tr-paste" class="text-btn"><span class="material-symbols-outlined">content_paste</span>Incolla</button>
+            <button type="button" id="tr-read" class="tonal"><span class="material-symbols-outlined">auto_fix_high</span>Leggi messaggio</button>
+          </div>
+        </div>
+        <div id="tr-unknown" class="tr-unknown" hidden></div>
+        <div id="tr-lesson" class="tr-lesson" hidden></div>
+        <div class="row2">
+          <label>Giorno <input name="date" type="date" required></label>
+          <label id="tr-squad-field">Squadra <select name="squad"></select></label>
+        </div>
+        <div class="row2">
+          <label>Inizio <input name="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" required></label>
+          <label>Fine <span class="fd-opt-txt">(facoltativa)</span> <input name="end" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm"></label>
+        </div>
+        <div class="fd-players" role="group" aria-labelledby="tr-players-lbl">
+          <div class="fd-grp"><span id="tr-players-lbl">Chi si allena</span><span id="tr-count" class="pk-n"></span></div>
+          <div class="search">
+            <span class="material-symbols-outlined">search</span>
+            <input id="tr-search" type="search" placeholder="Cerca un giocatore…" autocomplete="off">
+          </div>
+          <div class="fd-pills pl-pills"><button type="button" id="tr-last" class="pl-pill" hidden><span class="material-symbols-outlined">history</span><span>Come l'ultima volta</span></button></div>
+          <div id="tr-list" class="tr-list"></div>
         </div>
       </div>
-      <div id="tr-unknown" class="tr-unknown" hidden></div>
-      <div id="tr-lesson" class="tr-lesson" hidden></div>
-      <div class="row2">
-        <label>Giorno <input name="date" type="date" required></label>
-        <label id="tr-squad-field">Squadra <select name="squad"></select></label>
-      </div>
-      <div class="row2">
-        <label>Inizio <input name="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" required></label>
-        <label>Fine <span class="muted">(facoltativa)</span> <input name="end" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm"></label>
-      </div>
-      <fieldset class="tr-players">
-        <legend>Chi si allena <span id="tr-count" class="muted"></span></legend>
-        <div class="search">
-          <span class="material-symbols-outlined">search</span>
-          <input id="tr-search" type="search" placeholder="Cerca un giocatore…" autocomplete="off">
-        </div>
-        <button type="button" id="tr-last" class="text-btn tr-last" hidden><span class="material-symbols-outlined">history</span><span>Come l'ultima volta</span></button>
-        <div id="tr-list" class="tr-list"></div>
-      </fieldset>
-      <div class="actions">
+      <div class="actions fd-actions">
         <button type="button" id="training-delete" class="text-btn danger" hidden>Elimina</button>
         <button type="button" id="training-skip" class="text-btn" hidden>Salta questa settimana</button>
         <span class="spacer"></span>
@@ -472,23 +479,36 @@
   </dialog>
 
   <!-- DIALOG STATO GIOCATORE NEL GIORNO -->
-  <dialog id="status-dialog">
-    <form id="status-form">
-      <h2 id="status-title"></h2>
-      <label>Stato
-        <select name="status">
-          <option value="available">Disponibile</option>
-          <option value="unavailable">Indisponibile</option>
-          <option value="">Nessuna risposta</option>
-        </select>
-      </label>
-      <div id="status-times" class="row2">
-        <label>Dalle <span id="status-from"></span></label>
-        <label>Alle <span id="status-to"></span></label>
+  <dialog id="status-dialog" class="form-dialog">
+    <form id="status-form" class="fd-form"> <!-- V31 -->
+      <header class="fd-head fd-head-pl">
+        <span id="status-av" class="fd-av" aria-hidden="true"></span>
+        <div class="fd-ht">
+          <h2 id="status-title"></h2>
+          <p id="status-date" class="fd-sub"></p>
+        </div>
+      </header>
+      <div class="fd-body">
+        <div class="fd-lbl" id="status-lbl">Stato</div>
+        <div class="fd-seg fd-seg3" role="radiogroup" aria-labelledby="status-lbl" id="status-seg">
+          <label class="fd-opt st-yes"><input type="radio" name="status" value="available"><span>Disponibile</span></label>
+          <label class="fd-opt st-no"><input type="radio" name="status" value="unavailable"><span>Non disponibile</span></label>
+          <label class="fd-opt st-none"><input type="radio" name="status" value="" checked><span>Nessuna risposta</span></label>
+        </div>
+        <div id="status-times" class="fd-times">
+          <div id="status-quick" class="fd-pills pl-pills" role="group" aria-label="Fascia rapida">
+            <button type="button" id="status-allday" class="pl-pill" aria-pressed="false">Tutto il giorno</button>
+            <button type="button" id="status-usual" class="pl-pill" aria-pressed="false" hidden>Come di solito</button>
+          </div>
+          <div class="row2">
+            <label>Dalle <span id="status-from"></span></label>
+            <label>Alle <span id="status-to"></span></label>
+          </div>
+          <p id="status-scope" class="hint fd-hint"></p>
+        </div>
+        <p id="status-habit" class="hint fd-hint"></p>
       </div>
-      <p id="status-habit" class="hint"></p>
-      <p class="hint">Con una fascia oraria il giocatore compare solo per le partite comprese in quella fascia. Per questa data vale al posto della disponibilità abituale.</p>
-      <div class="actions">
+      <div class="actions fd-actions">
         <span class="spacer"></span>
         <button type="button" class="text-btn" data-close>Annulla</button>
         <button type="submit" class="primary">Salva</button>
