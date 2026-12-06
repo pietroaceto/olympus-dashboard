@@ -5945,6 +5945,8 @@ function openMatchDialog(date, m = null, opts = {}) {
   if (!m) {
     // V32: la fila è sempre la stessa: i prossimi 10 giorni da oggi, senza la domenica (non c'è)
     mdBase = Array.from({ length: 12 }, (_, i) => addDays(parse(todayStr), i)).filter((d) => d.getDay() !== 0).slice(0, 10).map(fmt);
+    // V32b: la domenica non c'è (es. «+» da Da fare di domenica): si parte dal primo giorno della fila
+    if (parse(date).getDay() === 0) { date = mdBase.find((x) => x > date) || mdBase[0]; setMatchDay(date); }
     if (!mdBase.includes(date)) mdExtra = date;
     renderMatchDays(false);
   }
