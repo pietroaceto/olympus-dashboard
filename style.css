@@ -4652,3 +4652,10 @@ dialog.form-dialog label.nb-pinrow { display: flex; margin: 10px 0 0; padding: 0
 }
 @media (prefers-reduced-motion: reduce) { .nb-dot-c { transition: none; } }
 dialog.form-dialog textarea#nb-text.invalid, dialog.form-dialog textarea#nb-text.invalid:focus { border-color: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 22%, transparent); }
+
+/* V45: «Mostra tutti» nella colonna Giocatori: gruppo «Non compatibili», righe attenuate col motivo al posto dello stato */
+.rec-head.nc-head { font-size: .75rem; padding-top: 14px; }
+.prow.nc .pcard-name { color: var(--on-surface-var); font-weight: 500; }
+.prow.nc .st-why { color: var(--on-surface-var); }
+.prow.nc .pr-av, .prow.nc .chip-level { opacity: .75; }
+.prow.nc .st-why { font-size: .75rem; }

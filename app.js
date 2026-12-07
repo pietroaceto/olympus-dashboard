@@ -218,7 +218,9 @@ async function run(fn) {
  * ------------------------------------------------------------------ */
 // SIDEBAR v12: stato delle schede in colonna (statistiche, scheda aperta, scorrimento da ripristinare)
 let csId = null, colEditing = false, colScroll = 0, colHold = false;
+let showAllSel = null; // V45: la partita su cui è stato premuto «Mostra tutti»
 const state = {
+  showAllForMatch: false,      // V45: «Mostra tutti» nella colonna Giocatori: i non compatibili in fondo, la partita resta selezionata
   players: new Map(),          // id -> {id, nome, cognome, sesso, livello, note}
   matches: [],                 // [{id, date, time, type, players:[ids], contacted:[ids]}]  (settimana visibile)
   avail: new Map(),            // "date_playerId" -> {date, playerId, status, from, to}
@@ -1304,6 +1306,26 @@ function eligibleFor(m, p) {
   if (a && a.status === "unavailable") return false;
   if (a && a.status === "available" && !winsFit(availWindows(a), toMin(m.time))) return false; // V37: fascia from/to OPPURE pranzo
   return true;
+}
+
+// V45: perché p non è compatibile con m (breve, per la riga). Rispecchia eligibleFor (checkJoin + disponibilità della data) e la condizione awayOn di renderPlayers.
+function whyNotEligible(m, p) {
+  const j = checkJoin(p.id, m);
+  if (!j.ok) {
+    if (j.same) return "è già in partita";
+    if (/completa/.test(j.reason)) return "partita completa";
+    if (/non sono ammess/.test(j.reason)) return p.sesso === "M" ? "uomo" : "donna";
+    if (/esauriti/.test(j.reason)) return `posti ${p.sesso === "M" ? "uomini" : "donne"} esauriti`;
+    const clash = /alle (\d{1,2}:\d{2})/.exec(j.reason);
+    if (clash) return `gioca alle ${clash[1]}`;
+    return "non compatibile";
+  }
+  const a = getAvail(m.date, p.id);
+  if (a && a.status === "unavailable") return "non disponibile quel giorno";
+  if (a && a.status === "available" && !winsFit(availWindows(a), toMin(m.time))) return `disponibile solo ${availWindows(a).map((w) => `${w.from || "…"}–${w.to || "…"}`).join(" + ")}`;
+  const away = awayOn(p, m.date);
+  if (away) return away.txt.charAt(0).toLowerCase() + away.txt.slice(1);
+  return "non compatibile";
 }
 
 function availLabel(a, p = null, date = null) {
@@ -3978,6 +4000,7 @@ setSideHidden(false);
 function selectMatch(id) {
   if (isMobile()) return; // V28: al telefono le partite non si selezionano (il tocco sulla riga le apre/chiude)
   state.selectedMatchId = state.selectedMatchId === id ? null : id;
+  state.showAllForMatch = false; // V45
   state.panelDay = null;
   // il dettaglio della partita sta nel pannello: se era chiuso si riapre
   if (state.selectedMatchId && !isMobile() && document.body.classList.contains("side-hidden")) setSideHidden(false);
@@ -3985,7 +4008,7 @@ function selectMatch(id) {
 }
 // clic su un punto non cliccabile (sfondo, celle vuote, intestazioni): la partita selezionata si deseleziona.
 // Il dettaglio della partita nel pannello e le finestre aperte non contano: lì si sta lavorando sulla selezione.
-const CLICKABLE = "button, a, input, select, textarea, label, summary, [role=button], [draggable=true], [contenteditable], .tl-match, .match, .ag-card, .ag-head, .ag-rest, #ctx, dialog, #menu, #toast";
+const CLICKABLE = "button, a, input, select, textarea, label, summary, [role=button], [draggable=true], [contenteditable], .tl-match, .match, .ag-card, .ag-head, .ag-rest, #ctx, #side-col, #players-panel, dialog, #menu, #toast"; // V45: nessun clic nella colonna di destra toglie la selezione
 document.addEventListener("click", (e) => {
   if (!state.selectedMatchId || isMobile()) return; // V25: vale anche con l'agenda del giorno aperta
   if (!(e.target instanceof Element) || e.target.closest(CLICKABLE)) return;
@@ -4585,6 +4608,9 @@ function renderPlayers() {
   if (isMobile() && state.selectedMatchId) state.selectedMatchId = null; // V28: al telefono la scheda Giocatori non è filtrata da una partita
   const sel = state.selectedMatchId ? matchById(state.selectedMatchId) : null;
   if (state.selectedMatchId && !sel) state.selectedMatchId = null;
+  // V45: «Mostra tutti» vale solo per la partita su cui è stato premuto: cambia o si toglie la selezione, torna «Solo compatibili»
+  if (state.showAllForMatch && (!sel || showAllSel !== sel.id)) state.showAllForMatch = false;
+  const showAll = !!sel && state.showAllForMatch;
 
   let arr = [...state.players.values()];
   const total = arr.length;
@@ -4592,6 +4618,8 @@ function renderPlayers() {
   // Il livello NON filtra in automatico: si usano i filtri manuali (il banner propone media ±1).
   const lv = sel ? matchLevel(sel) : null;
   const need = sel ? neededSide(sel) : null; // lato che manca alla partita
+  let othersArr = []; // V45: non compatibili (solo con «Mostra tutti»), esclusi quelli già in partita
+  if (sel && showAll) { const okIds = new Set(arr.filter((p) => (eligibleFor(sel, p) && !awayOn(p, sel.date)) || ctDeclined(sel, p.id)).map((p) => p.id)); othersArr = arr.filter((p) => !okIds.has(p.id) && !sel.players.includes(p.id)); }
   if (sel) arr = arr.filter((p) => (eligibleFor(sel, p) && !awayOn(p, sel.date)) || ctDeclined(sel, p.id)); // V39: fuori sede / assenti / infortunati non sono compatibili; // V27: chi ha detto no resta in elenco (con «ha detto no») finché è tra i contattati
   // vista espansa di un giorno al PC: fuori chi gioca già quel giorno e chi ha detto di non esserci
   const day = !sel && state.focusDay && !isMobile() ? state.focusDay : null;
@@ -4599,26 +4627,32 @@ function renderPlayers() {
     const playing = new Set(state.matches.filter((m) => m.date === day).flatMap((m) => m.players));
     arr = arr.filter((p) => !playing.has(p.id) && getAvail(day, p.id)?.status !== "unavailable");
   }
-  // filtri manuali
-  if (state.filterDay !== "") arr = arr.filter((p) => playsOnDay(p, Number(state.filterDay)));
-  if (state.filterMin !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) >= Number(state.filterMin));
-  if (state.filterMax !== "") arr = arr.filter((p) => hasLevel(p) && Number(p.livello) <= Number(state.filterMax));
-  if (state.filterSex) arr = arr.filter((p) => p.sesso === state.filterSex);
-  if (state.filterSide) arr = arr.filter((p) => p.lato === state.filterSide || p.lato === "X");
-  if (state.filterIdle) {
+  // filtri manuali (V45: in una funzione, vale anche per i non compatibili)
+  const manual = (a) => {
+    if (state.filterDay !== "") a = a.filter((p) => playsOnDay(p, Number(state.filterDay)));
+    if (state.filterMin !== "") a = a.filter((p) => hasLevel(p) && Number(p.livello) >= Number(state.filterMin));
+    if (state.filterMax !== "") a = a.filter((p) => hasLevel(p) && Number(p.livello) <= Number(state.filterMax));
+    if (state.filterSex) a = a.filter((p) => p.sesso === state.filterSex);
+    if (state.filterSide) a = a.filter((p) => p.lato === state.filterSide || p.lato === "X");
+    if (state.filterIdle) {
     // chi ha già giocato ma non da almeno N giorni (chi non ha mai giocato non è "da richiamare")
     const minDays = Number(state.filterIdle);
-    arr = arr.filter((p) => { const h = playerHistory(p.id); return h && h.last && daysFrom(h.last, todayStr) >= minDays; });
+    a = a.filter((p) => { const h = playerHistory(p.id); return h && h.last && daysFrom(h.last, todayStr) >= minDays; });
   }
-  if (state.filterSit) arr = arr.filter((p) => sitActive(p) === (state.filterSit === "away")); // V39
-  if (state.freeDate) arr = arr.filter((p) => freeOn(p, state.freeDate)); // PLAYERS v7
-  // V37b: «A pranzo» = libero 13–15: con «liberi» in una data o con un giorno abituale, in quel giorno; altrimenti ha almeno un giorno a pranzo
-  if (state.filterLunch) arr = arr.filter((p) => (state.freeDate ? freeAtLunch(p, state.freeDate) : state.filterDay !== "" ? freeAtLunch(p, weekDates()[Number(state.filterDay)]) : lunchAnyDay(p)));
-  if (state.search) arr = arr.filter((p) => `${p.nome} ${p.cognome}`.toLowerCase().includes(state.search));
+    if (state.filterSit) a = a.filter((p) => sitActive(p) === (state.filterSit === "away")); // V39
+    if (state.freeDate) a = a.filter((p) => freeOn(p, state.freeDate)); // PLAYERS v7
+    // V37b: «A pranzo» = libero 13–15: con «liberi» in una data o con un giorno abituale, in quel giorno; altrimenti ha almeno un giorno a pranzo
+    if (state.filterLunch) a = a.filter((p) => (state.freeDate ? freeAtLunch(p, state.freeDate) : state.filterDay !== "" ? freeAtLunch(p, weekDates()[Number(state.filterDay)]) : lunchAnyDay(p)));
+    if (state.search) a = a.filter((p) => `${p.nome} ${p.cognome}`.toLowerCase().includes(state.search));
+    return a;
+  };
+  arr = manual(arr);
+  othersArr = manual(othersArr);
   renderSquadBar();
   const sq = squadById(state.filterSquad);
   if (state.filterSquad && !sq) state.filterSquad = "";
-  if (sq) arr = arr.filter((p) => sq.members.includes(p.id));
+  if (sq) { arr = arr.filter((p) => sq.members.includes(p.id)); othersArr = othersArr.filter((p) => sq.members.includes(p.id)); }
+  othersArr.sort(byName); // V45
   renderFilterState();
 
   // consigli: affinità con chi è già in partita (dai voti di equilibrio)
@@ -4672,12 +4706,16 @@ function renderPlayers() {
       Object.assign(el("strong"), { textContent: `${fmtWeekday.format(d)} ${fmtDayMonth.format(d)} · ${sel.time} · ${TYPES[sel.type].label}` }),
       document.createTextNode(` (${arr.length})`),
     );
-    else txt.append(Object.assign(el("strong"), { textContent: `${arr.length} compatibil${arr.length === 1 ? "e" : "i"}` }));
+    else {
+      txt.append(Object.assign(el("strong"), { textContent: `${arr.length} compatibil${arr.length === 1 ? "e" : "i"}` }));
+      if (showAll) txt.append(document.createTextNode(` · ${othersArr.length} non compatibil${othersArr.length === 1 ? "e" : "i"}`)); // V45
+    }
     if (lv !== null) txt.append(isMobile() ? el("br") : document.createTextNode(" · "), el("span", "muted", `livello medio ${lv.toFixed(1)}`));
     if (need) txt.append(el("br"), el("span", "muted", `Manca chi gioca a ${SIDE_NAME[need]}: è in cima alla lista`));
     const btns = el("div", "banner-btns");
-    const btn = el("button", "ghost", "Mostra tutti");
-    btn.addEventListener("click", () => { state.selectedMatchId = null; render(); });
+    // V45: «Mostra tutti» non deseleziona la partita: aggiunge in fondo i non compatibili, con il motivo; «Solo compatibili» torna indietro
+    const btn = el("button", "ghost", showAll ? "Solo compatibili" : "Mostra tutti");
+    btn.addEventListener("click", () => { state.showAllForMatch = !showAll; showAllSel = showAll ? null : sel.id; renderPlayers(); });
     btns.append(btn);
     if (lv !== null) {
       // propone media ±1 (arrotondata ai mezzi punti) impostando i filtri manuali
@@ -4696,7 +4734,7 @@ function renderPlayers() {
   } else {
     banner.hidden = true;
   }
-  $("players-count").textContent = sel || day ? `(${arr.length + ctArr.length}/${total})` : `(${total})`; // V33: con i contattati
+  $("players-count").textContent = sel || day ? `(${arr.length + ctArr.length + othersArr.length}/${total})` : `(${total})`; // V33: con i contattati
   // al PC, con un giorno aperto nel pannello, "Da fare" lascia il posto alla disponibilità del giorno
   const busy = sel || (state.focusDay && !isMobile()) || (state.panelDay && !isMobile() && !state.focusDay); // V25: con l'agenda aperta niente «Livelli da rivedere»
   renderLevelReview(busy);
@@ -4719,7 +4757,7 @@ function renderPlayers() {
     if (ordered.length > recs.size) cards.splice(recs.size + 1, 0, el("div", "rec-head other", day ? "Altri liberi quel giorno" : "Altri compatibili"));
   }
   else if (agSel && cards.length) cards.splice(0, 0, el("div", "rec-head ag-lib", `${agLiberiTitle(sel)} per ${agTypeFor(sel)}`)); // V25
-  if (!cards.length && !ctArr.length) { // V33
+  if (!cards.length && !ctArr.length && !othersArr.length) { // V33
     cards.push(el("div", "empty", total ? "Nessun giocatore corrisponde" : "Nessun giocatore: aggiungine uno con “+ Giocatore”"));
   }
   const top = list.scrollTop;
@@ -4781,11 +4819,19 @@ function renderPlayers() {
     if (!ordered.length) list.replaceChildren();
     list.append(sec);
   }
+  // V45: «Non compatibili (N)» in fondo, in ordine alfabetico, ciascuno col motivo al posto dello stato
+  if (othersArr.length) {
+    const g = el("div", "pl-group");
+    othersArr.forEach((p) => g.append(playerCard(p, sel, load.get(p.id) || 0, 0, null, { why: whyNotEligible(sel, p) })));
+    const h = el("div", "rec-head other nc-head", `Non compatibili (${othersArr.length})`);
+    if (!ordered.length && !ctArr.length) list.replaceChildren();
+    list.append(h, g);
+  }
   // V40: PC con una partita selezionata: nome nuovo nella ricerca = «+ Aggiungi … come ospite»
   const gn = sel && !isMobile() ? guestOffer(sel, $("player-search").value) : null;
   if (gn) {
     const gRow = guestAddRow(sel, gn, () => { $("player-search").value = ""; state.search = ""; renderPlayers(); });
-    if (!ordered.length && !ctArr.length) { list.replaceChildren(gRow); } else list.append(gRow);
+    if (!ordered.length && !ctArr.length && !othersArr.length) { list.replaceChildren(gRow); } else list.append(gRow);
   }
   list.scrollTop = top;
   renderAZ(alpha && isMobile()); // PLAYERS v6
@@ -5088,9 +5134,10 @@ document.addEventListener("keydown", (e) => {
   else if (kind === "edit") openPlayerDialog(p.id);
 });
 // PLAYERS v6: riga della rubrica (telefono e PC). Restituisce .prow, che contiene la riga trascinabile .pcard e le azioni
-function playerCard(p, sel, nMatches, aff = 0, rec = null, { noWa = false } = {}) { // V33b: noWa per «Già contattati»
+function playerCard(p, sel, nMatches, aff = 0, rec = null, { noWa = false, why = null } = {}) { // V45: why = motivo per cui non è compatibile; V33b: noWa per «Già contattati»
   const wrap = el("div", `prow sex-${p.sesso}` + (rec ? " rec" : "") + (sel ? " with-sel" : "") + (p.id === csId ? " cur" : "")); // SIDEBAR v12: riga del giocatore mostrato nelle statistiche
   wrap.dataset.pid = p.id;
+  if (why) wrap.classList.add("nc"); // V45
   const c = el("div", "pcard");
   c.draggable = true;
   c.tabIndex = 0;
@@ -5119,8 +5166,10 @@ function playerCard(p, sel, nMatches, aff = 0, rec = null, { noWa = false } = {}
   if (sel) {
     const a = getAvail(sel.date, p.id);
     const fit = a ? "" : habitFit(sel, p);
-    bits.push(el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, sel.date)));
-    if (ctDeclined(sel, p.id)) { const s = el("span", "st-contacted no"); s.title = "Contattato: ha detto di no"; s.append(icon("close"), document.createTextNode("ha detto no")); bits.push(s); } // V27
+    if (why) bits.push(el("span", "st-why", why)); // V45: al posto dello stato
+    else bits.push(el("span", a ? `st-${a.status}` : (fit === "no" ? "st-habit-no" : fit === "yes" ? "st-habit-yes" : ""), availLabel(a, p, sel.date)));
+    if (why) { /* V45 */ }
+    else if (ctDeclined(sel, p.id)) { const s = el("span", "st-contacted no"); s.title = "Contattato: ha detto di no"; s.append(icon("close"), document.createTextNode("ha detto no")); bits.push(s); } // V27
     else if (sel.contacted.includes(p.id)) { const s = el("span", "st-contacted"); s.append(icon("call"), document.createTextNode("contattato")); bits.push(s); }
   }
   bits.forEach((b, i) => { if (i || lettersEl) meta.append(el("span", "pr-sep", "·")); meta.append(b); });
