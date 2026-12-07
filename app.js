@@ -256,7 +256,7 @@ const state = {
   collab: {},                  // uid -> {email, name, phone}: collaboratori che usano il planner
   todoFilter: "all",           // "all" | "mine"
   notifs: [],                  // notifiche dell'utente collegato [{id, kind, from, text, todoId, at, read}]
-  notesText: "",               // testo delle note come salvato (anche mentre qualcuno sta scrivendo)
+  board: { items: {}, migrated: false }, // V44: notes/board, la bacheca di bigliettini
   loaded: {},                  // {notes, todos, collab, notifs}: dati già arrivati da Firestore
   dragging: null,              // {pid, from:{kind:'panel'|'avail'|'match'|'contacted', ...}}
   squads: {},                  // notes/teams: id -> {name, color, members:[ids]} (squadre degli allenamenti)
@@ -621,7 +621,8 @@ function subscribeMisc() {
       renderUserName();
       renderTodos();
       renderBell();
-      renderMentions();
+      maybeMigrateNotes(); // V44
+      renderBoard();
       if ($("collab-dialog").open) renderCollabDialog();
     }, onErr),
     onSnapshot(historyRef, (snap) => {
@@ -874,89 +875,382 @@ dayDialog.addEventListener("close", () => {
 dayDialog.addEventListener("click", (e) => { if (e.target === dayDialog) dayDialog.close(); });
 
 /* ------------------------------------------------------------------ *
- *  Note generali (un unico documento condiviso, salvataggio automatico)
+ *  V44: Note = bacheca di bigliettini (documento notes/board)
+ *  items: { "n-<ms>": {text, color, by, at, until, pinned, day, seen:{uid:ms}, archived} }
+ *  Si scrive sempre il singolo campo items.<id>(.campo), mai tutto il documento.
+ *  notes/general (vecchio foglio unico) si legge solo per la migrazione, una volta.
  * ------------------------------------------------------------------ */
 const notesRef = doc(db, "notes", "general");
-const notesBox = $("general-notes");
-let notesTimer;
-let notesSavedText = ""; // ultimo testo salvato: serve a capire chi è stato menzionato di nuovo
+const boardRef = doc(db, "notes", "board");
+const NB_COLORS = [["giallo", "Giallo"], ["verde", "Verde"], ["azzurro", "Azzurro"], ["rosa", "Rosa"]];
+const NB_COLOR_STORE = "padel-note-color";
+const nbExpanded = new Set(); // note con «Mostra tutto» aperto
+let nbFlash = null; // {id, until}: bigliettino da evidenziare
+let genNotes = null, genLoaded = false, boardLoaded = false, nbMigrating = false;
+
+const nbMs = (v) => (v && v.toMillis ? v.toMillis() : Number.isFinite(v) ? v : 0);
+const nbItems = () => Object.entries(state.board.items || {}).map(([id, n]) => ({ ...n, id }));
+const nbExpired = (n) => !!n.until && n.until < todayStr;
+const nbActive = (n) => !n.archived && !nbExpired(n);
+const nbActiveList = () => nbItems().filter(nbActive).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || nbMs(b.at) - nbMs(a.at));
+const nbColorOf = (n) => (NB_COLORS.some((c) => c[0] === n.color) ? n.color : "giallo");
+const nbShortDay = (date) => { const d = parse(date); return `${fmtWeekday.format(d).replace(".", "")} ${d.getDate()}`; };
 
 function subscribeNotes() {
   if (unsubNotes) unsubNotes();
-  unsubNotes = onSnapshot(notesRef, (snap) => {
-    const text = snap.exists() ? (snap.data().text || "") : "";
-    state.notesText = text;
-    renderNotesMeta(snap.exists() ? snap.data() : null);
+  const u1 = onSnapshot(boardRef, (snap) => {
+    const d = snap.exists() ? snap.data() : {};
+    state.board = { items: d.items || {}, migrated: !!d.migrated };
+    boardLoaded = true;
     state.loaded.notes = true;
-    renderBell(); // una menzione tolta dalle note fa sparire la notifica
-    if (snap.metadata.hasPendingWrites) return;
-    if (document.activeElement === notesBox) return; // non sovrascrivere mentre scrivi
-    notesBox.value = notesSavedText = text;
-    renderMentions();
+    maybeMigrateNotes();
+    renderBoard();
+    renderBell(); // una menzione tolta o vista cambia il segno «@» e le notifiche
+    renderSnap(); // le etichette sui giorni della Settimana
   }, onErr);
+  const u2 = onSnapshot(notesRef, (snap) => {
+    genNotes = snap.exists() ? snap.data() : null;
+    genLoaded = true;
+    maybeMigrateNotes();
+  }, onErr);
+  unsubNotes = () => { u1(); u2(); };
 }
-// sotto il foglio: chi ha scritto per ultimo e quando (le note sono condivise)
-function renderNotesMeta(d) {
-  const p = $("notes-meta");
-  const raw = d?.updatedAt?.toMillis ? d.updatedAt.toMillis() : d?.updatedAt;
-  const ts = Number.isFinite(raw) ? raw : null; // appena salvato l'orario del server non c'è ancora
-  const who = d?.updatedBy ? (Object.values(state.collab).find((c) => c.email === d.updatedBy)?.name || d.updatedBy.split("@")[0]) : "";
-  p.textContent = ts || who ? `Modificata${who ? ` da ${who}` : ""}${ts ? ` · ${noteWhen(ts)}` : ""}` : "";
-  p.hidden = !p.textContent;
+
+// Prima volta: il vecchio foglio unico diventa UNA nota (autore e data come erano), poi non si ripete (migrated: true)
+async function maybeMigrateNotes() {
+  if (nbMigrating || !boardLoaded || !genLoaded || !state.loaded.collab) return;
+  if (state.board.migrated || Object.keys(state.board.items).length) return;
+  const text = String(genNotes?.text || "").trim();
+  if (!text) return;
+  nbMigrating = true;
+  const at = nbMs(genNotes.updatedAt) || Date.now();
+  const by = Object.entries(state.collab).find(([, c]) => c.email === genNotes.updatedBy)?.[0] || "";
+  await run(() => setDoc(boardRef, {
+    migrated: true,
+    items: { [`n-${at}`]: { text, color: "giallo", by, at, until: null, pinned: false, day: null, seen: {}, archived: false } },
+  }, { merge: true }));
+  nbMigrating = false;
 }
-async function saveNotes() {
-  $("notes-status").textContent = "Salvataggio…";
-  const text = notesBox.value;
-  const ok = await run(() => setDoc(notesRef, {
-    text,
-    updatedAt: serverTimestamp(),
-    updatedBy: auth.currentUser.email,
-  }));
-  $("notes-status").textContent = ok ? "Salvato" : "Salvataggio non riuscito";
-  if (!ok) return;
-  // proposta di avviso solo per le persone menzionate in questo salvataggio (non per sé stessi)
-  const before = mentionsIn(notesSavedText);
-  const added = [...mentionsIn(text)].filter((uid) => !before.has(uid) && uid !== auth.currentUser.uid);
-  notesSavedText = text;
-  offerNotify(added, "Hai menzionato");
-  pushNotifs(added, (uid) => ({ kind: "note", text: mentionSnippet(text, uid) }));
+
+const nbPath = (id, f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [`items.${id}.${k}`, v]));
+const nbUpd = (id, f) => updateDoc(boardRef, nbPath(id, f)); // senza run: serve anche ad Annulla
+
+function nbTag(ic, text) {
+  const t = el("span", "nb-tag");
+  t.append(icon(ic), document.createTextNode(text));
+  return t;
 }
-notesBox.addEventListener("input", () => {
-  $("notes-status").textContent = "Modifiche non salvate…";
-  clearTimeout(notesTimer);
-  notesTimer = setTimeout(saveNotes, 1500);
-  renderMentions();
-});
-notesBox.addEventListener("blur", () => {
-  if ($("notes-status").textContent.startsWith("Modifiche")) { clearTimeout(notesTimer); saveNotes(); }
+
+function nbCard(n) {
+  const me = auth.currentUser?.uid;
+  const active = nbActive(n);
+  const card = el("article", `nb-card c-${nbColorOf(n)}${active ? "" : " nb-old"}`);
+  card.dataset.id = n.id;
+  const tags = el("div", "nb-tags");
+  if (n.pinned) tags.append(nbTag("push_pin", "In evidenza"));
+  if (n.until) tags.append(nbTag("schedule", `${nbExpired(n) ? "scaduta" : "fino a"} ${nbShortDay(n.until)}`));
+  if (n.day) tags.append(nbTag("event", `per ${nbShortDay(n.day)}`));
+  if (tags.children.length) card.append(tags);
+
+  const txt = el("div", "nb-text" + (nbExpanded.has(n.id) ? "" : " clamp"));
+  txt.append(richText(n.text));
+  card.append(txt);
+  const more = el("button", "text-btn nb-more", nbExpanded.has(n.id) ? "Mostra meno" : "Mostra tutto");
+  more.type = "button";
+  more.hidden = !nbExpanded.has(n.id); // se il testo è lungo lo mostra nbFitClamp
+  more.addEventListener("click", () => {
+    if (nbExpanded.has(n.id)) nbExpanded.delete(n.id); else nbExpanded.add(n.id);
+    txt.classList.toggle("clamp", !nbExpanded.has(n.id));
+    more.textContent = nbExpanded.has(n.id) ? "Mostra meno" : "Mostra tutto";
+    nbFitClamp();
+  });
+  card.append(more);
+
+  // menzionati: chi lo è tu ha «Visto»; gli altri hanno un avatar con ✓ se hanno visto
+  const ment = [...mentionsIn(n.text)].filter((u) => u !== n.by);
+  const seen = n.seen || {};
+  if (ment.length) {
+    const row = el("div", "nb-ment");
+    if (ment.includes(me)) {
+      if (seen[me]) {
+        const ok = el("span", "nb-seen");
+        ok.append(icon("check"), document.createTextNode("Visto"));
+        row.append(ok);
+      } else {
+        const b = el("button", "tonal nb-visto", "Visto");
+        b.type = "button";
+        b.setAttribute("aria-label", "Segna la nota come vista");
+        b.addEventListener("click", () => nbSeen(n));
+        row.append(b);
+      }
+    }
+    const others = ment.filter((u) => u !== me);
+    if (others.length) {
+      const avs = el("span", "nb-avs");
+      others.forEach((u) => {
+        const nm = state.collab[u]?.name || "?";
+        const a = paint(el("span", "avatar nb-av" + (seen[u] ? " seen" : ""), initials(nm)), u);
+        a.title = seen[u] ? `${nm} ha visto` : `${nm} non ha ancora visto`;
+        avs.append(a);
+      });
+      const names = others.filter((u) => seen[u]).map((u) => state.collab[u]?.name).filter(Boolean);
+      row.append(avs, el("span", "nb-seen-txt", names.length ? `Visto da ${names.join(", ")}` : "Non ancora visto"));
+    }
+    card.append(row);
+  }
+
+  const foot = el("div", "nb-foot");
+  const who = state.collab[n.by];
+  const av = who ? paint(el("span", "avatar nb-av", initials(who.name)), n.by) : el("span", "avatar nb-av nb-av0", "?");
+  foot.append(av, el("span", "nb-by", `${who ? who.name : "Staff"} · ${noteWhen(nbMs(n.at))}`));
+  const mb = iconBtn("more_vert", "Azioni della nota", () => nbMenu(n, mb), "nb-menu");
+  foot.append(mb);
+  card.append(foot);
+  // pressione lunga (menu del sistema) al telefono: stesso menu
+  card.addEventListener("contextmenu", (e) => {
+    if (!isMobile() || e.target.closest("button, a")) return;
+    e.preventDefault();
+    nbMenu(n, mb);
+  });
+  return card;
+}
+
+// «Mostra tutto» solo dove il testo è davvero tagliato
+function nbFitClamp() {
+  document.querySelectorAll("#nb-board .nb-card, #nb-archive .nb-card").forEach((c) => {
+    const t = c.querySelector(".nb-text"), b = c.querySelector(".nb-more");
+    if (!t || !b || !t.clientHeight) return;
+    if (t.classList.contains("clamp")) b.hidden = !(t.scrollHeight > t.clientHeight + 1);
+    else b.hidden = false;
+  });
+}
+new ResizeObserver(() => nbFitClamp()).observe($("nb-board"));
+
+function nbFold(box, key, defOpen, title, count, body) {
+  const open = isOpen(key, defOpen);
+  const head = el("button", "nb-fold-head");
+  head.type = "button";
+  head.setAttribute("aria-expanded", String(open));
+  head.append(icon(open ? "expand_more" : "chevron_right"), el("span", "nb-fold-t", title), el("span", "nb-fold-n", `(${count})`));
+  head.addEventListener("click", () => { openState.set(key, !open); saveOpen(); renderBoard(); });
+  box.replaceChildren(head, ...(open ? [body] : []));
+  box.hidden = false;
+}
+
+function renderBoard() {
+  const board = $("nb-board");
+  const all = nbItems();
+  const act = nbActiveList();
+  const old = all.filter((n) => !nbActive(n)).sort((a, b) => nbMs(b.at) - nbMs(a.at));
+  $("notes-count").textContent = act.length ? String(act.length) : "";
+  if (!all.length) {
+    const e = el("div", "nb-empty");
+    const b = el("button", "tonal", "Scrivi una nota");
+    b.type = "button";
+    b.addEventListener("click", () => openNbDialog());
+    e.append(el("p", "", "Nessuna nota. Le note sono per lo staff: chiusure, avvisi, cose da sapere."), b);
+    board.replaceChildren(e);
+  } else if (!act.length) {
+    board.replaceChildren(el("p", "nb-none", "Nessuna nota attiva."));
+  } else board.replaceChildren(...act.map(nbCard));
+  // archivio: scadute e archiviate, in fondo, richiudibile
+  const arch = $("nb-archive");
+  if (old.length) {
+    const list = el("div", "nb-board nb-arch-list");
+    list.append(...old.map(nbCard));
+    nbFold(arch, "nb-archive", false, "Archivio", old.length, list);
+  } else { arch.hidden = true; arch.replaceChildren(); }
+  renderNbMatches();
+  nbFitClamp();
+  // il bigliettino appena raggiunto da una notifica resta evidenziato anche se la bacheca si ridisegna
+  if (nbFlash && Date.now() < nbFlash.until) document.querySelector(`.nb-card[data-id="${CSS.escape(nbFlash.id)}"]`)?.classList.add("flash");
+}
+
+// Note delle partite (da oggi in poi): una riga ciascuna, tocco = si apre la nota
+function renderNbMatches() {
+  const box = $("nb-matches");
+  const list = state.upcoming.filter((m) => m.nota && m.date >= todayStr)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  if (!list.length) { box.hidden = true; box.replaceChildren(); return; }
+  const body = el("div", "nb-mlist");
+  list.forEach((m) => {
+    const r = el("button", "nb-mrow");
+    r.type = "button";
+    r.append(el("span", "nb-mwhen", `${nbShortDay(m.date)} · ${m.time}`), el("span", "nb-mtxt", m.nota));
+    r.setAttribute("aria-label", `Nota della partita di ${fmtLong.format(parse(m.date))} alle ${m.time}: ${m.nota}`);
+    r.addEventListener("click", () => { if (matchById(m.id)) openNoteDialog(m); else goToMatchNote({ date: m.date, matchId: m.id }); });
+    body.append(r);
+  });
+  nbFold(box, "nb-matches", true, "Note sulle partite", list.length, body);
+}
+
+/* azioni di un bigliettino */
+function nbMenu(n, anchor) {
+  const arch = !nbActive(n);
+  openMenu(anchor, [
+    { icon: "edit", label: "Modifica", onClick: () => openNbDialog(n) },
+    { icon: "push_pin", label: n.pinned ? "Togli in evidenza" : "Fissa in evidenza", onClick: () => run(() => nbUpd(n.id, { pinned: !n.pinned })) },
+    { icon: "palette", label: "Colore", onClick: () => nbColorMenu(n, anchor) },
+    { icon: "checklist", label: "Trasforma in promemoria", onClick: () => nbToTodo(n) },
+    arch ? { icon: "unarchive", label: "Ripristina", onClick: () => nbRestore(n) } : { icon: "archive", label: "Archivia", onClick: () => nbArchive(n) },
+    { icon: "delete", label: "Elimina", danger: true, sep: true, onClick: () => nbDelete(n) },
+  ]);
+}
+function nbColorMenu(n, anchor) {
+  openMenu(anchor, NB_COLORS.map(([k, label]) => ({
+    icon: nbColorOf(n) === k ? "check_circle" : "circle", label,
+    onClick: () => { if (nbColorOf(n) !== k) run(() => nbUpd(n.id, { color: k })); },
+  })), { cls: "nb-colors" });
+}
+async function nbArchive(n) {
+  if (await run(() => nbUpd(n.id, { archived: true }))) undoToast("Nota archiviata", async () => { await nbUpd(n.id, { archived: false }); });
+}
+async function nbRestore(n) {
+  const f = nbExpired(n) ? { archived: false, until: null } : { archived: false };
+  if (await run(() => nbUpd(n.id, f))) toast(nbExpired(n) ? "Nota ripristinata, senza scadenza" : "Nota ripristinata");
+}
+async function nbDelete(n) {
+  const old = { ...n };
+  delete old.id;
+  if (await run(() => updateDoc(boardRef, { [`items.${n.id}`]: deleteField() }))) {
+    undoToast("Nota eliminata", async () => { await setDoc(boardRef, { items: { [n.id]: old } }, { merge: true }); });
+  }
+}
+async function nbSeen(n) {
+  const me = auth.currentUser.uid;
+  if (!(await run(() => nbUpd(n.id, { [`seen.${me}`]: Date.now() })))) return;
+  const ids = state.notifs.filter((x) => x.kind === "note" && x.noteId === n.id && !x.read).map((x) => x.id);
+  if (ids.length) markRead(ids);
+}
+// Promemoria con gli assegnati = i menzionati (come scrivendo «@Nome» in un promemoria), poi la nota va in archivio
+async function nbToTodo(n) {
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const text = String(n.text).replace(/\s*\n+\s*/g, " ").trim();
+  const assignees = [...mentionsIn(n.text)];
+  if (!(await editTodos((xs) => [...xs, { id, text, done: false, assignees }]))) return;
+  pushNotifs(assignees, () => ({ kind: "todo", text, todoId: id }));
+  if (!(await run(() => nbUpd(n.id, { archived: true })))) return;
+  undoToast("Spostata nei promemoria", async () => {
+    await editTodos((xs) => xs.filter((x) => x.id !== id));
+    await nbUpd(n.id, { archived: false });
+  });
+}
+
+/* scrivere / modificare: dialog come gli altri fogli */
+let nbEditId = null;
+const nbWeekEnd = () => fmt(addDays(mondayOf(parse(todayStr)), 5)); // sabato: l'ultimo giorno della settimana dell'app
+const nbTomorrow = () => fmt(addDays(parse(todayStr), 1));
+let nbKind = "none";
+function nbSetUntil(k, date) {
+  nbKind = k;
+  document.querySelectorAll("#nb-until [data-k]").forEach((b) => { const on = b.dataset.k === k; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+  const inp = $("nb-until-date");
+  inp.hidden = k !== "custom";
+  if (k === "custom") { if (date) inp.value = date; else if (!inp.value) inp.value = nbTomorrow(); }
+  const u = nbUntilValue();
+  $("nb-until-hint").textContent = u ? `Resta in bacheca fino a ${fmtLong.format(parse(u))}, poi va nell'archivio.` : "Resta in bacheca finché non la archivi.";
+}
+function nbUntilValue() {
+  return { none: null, today: todayStr, tomorrow: nbTomorrow(), week: nbWeekEnd(), custom: $("nb-until-date").value || null }[nbKind];
+}
+document.querySelectorAll("#nb-until [data-k]").forEach((b) => b.addEventListener("click", () => nbSetUntil(b.dataset.k)));
+$("nb-until-date").addEventListener("input", () => nbSetUntil("custom"));
+$("nb-day").addEventListener("input", () => { $("nb-day-clear").hidden = !$("nb-day").value; });
+$("nb-day-clear").addEventListener("click", () => { $("nb-day").value = ""; $("nb-day-clear").hidden = true; });
+$("nb-dots").replaceChildren(...NB_COLORS.map(([k, label]) => {
+  const l = el("label", `nb-dot c-${k}`);
+  const i = Object.assign(document.createElement("input"), { type: "radio", name: "nbcolor", value: k });
+  i.setAttribute("aria-label", label);
+  const s = el("span", "nb-dot-c");
+  s.append(icon("check"));
+  l.append(i, s, el("span", "nb-dot-n", label));
+  return l;
+}));
+$("nb-text").addEventListener("input", () => { $("nb-err").hidden = true; $("nb-text").classList.remove("invalid"); });
+
+function openNbDialog(n = null) {
+  nbEditId = n ? n.id : null;
+  $("nb-title").textContent = n ? "Modifica nota" : "Nuova nota";
+  $("nb-text").value = n ? n.text : "";
+  $("nb-err").hidden = true;
+  $("nb-text").classList.remove("invalid");
+  let col = n ? nbColorOf(n) : "giallo";
+  if (!n) { try { const c = localStorage.getItem(NB_COLOR_STORE); if (NB_COLORS.some((x) => x[0] === c)) col = c; } catch { /* ignora */ } }
+  document.querySelectorAll("#nb-dots input").forEach((i) => { i.checked = i.value === col; });
+  const u = n ? n.until : null;
+  $("nb-until-date").value = "";
+  if (!u) nbSetUntil("none");
+  else if (u === todayStr) nbSetUntil("today");
+  else if (u === nbTomorrow()) nbSetUntil("tomorrow");
+  else if (u === nbWeekEnd()) nbSetUntil("week");
+  else nbSetUntil("custom", u);
+  $("nb-day").value = n?.day || "";
+  $("nb-day-clear").hidden = !$("nb-day").value;
+  $("nb-pin").checked = !!n?.pinned;
+  $("nb-dialog").showModal();
+  const ta = $("nb-text");
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = ta.value.length;
+}
+$("nb-add").addEventListener("click", (e) => { e.stopPropagation(); openNbDialog(); });
+$("nb-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("nb-text").value.trim();
+  if (!text) { $("nb-err").hidden = false; $("nb-text").classList.add("invalid"); $("nb-text").focus(); return; }
+  const me = auth.currentUser.uid;
+  const color = document.querySelector("#nb-dots input:checked")?.value || "giallo";
+  const f = { text, color, until: nbUntilValue(), day: $("nb-day").value || null, pinned: $("nb-pin").checked };
+  const old = nbEditId ? state.board.items[nbEditId] : null;
+  const id = nbEditId || `n-${Date.now()}`;
+  const item = old ? f : { ...f, by: me, at: Date.now(), seen: {}, archived: false };
+  if (!(await run(() => setDoc(boardRef, { items: { [id]: item } }, { merge: true })))) return;
+  try { localStorage.setItem(NB_COLOR_STORE, color); } catch { /* ignora */ }
+  $("nb-dialog").close();
+  // avviso solo a chi è menzionato per la prima volta in questa nota (non a sé stessi)
+  const before = mentionsIn(old ? old.text : "");
+  const added = [...mentionsIn(text)].filter((u) => !before.has(u) && u !== me);
+  if (added.length) {
+    offerNotify(added, "Hai menzionato");
+    pushNotifs(added, (u) => ({ kind: "note", noteId: id, text: mentionSnippet(text, u) }));
+  } else toast(old ? "Nota salvata" : "Nota pubblicata", 2500);
 });
 
-/* Telefono: scrivendo nelle note l'app si fa da parte (modalità scrittura).
-   Il foglio occupa lo spazio tra la riga in alto e la tastiera (visualViewport), il testo scorre dentro. */
-function placeWriting() {
-  const vv = window.visualViewport;
-  const r = document.documentElement.style;
-  r.setProperty("--vvh", `${vv ? vv.height : window.innerHeight}px`);
-  r.setProperty("--vvtop", `${vv ? vv.offsetTop : 0}px`);
+// da una notifica o dall'etichetta sul giorno: porta al bigliettino (aprendo l'archivio se serve) e lo evidenzia
+function goToBoardNote(id) {
+  const n = id ? state.board.items[id] : null;
+  if (id && !n) { toast("La nota non c'è più"); return; }
+  if (state.tab !== "notes" && state.tab !== "todo" && isMobile()) setTab("notes");
+  else if (isMobile() && state.tab === "todo") setTab("notes");
+  const box = document.querySelector(".notes");
+  setOpen(box, "notes", true);
+  if (n && !nbActive({ ...n, id }) && !isOpen("nb-archive", false)) { openState.set("nb-archive", true); saveOpen(); renderBoard(); }
+  nbFlash = id ? { id, until: Date.now() + 2000 } : null;
+  const target = (id && document.querySelector(`.nb-card[data-id="${CSS.escape(id)}"]`)) || box;
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  target.classList.remove("flash");
+  void target.offsetWidth; // riavvia l'animazione
+  target.classList.add("flash");
 }
-function setWriting(on) {
-  if (on === document.body.classList.contains("writing")) return;
-  document.body.classList.toggle("writing", on);
-  if (on) placeWriting();
-  else window.scrollTo(0, 0);
-  syncNotesHl();
+
+// etichetta sul giorno (Settimana): note attive «per quel giorno»
+const nbDayNotes = (date) => nbActiveList().filter((n) => n.day === date);
+function nbDayChip(date, cls = "") {
+  const list = nbDayNotes(date);
+  if (!list.length) return null;
+  const first = list[0];
+  const b = el("button", `nb-dchip c-${nbColorOf(first)} ${cls}`);
+  b.type = "button";
+  const t = list.length === 1 ? first.text.replace(/\s+/g, " ") : `${list.length} note`;
+  b.title = list.map((n) => n.text.replace(/\s+/g, " ")).join("\n");
+  b.setAttribute("aria-label", `Note del giorno: ${t}`);
+  b.append(icon("sticky_note_2"), el("span", "nb-dt", t), el("span", "nb-dn", String(list.length)));
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (list.length === 1) goToBoardNote(first.id);
+    else openMenu(b, list.map((n) => ({ icon: "sticky_note_2", label: n.text.replace(/\s+/g, " ").slice(0, 48), onClick: () => goToBoardNote(n.id) })), { align: "left" });
+  });
+  return b;
 }
-notesBox.addEventListener("focus", () => { if (isMobile()) setWriting(true); });
-if (window.matchMedia("(max-width: 760px)").matches) notesBox.placeholder = "Tocca per scrivere una nota per lo staff. Con @Nome avvisi un collaboratore.";
-notesBox.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== notesBox) setWriting(false); }, 150));
-window.visualViewport?.addEventListener("resize", () => { if (document.body.classList.contains("writing")) placeWriting(); });
-window.visualViewport?.addEventListener("scroll", () => { if (document.body.classList.contains("writing")) placeWriting(); });
-// "Fine": salva subito e chiude la tastiera
-$("notes-done").addEventListener("pointerdown", (e) => e.preventDefault()); // il campo non perde il fuoco prima del clic
-$("notes-done").addEventListener("click", () => {
-  notesBox.blur(); // all'uscita dal campo le modifiche in sospeso si salvano subito
-  setWriting(false);
-});
 
 /* ------------------------------------------------------------------ *
  *  Regole di dominio
@@ -2676,6 +2970,8 @@ function dayColumn(date, ex = false) {
     }
   } else body.append(box);
 
+  const dn = nbDayChip(date, "day-note"); // V44: nota «per questo giorno»
+  if (dn) body.prepend(dn);
   col.append(head, body);
   return col;
 }
@@ -3068,6 +3364,8 @@ function tlDayHead(date, list) {
   const line = el("div", "tl-status");
   line.append(st || el("span", "muted", "nessuna partita"));
   hd.append(top, meta, line);
+  const dn = nbDayChip(date, "tl-note"); // V44: nota «per questo giorno»
+  if (dn) hd.append(dn);
   return hd;
 }
 
@@ -7073,22 +7371,6 @@ function avatarBtn(uid) {
   return b;
 }
 
-// Sotto le note: chi è menzionato (con avviso) ed evidenza se ci sei tu
-function renderMentions() {
-  syncNotesHl();
-  const box = $("notes-mentions");
-  const uids = [...mentionsIn(notesBox.value)];
-  box.hidden = !uids.length;
-  if (!uids.length) return;
-  const me = auth.currentUser?.uid;
-  box.replaceChildren(el("span", "muted", "Menzionati:"), ...uids.map((u) => {
-    const chip = el("span", "mention-chip" + (u === me ? " me" : ""));
-    chip.append(avatarBtn(u), el("span", "", state.collab[u].name));
-    return chip;
-  }));
-  if (uids.includes(me)) box.prepend(el("strong", "mention-me", "Ti hanno menzionato"));
-}
-
 /* Suggerimenti mentre si scrive "@…" in un campo di testo (note e cose da fare) */
 const mentionMenu = $("mention-menu");
 let mentionCtx = null; // {input, start, items, index}
@@ -7152,7 +7434,7 @@ function attachMentions(input) {
     }
   });
 }
-attachMentions(notesBox);
+attachMentions($("nb-text")); // V44
 attachMentions(todoInput());
 
 /* ------------------------------------------------------------------ *
@@ -7657,33 +7939,6 @@ attachMentions($("todo-sheet-input"));
 todoClear.addEventListener("click", () => editTodos((xs) => xs.filter((t) => !t.done)));
 
 /* ------------------------------------------------------------------ *
- *  Note: etichette colorate sotto i tag @Nome.
- *  Il campo di testo non può colorare parti del testo, quindi dietro di
- *  lui c'è un livello con lo stesso testo (invisibile) e le etichette.
- * ------------------------------------------------------------------ */
-// il campo delle note cresce con il testo: tutto sempre visibile, senza barra di scorrimento
-function fitNotes() {
-  // modalità scrittura al telefono: il foglio ha l'altezza dello schermo sopra la tastiera e scorre dentro
-  if (document.body.classList.contains("writing")) { notesBox.style.height = ""; return; }
-  const prev = notesBox.style.height;
-  notesBox.style.height = "auto";
-  const h = `${notesBox.scrollHeight + 2}px`; // + bordo sopra e sotto
-  notesBox.style.height = prev;
-  if (prev !== h) notesBox.style.height = h;
-}
-function syncNotesHl() {
-  fitNotes();
-  const hl = $("notes-hl");
-  hl.replaceChildren(richText(notesBox.value), document.createTextNode("\n"));
-  // stessa larghezza utile del campo anche quando compare la barra di scorrimento
-  const sb = notesBox.offsetWidth - notesBox.clientWidth - 2;
-  hl.style.paddingRight = `${parseFloat(getComputedStyle(notesBox).paddingRight) + Math.max(0, sb)}px`;
-  hl.scrollTop = notesBox.scrollTop;
-}
-notesBox.addEventListener("scroll", () => { $("notes-hl").scrollTop = notesBox.scrollTop; });
-new ResizeObserver(() => syncNotesHl()).observe(notesBox);
-
-/* ------------------------------------------------------------------ *
  *  Notifiche (documento notes/notifications: inbox per utente)
  * ------------------------------------------------------------------ */
 const NOTIF_MAX = 50; // per utente si tengono le ultime 50
@@ -7750,7 +8005,9 @@ function validNotif(n) {
     const m = matchById(n.matchId);
     return !!m && mentionsIn(m.nota).has(me);
   }
-  return mentionsIn(state.notesText).has(me);
+  // V44: la nota (con noteId) esiste, è attiva e ti menziona; le notifiche vecchie senza noteId valgono finché una nota attiva ti menziona
+  if (n.noteId) { const x = state.board.items[n.noteId]; return !!x && nbActive(x) && mentionsIn(x.text).has(me); }
+  return nbActiveList().some((x) => mentionsIn(x.text).has(me));
 }
 const visibleNotifs = () => state.notifs.filter(validNotif);
 
@@ -7785,6 +8042,8 @@ function maybeLoginToast() {
   }
 }
 
+// V44: note attive che ti menzionano (non scritte da te) e che non hai ancora segnato «Visto»
+const nbToSee = () => { const me = auth.currentUser?.uid; return nbActiveList().some((n) => n.by !== me && mentionsIn(n.text).has(me) && !(n.seen || {})[me]); };
 function renderBell() {
   pruneNotifs();
   maybeLoginToast();
@@ -7793,10 +8052,10 @@ function renderBell() {
   badge.hidden = !unread;
   badge.textContent = unread > 99 ? "99+" : String(unread);
   $("notif-btn").title = unread ? `${unread} notifiche non lette` : "Notifiche";
-  // telefono: finché il tuo @Nome è nelle note generali, "@" rosso su "Note" (sparisce quando il tag viene tolto).
+  // telefono: finché c'è una nota attiva che ti menziona e non hai toccato «Visto», "@" rosso su "Note" (V44).
   // Aprendo la scheda la notifica della campanella si segna come letta, il segno in basso resta.
   const noteIds = visibleNotifs().filter((n) => !n.read && n.kind === "note").map((n) => n.id);
-  const tagged = mentionsIn(state.notesText || "").has(auth.currentUser?.uid);
+  const tagged = nbToSee(); // V44
   const nb = $("nav-notes-badge");
   nb.hidden = !tagged;
   nb.textContent = "@";
@@ -7858,6 +8117,7 @@ $("notif-btn").addEventListener("click", () => {
 // Porta alla sezione della notifica (aprendola se chiusa) e la evidenzia
 function goToNotif(n) {
   if (n.kind === "match") { goToMatchNote(n); return; }
+  if (n.kind === "note") { goToBoardNote(n.noteId || null); return; } // V44
   const box = document.querySelector(n.kind === "todo" ? ".todo" : ".notes");
   setOpen(box, n.kind === "todo" ? "todo" : "notes", true);
   let target = box;
@@ -8207,7 +8467,7 @@ $("fab").addEventListener("click", () => {
   else if (state.tab === "players") openPlayerDialog();
   else if (state.tab === "todo") focusTodoAdd(); // V24: niente più foglio
   else if (state.tab === "open") openMatchDialog(todayStr, null, { from: "open" }); // REDESIGN v3 + V32
-  else if (state.tab === "notes") $("general-notes").focus(); // REDESIGN v3: il cerchio apre la scrittura delle note
+  else if (state.tab === "notes") openNbDialog(); // V44: il cerchio apre il foglio della nuova nota
 });
 // REDESIGN v3: selettore Note | Da fare nella pagina Squadra
 document.querySelectorAll("#squad-seg [data-tab]").forEach((b) => b.addEventListener("click", () => {

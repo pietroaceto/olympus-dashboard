@@ -83,14 +83,11 @@
         </div>
         <div class="notes-row">
           <section class="notes surface">
-            <h2 class="col-head sec-head" data-collapse="notes" data-label="Note generali"><span class="chev"></span><span class="material-symbols-outlined sec-ic" aria-hidden="true">sticky_note_2</span>Note generali<span id="notes-status" class="sec-status" aria-live="polite"></span></h2>
-            <div class="hl-wrap">
-              <div id="notes-hl" class="hl-backdrop" aria-hidden="true"></div>
-              <textarea id="general-notes" rows="7" placeholder="Scrivi qui le note generali (si salvano da sole e sono condivise). Scrivi @ per menzionare un collaboratore…"></textarea>
-            </div>
-            <p id="notes-meta" class="notes-meta" hidden></p>
-            <div id="notes-mentions" class="mentions" hidden></div>
-            <button type="button" id="notes-done" class="notes-done m-only">Fine</button>
+            <!-- V44: bacheca di bigliettini al posto del foglio unico -->
+            <h2 class="col-head sec-head" data-collapse="notes" data-label="Note"><span class="chev"></span><span class="material-symbols-outlined sec-ic" aria-hidden="true">sticky_note_2</span>Note<span id="notes-count" class="muted"></span><button type="button" id="nb-add" class="tonal nb-add"><span class="material-symbols-outlined" aria-hidden="true">add</span>Nota</button></h2>
+            <div id="nb-board" class="nb-board" aria-live="polite"></div>
+            <div id="nb-archive" class="nb-fold" hidden></div>
+            <div id="nb-matches" class="nb-fold" hidden></div>
           </section>
           <section class="todo surface">
             <h2 class="col-head sec-head" data-collapse="todo" data-label="Cose da fare"><span class="chev"></span><span class="material-symbols-outlined sec-ic" aria-hidden="true">checklist</span>Cose da fare <span id="todo-count" class="muted"></span></h2>
@@ -685,6 +682,41 @@
         <button type="button" class="text-btn" data-close id="todo-sheet-close">Fine</button>
         <span class="spacer"></span>
         <button type="submit" class="primary" id="todo-sheet-go">Aggiungi</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- V44: dialog di una nota della bacheca -->
+  <dialog id="nb-dialog" class="form-dialog nb-dialog" aria-labelledby="nb-title">
+    <form id="nb-form" class="fd-form" novalidate>
+      <header class="fd-head"><h2 id="nb-title">Nuova nota</h2></header>
+      <div class="fd-body">
+        <label>Testo
+          <textarea id="nb-text" rows="5" maxlength="1000" placeholder="Per lo staff: chiusure, avvisi, cose da sapere. Con @Nome avvisi un collaboratore."></textarea>
+        </label>
+        <p id="nb-err" class="nb-err" role="alert" hidden>Scrivi qualcosa nella nota.</p>
+        <div class="fd-lbl" id="nb-col-lbl">Colore</div>
+        <div class="nb-dots" role="radiogroup" aria-labelledby="nb-col-lbl" id="nb-dots"></div>
+        <div class="fd-lbl" id="nb-until-lbl">Vale fino a</div>
+        <div class="fd-pills pl-pills" id="nb-until" role="radiogroup" aria-labelledby="nb-until-lbl">
+          <button type="button" class="pl-pill" role="radio" data-k="none">Nessuna scadenza</button>
+          <button type="button" class="pl-pill" role="radio" data-k="today">Oggi</button>
+          <button type="button" class="pl-pill" role="radio" data-k="tomorrow">Domani</button>
+          <button type="button" class="pl-pill" role="radio" data-k="week">Questa settimana</button>
+          <button type="button" class="pl-pill" role="radio" data-k="custom">Scegli data</button>
+        </div>
+        <input type="date" id="nb-until-date" aria-label="Vale fino al giorno" hidden>
+        <p id="nb-until-hint" class="hint fd-hint"></p>
+        <label class="nb-dayl">Per il giorno <span class="muted">(facoltativo)</span>
+          <span class="nb-dayrow"><input type="date" id="nb-day"><button type="button" id="nb-day-clear" class="text-btn" hidden>Togli</button></span>
+        </label>
+        <p class="hint fd-hint nb-dayh">La nota compare anche sul giorno scelto, in Settimana.</p>
+        <label class="fs-row ps-switch-row nb-pinrow"><span class="fs-lbl">In evidenza</span><input type="checkbox" id="nb-pin" role="switch" class="ps-switch"></label>
+      </div>
+      <div class="actions fd-actions">
+        <span class="spacer"></span>
+        <button type="button" class="text-btn" data-close>Annulla</button>
+        <button type="submit" class="primary">Salva</button>
       </div>
     </form>
   </dialog>
