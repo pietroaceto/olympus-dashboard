@@ -2053,8 +2053,9 @@ async function contactedNotAvailable(m, pid) {
 // Contattato che risponde "ci sono": entra nella partita (stesse regole del trascinamento)
 async function contactedConfirm(m, pid) {
   const p = state.players.get(pid);
-  if (!(await dropOnMatch({ pid, from: { kind: "contacted", matchId: m.id } }, m))) return;
+  if (!(await dropOnMatch({ pid, from: { kind: "contacted", matchId: m.id } }, m))) return false; // V41: restituisce l'esito
   undoToast(`${fullName(p)} in partita alle ${m.time}`, async () => { await backToContacted(m, pid, true); });
+  return true;
 }
 // Messo in partita per errore: esce dalla partita (e dalla coppia) e torna tra i contattati, in attesa di risposta
 const wasContacted = (m, pid) => (m.ctConfirmed || []).includes(pid);
@@ -3373,7 +3374,7 @@ const LP_MS = 500, LP_MOVE = 10;
 // elementi sui quali la pressione lunga NON agisce (restano swipe, trascinamenti, tocchi): righe giocatore, «Manca N», contattati, pulsanti, link, campi
 const LP_SKIP = "button:not(.match-select):not(.chev-btn), a, input, textarea, select, label, [draggable=true], [contenteditable], .chip, .contacted, .slot-miss, .teams, .slots, .match-note, .swap-hint, .rating, .score-line";
 let lpOpenedAt = 0;
-function attachMatchLongPress(card, m, openSheet = openMatchSheet) { // V36: anche per gli allenamenti (openSheet)
+function attachMatchLongPress(card, m, openSheet = openMatchSheet, scrollCancel = true) { // V36: anche per gli allenamenti (openSheet). V41: scrollCancel=false per le righe del foglio (si rifanno spesso: niente ascoltatori globali)
   let t = null, x0 = 0, y0 = 0;
   const cancel = () => { clearTimeout(t); t = null; };
   const ok = (target) => target instanceof Element && !target.closest(LP_SKIP);
@@ -3392,7 +3393,7 @@ function attachMatchLongPress(card, m, openSheet = openMatchSheet) { // V36: anc
   card.addEventListener("pointermove", (e) => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > LP_MOVE) cancel(); });
   ["pointerup", "pointercancel", "pointerleave", "dragstart"].forEach((n) => card.addEventListener(n, cancel));
   card.addEventListener("touchmove", cancel, { passive: true });
-  addEventListener("scroll", cancel, true);
+  if (scrollCancel) addEventListener("scroll", cancel, true);
   card.addEventListener("click", (e) => {
     if (card._lpAt && Date.now() - card._lpAt < 1200) { e.stopPropagation(); e.preventDefault(); card._lpAt = 0; }
   }, true);
@@ -8391,7 +8392,27 @@ function swipeToClose(dlg) {
   dlg.addEventListener("touchcancel", end);
 }
 
+// V41: al PC «Manca N» non apre più il foglio: seleziona la partita, riapre la colonna se chiusa, porta in vista «Giocatori» e dà il fuoco alla ricerca
+function pcFocusPlayers(m) {
+  if (state.selectedMatchId !== m.id) selectMatch(m.id); // seleziona (e riapre la colonna); se è già selezionata non si deseleziona
+  else if (document.body.classList.contains("side-hidden")) setSideHidden(false);
+  const go = () => {
+    const panel = $("players-panel"), side = $("side-col"), head = panel.querySelector(":scope > .col-head"), search = $("player-search");
+    if (!head || !search) return;
+    const red = fsReduced();
+    // la colonna scorre (tranne quando un riquadro la blocca): «Giocatori» in cima, sotto il bordo
+    if (!side.classList.contains("m-fixed")) {
+      const top = head.getBoundingClientRect().top - side.getBoundingClientRect().top + side.scrollTop - 8;
+      side.scrollTo({ top: Math.max(0, top), behavior: red ? "auto" : "smooth" });
+    } else head.scrollIntoView({ block: "nearest" });
+    search.focus({ preventScroll: true });
+    panel.classList.remove("pc-flash"); void panel.offsetWidth;
+    if (!red) { panel.classList.add("pc-flash"); setTimeout(() => panel.classList.remove("pc-flash"), 1000); }
+  };
+  setTimeout(go, 0); // il render è già fatto (sincrono); niente rAF: in una scheda in secondo piano non partirebbe
+}
 function openPicker(ctx) {
+  if (ctx.kind === "match" && !isMobile()) { const pm = matchById(ctx.matchId); if (pm) return pcFocusPlayers(pm); } // V41
   pickerCtx = ctx;
   pkFilters.lvl = pkFilters.day = pkFilters.side = pkFilters.lunch = false; // V28: i filtri partono spenti
   pkHold = pkPending = false;
@@ -8623,6 +8644,7 @@ function renderPicker() {
 
 // V28: riga uguale a quelle della scheda Giocatori (iniziali, nome, affinità/preferito, lato, livello; sotto lo stato in un solo colore)
 function pkRow(p, { c, m, date, recs, rewrite = false }) {
+  if (isMobile() && c.kind === "match" && m) return pkRowM(p, { c, m, date, recs, rewrite }); // V41
   const rec = recs.has(p.id);
   const wrap = el("div", `prow pk-item sex-${p.sesso}` + (rec ? " rec" : "") + (waNumber(p.telefono) ? " has-wa" : ""));
   wrap.dataset.pid = p.id;
@@ -8685,6 +8707,140 @@ function pkRow(p, { c, m, date, recs, rewrite = false }) {
     wrap.append(w);
   }
   return wrap;
+}
+
+/* ------------------------------------------------------------------ *
+ *  V41 (telefono): righe del foglio «Manca N» con le azioni a destra. Il tocco sulla riga non fa nulla:
+ *  «Invita» (WhatsApp, se c'è il telefono) o «Contattato» + «+»; nei «Già contattati» ✓ (ha detto sì), ✗ (ha detto no), «Riscrivi».
+ *  Pressione lunga = foglio con le altre azioni. Dopo Invita/Contattato la riga mostra «✓ Contattato · in attesa» ~1,2 s (pkHold: la lista non salta).
+ * ------------------------------------------------------------------ */
+let pkHoldT = null;
+function pkConfirmHold() { // tiene ferma la lista ~1,2 s dall'ultima azione, poi la ridisegna (la riga passa in «Già contattati»)
+  pkHold = true; pkPending = false;
+  clearTimeout(pkHoldT);
+  pkHoldT = setTimeout(() => { pkHold = false; if (picker.open) renderPicker(); }, 1200);
+}
+function pkAffIcon(p, c, m) {
+  const mateId = c.team ? teamIds(m, c.team)[0] : null;
+  const sc = (m.players.length ? affinity(p.id, m.players) : 0) + (mateId ? partnerScore(p.id, mateId) : 0);
+  const favWith = (c.team ? teamIds(m, c.team) : m.players).filter((x) => isFav(p.id, x));
+  const badWith = c.team ? teamIds(m, c.team).filter((x) => badPair(p.id, x)) : [];
+  if (favWith.length) return Object.assign(icon("favorite", "fav"), { title: `Compagno preferito di ${favWith.map((x) => fullName(state.players.get(x))).join(", ")}` });
+  if (badWith.length) return Object.assign(icon("thumb_down", "aff bad"), { title: `Con ${fullName(state.players.get(badWith[0]))} non si è trovato bene (${badPair(p.id, badWith[0]).dn} volte pollice giù)` });
+  if (sc >= AFFINITY_SHOW) return Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato" });
+  return null;
+}
+function pkRowM(p, { c, m, date, recs, rewrite }) {
+  const rec = recs.has(p.id), who = fullName(p), hasWa = !!waNumber(p.telefono);
+  const wrap = el("div", `prow pk-item pk-m sex-${p.sesso}` + (rec ? " rec" : ""));
+  wrap.dataset.pid = p.id;
+  const card = el("div", "pcard");
+  const main = el("div", "pr-main");
+  const top = el("div", "pr-top");
+  top.append(el("span", "pcard-name", `${p.cognome} ${p.nome}`));
+  const ai = pkAffIcon(p, c, m);
+  if (ai) top.append(ai);
+  const st = pkStatus(getAvail(date, p.id), p, date, m);
+  const meta = el("div", "pr-meta pk-m-meta");
+  const sd = sideBadge(p, "pk-side");
+  const hasLv = p.livello !== null && p.livello !== undefined && p.livello !== ""; // V41: parti mancanti e relativi separatori omessi
+  if (sd) meta.append(sd, el("span", "pr-sep", "·"));
+  if (hasLv) meta.append(el("span", "pk-lv", fmtLevel(p.livello)), el("span", "pr-sep", "·"));
+  meta.append(el("span", "pk-m-st " + st.cls, st.t));
+  main.append(top, meta);
+  if (rec) {
+    const r = el("div", "pcard-rec");
+    r.append(icon("star"), document.createTextNode(capFirst(recs.get(p.id).join(" · ") || "adatto a questa partita")));
+    main.append(r);
+  }
+  card.append(main);
+  wrap.append(card);
+  const acts = el("div", "pk-acts");
+  wrap.append(acts);
+  const nowPartita = `alla partita delle ${m.time}`;
+  const btn = (cls, ic, label, fn, off = "") => { // 44x44 con nome per i lettori di schermo; spento = il tocco dice il motivo
+    const b = el("button", `pk-act ${cls}`);
+    b.type = "button";
+    if (ic === "wa") b.innerHTML = WA_SVG; else b.append(icon(ic));
+    b.title = off ? `${label}: ${off}` : label;
+    b.setAttribute("aria-label", off ? `${label}: non possibile, ${off}` : label);
+    if (off) { b.setAttribute("aria-disabled", "true"); b.classList.add("is-off"); }
+    b.addEventListener("click", (e) => { e.stopPropagation(); if (off) { toast(off, 2500); return; } fn(b); });
+    acts.append(b);
+    return b;
+  };
+  const done = (txt) => { // conferma al posto dei pulsanti (stessa altezza)
+    const okEl = el("span", "oq-done pk-done-msg");
+    okEl.setAttribute("role", "status");
+    okEl.append(icon("check_circle"), el("span", "", txt));
+    acts.replaceChildren(okEl);
+  };
+  const undoDone = () => { pkHold = false; clearTimeout(pkHoldT); if (picker.open) renderPicker(); };
+  const joinChk = checkJoin(p.id, m);
+  const join = async () => { // «+»: stessa strada di prima (pickPlayer): spunta, poi la riga esce; il foglio si chiude solo se la partita è completa
+    if (wrap.classList.contains("pk-done")) return;
+    wrap.classList.add("pk-done");
+    pkHold = true; pkPending = false; clearTimeout(pkHoldT);
+    const ok = await pickPlayer(p);
+    if (!ok) { pkHold = false; wrap.classList.remove("pk-done"); if (pkPending) renderPicker(); return; }
+    wrap.style.height = `${wrap.offsetHeight}px`;
+    await new Promise((r) => setTimeout(r, 380));
+    if (wrap.isConnected && !fsReduced()) { wrap.classList.add("pk-out"); wrap.style.height = "0px"; await new Promise((r) => setTimeout(r, 200)); }
+    pkHold = false;
+    if (picker.open) renderPicker();
+  };
+  if (rewrite) { // «Già contattati»
+    const declined = ctDeclined(m, p.id);
+    if (!declined) {
+      btn("pk-yes", "check", `Ha detto sì: aggiungi ${who} ${nowPartita}`, async () => {
+        const willFull = new Set([...m.players, p.id]).size + guestsOf(m).length >= 4;
+        pkHold = true; pkPending = false;
+        const ok = await contactedConfirm(m, p.id);
+        pkHold = false;
+        if (ok && willFull) picker.close(); else if (picker.open) renderPicker();
+      }, joinChk.ok ? "" : joinChk.reason).title = "Ha detto sì: aggiungi alla partita";
+      btn("pk-no", "close", `Ha detto no: ${who}`, async () => { pkHold = true; pkPending = false; await contactedNotAvailable(m, p.id); pkHold = false; if (picker.open) renderPicker(); }).title = "Ha detto no";
+    }
+    if (hasWa) btn("pk-rw", "wa", `Riscrivi su WhatsApp a ${who}`, () => openWhatsApp(waNumber(p.telefono), "")).title = "Riscrivi su WhatsApp";
+  } else {
+    const cc = checkContact(p.id, m);
+    const contact = async () => { // «Contattato» (anche dal foglio della pressione lunga, per chi ha il telefono ma lo si è sentito a voce)
+      pkConfirmHold(); done("Contattato · in attesa");
+      if (await dropOnContacted({ pid: p.id, from: { kind: "panel" } }, m)) toast(`${who} segnato tra i contattati`, 2500); else undoDone();
+    };
+    wrap._contact = contact;
+    if (hasWa) btn("pk-invite", "wa", `Invita ${who} su WhatsApp`, () => { pkConfirmHold(); done("Contattato · in attesa"); waInvite(p, m); }).append(el("span", "", "Invita"));
+    else btn("pk-ctb", "call", `Segna ${who} come contattato per la partita delle ${m.time}`, contact, cc.ok ? "" : cc.reason).append(el("span", "", "Segna contattato"));
+    btn("pk-add", "person_add", `Aggiungi ${who} ${nowPartita}`, join, joinChk.ok ? "" : joinChk.reason);
+  }
+  attachMatchLongPress(wrap, p, (pl) => openPkSheet(pl, m, c, wrap), false);
+  return wrap;
+}
+// V41: pressione lunga su una riga = foglio con le altre azioni (stesso #match-sheet delle partite)
+function openPkSheet(p, m, c, wrap) {
+  const dlg = $("match-sheet");
+  if (dlg.open) return;
+  const who = fullName(p), hasWa = !!waNumber(p.telefono);
+  $("ms-title").textContent = `${p.cognome} ${p.nome}`;
+  const sd = p.lato ? (p.lato === "X" ? "DX/SX" : p.lato === "D" ? "DX" : "SX") + (p.adatta ? "⇄" : "") : "";
+  $("ms-sub").textContent = [sd, p.livello === null || p.livello === undefined || p.livello === "" ? "" : fmtLevel(p.livello), `Partita ${m.time}`].filter(Boolean).join(" · ");
+  const click = (k) => () => wrap.querySelector(`.${k}`)?.click(); // stessa azione del pulsante della riga (con conferma e blocco della lista)
+  const av = getAvail(m.date, p.id), said = m.contacted.includes(p.id), dayTxt = fmtDayOnly.format(parse(m.date));
+  const rows = [];
+  if (checkJoin(p.id, m).ok) rows.push(["person_add", "Aggiungi alla partita", click("pk-add")]);
+  if (hasWa) rows.push(["chat", said ? "Riscrivi su WhatsApp" : "Invita su WhatsApp", said ? () => openWhatsApp(waNumber(p.telefono), "") : click("pk-invite")]);
+  if (!said && checkContact(p.id, m).ok && wrap._contact) rows.push(["call", "Segna contattato", () => wrap._contact()]);
+  if (!(av && av.status === "unavailable")) rows.push(["event_busy", `Non disponibile ${dayTxt}`, () => quickUnavailable(p, m)]);
+  rows.push(["person", "Apri profilo", () => openPlayerStats(p.id)]);
+  $("ms-list").replaceChildren(...rows.map(([ic, label, fn]) => {
+    const b = el("button", "ms-act");
+    b.type = "button";
+    b.append(icon(ic), el("span", "", label));
+    b.addEventListener("click", () => { dlg.close(); fn(); });
+    return b;
+  }));
+  lpOpenedAt = Date.now();
+  dlg.showModal();
 }
 
 async function pickPlayer(p) {

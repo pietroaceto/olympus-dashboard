@@ -4467,3 +4467,59 @@ button.gd-new > .material-symbols-outlined:first-child { flex: none; margin: 0 8
 i.skd-guest, .skd-guest { font-style: italic; }
 .ag-rr-n.guest i.ag-d { background: transparent; box-shadow: inset 0 0 0 1.5px var(--outline); }
 i.ag-rr-gn { font-style: italic; }
+
+/* ==================================================================
+ *  V41: «Manca N» — telefono: righe con le azioni a destra (Invita / Contattato / +, ✓ ✗ Riscrivi); PC: evidenziamento della colonna Giocatori
+ * ================================================================== */
+.pk-item.pk-m { align-items: center; }
+.pk-item.pk-m.rec { background: var(--rec-bg); }
+button.pk-act.pk-ctb .material-symbols-outlined { font-size: 18px; flex: none; }
+.pk-item.pk-m > .pcard { flex: 1 1 0; width: auto; cursor: default; min-height: 60px; padding: 8px 2px 8px 12px; -webkit-touch-callout: none; touch-action: pan-y; }
+.pk-item.pk-m > .pcard:hover, .pk-item.pk-m > .pcard:active { background: var(--surface); } /* il tocco non fa nulla: niente feedback fuorviante */
+.pk-item.pk-m.rec > .pcard:hover, .pk-item.pk-m.rec > .pcard:active { background: var(--rec-bg); }
+.pk-item.pk-m + .pk-item.pk-m::before { left: 12px; }
+.pk-item.pk-m .pr-main { gap: 1px; }
+.pk-item.pk-m .pr-top .pcard-name { flex: 0 1 auto; font-size: 1rem; }
+.pk-m-meta { gap: 0; font-size: .8125rem; overflow: hidden; white-space: nowrap; }
+.pk-m-meta .pr-sep { margin: 0 5px; }
+.pk-m-meta .pk-side { display: inline-flex; align-items: center; flex: none; font-weight: 700; letter-spacing: .02em; color: var(--on-surface); }
+.pk-m-meta .pk-side .material-symbols-outlined { font-size: 14px; margin: 0; }
+.pk-m-meta .pk-lv { flex: none; font-weight: 600; color: var(--on-surface); }
+.pk-m-meta { align-items: flex-start; }
+.pk-m-meta .pk-m-st { min-width: 0; white-space: normal; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.pk-m-meta .pk-side, .pk-m-meta .pk-lv, .pk-m-meta .pr-sep { line-height: 1.3; }
+.pk-item.pk-m .pcard-rec { margin-top: 1px; }
+.pk-acts { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 44px; padding: 8px 6px 8px 4px; }
+button.pk-act { flex: none; height: 44px; min-width: 44px; padding: 0; border: 0; border-radius: 22px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; font-size: .875rem; font-weight: 600; letter-spacing: 0; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.pk-act .material-symbols-outlined { font-size: 22px; margin: 0; }
+button.pk-act svg { width: 20px; height: 20px; display: block; }
+button.pk-act:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+button.pk-act.is-off { background: var(--surface-2); color: var(--on-surface-var); opacity: .75; }
+button.pk-invite { width: 96px; padding: 0 8px 0 10px; background: var(--wa); color: var(--on-wa); }
+button.pk-ctb { width: 96px; padding: 0 6px 0 8px; gap: 3px; font-size: .75rem; line-height: 1.15; text-align: left; white-space: normal; background: color-mix(in srgb, var(--primary) 16%, var(--surface)); color: var(--on-surface); } /* V41 */
+button.pk-ctb .material-symbols-outlined { color: var(--primary); }
+:root:not([data-theme="dark"]) button.pk-ctb .material-symbols-outlined { color: color-mix(in srgb, var(--primary) 85%, #000); }
+button.pk-ctb.is-off { background: var(--surface-2); color: var(--on-surface-var); }
+button.pk-add { background: var(--secondary-container); color: var(--on-secondary-container); }
+button.pk-yes { background: color-mix(in srgb, var(--ok) 20%, var(--surface)); color: var(--ok); }
+button.pk-no { background: color-mix(in srgb, var(--error) 14%, var(--surface)); color: var(--error); }
+:root:not([data-theme="dark"]) button.pk-yes { color: #1f6a26; }
+:root:not([data-theme="dark"]) button.pk-no { color: #a01616; }
+button.pk-yes .material-symbols-outlined, button.pk-no .material-symbols-outlined { font-variation-settings: "wght" 600; }
+button.pk-rw { background: transparent; color: var(--wa); }
+button.pk-rw svg { width: 28px; height: 28px; }
+:root:not([data-theme="dark"]) button.pk-rw { color: color-mix(in srgb, var(--wa) 58%, #000); }
+button.pk-act.is-off.pk-yes, button.pk-act.is-off.pk-no { background: var(--surface-2); color: var(--on-surface-var); }
+.pk-done-msg { padding: 0 4px; }
+.pk-item.pk-m.pk-done > .pcard { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
+.pk-item.pk-m.pk-done > .pk-acts { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
+@media (prefers-reduced-motion: reduce) { .pk-done-msg { animation: none; } }
+
+/* PC: colonna Giocatori evidenziata ≤ 1 s dopo «Manca N» (con «riduci animazioni» solo il fuoco) */
+@media (min-width: 761px) {
+  #players-panel.pc-flash .col-head { animation: pc-flash-h 1s ease-out; }
+  #players-panel.pc-flash .search-row .search { animation: pc-flash-s 1s ease-out; border-radius: var(--r-lg, 14px); }
+  @keyframes pc-flash-h { 0%, 35% { color: var(--primary); } 100% { color: inherit; } }
+  @keyframes pc-flash-s { 0%, 35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 38%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+}
