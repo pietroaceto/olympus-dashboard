@@ -268,6 +268,10 @@ const state = {
   trainLive: {},               // conteggio allenamenti per giocatore da state.pastTr
 };
 let pendingRender = false;
+// V40: ospiti = nomi scritti a mano che occupano un posto senza essere giocatori (m.guests); m.players resta solo di id veri
+function guestsOf(m) { return ((m && m.guests) || []).filter(Boolean); }
+function seats(m) { return m.players.length + guestsOf(m).length; }
+function freeSeats(m) { return Math.max(0, 4 - seats(m)); }
 const todayStr = fmt(new Date());
 const weekDates = () => Array.from({ length: WEEK_DAYS }, (_, i) => fmt(addDays(state.weekStart, i)));
 const rawAvail = (date, pid) => state.avail.get(`${date}_${pid}`) || state.upcomingAvail.get(`${date}_${pid}`);
@@ -693,6 +697,15 @@ $("prev-week").addEventListener("click", () => changeWeek(-1));
 $("next-week").addEventListener("click", () => changeWeek(1));
 $("today-week").addEventListener("click", () => changeWeek(0));
 $("player-search").addEventListener("input", (e) => { state.search = e.target.value.trim().toLowerCase(); renderPlayers(); });
+// V40: Invio con 0 risultati e una partita selezionata (PC) = aggiungi quel nome come ospite
+$("player-search").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  const sel = state.selectedMatchId ? matchById(state.selectedMatchId) : null;
+  if (!sel || isMobile() || !guestOffer(sel, e.target.value)) return;
+  if ($("players-list").querySelector(".pcard, .prow")) return; // ci sono risultati: niente
+  e.preventDefault();
+  $("players-list").querySelector(".guest-add")?.click();
+});
 
 // Filtri dell'elenco giocatori: giorno e livello
 DAY_NAMES.forEach((n, i) => $("filter-day").append(new Option(n, String(i))));
@@ -958,6 +971,7 @@ function checkJoin(pid, m, excludeMatchId = null) {
   const p = state.players.get(pid);
   if (!p) return { ok: false, reason: "Giocatore non trovato" };
   if (m.players.includes(pid)) return { ok: false, reason: "È già in questa partita", same: true };
+  if (seats(m) >= 4) return { ok: false, reason: "La partita è completa" }; // V40: gli ospiti occupano posti
   const need = TYPES[m.type].need;
   const cnt = sexCount(m.players);
   if (cnt[p.sesso] >= need[p.sesso]) {
@@ -1331,7 +1345,7 @@ const dayIdx = (date) => (parse(date).getDay() + 6) % 7; // 0 = lunedì
 const daysFrom = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 const bump1 = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
 function addToHistory(h, m) {
-  if (!m.players || m.players.length < 4) return; // partita non completa: probabilmente non giocata
+  if (!m.players || seats(m) < 4) return; // partita non completa: probabilmente non giocata
   const day = dayIdx(m.date), slot = slotOf(m.time);
   const win = teamsComplete(m) ? matchWinner(m) : null;
   m.players.forEach((pid) => {
@@ -1459,7 +1473,7 @@ function topDayRecs(date, arr) {
 }
 // I migliori (al massimo 3) tra i candidati, come Map id -> motivi
 function topRecs(m, arr) {
-  if (!m || m.players.length >= 4) return new Map();
+  if (!m || seats(m) >= 4) return new Map();
   const load = new Map();
   state.matches.forEach((x) => x.players.forEach((id) => load.set(id, (load.get(id) || 0) + 1)));
   return new Map(arr.map((p) => [p, recommendFor(m, p, load.get(p.id) || 0)]).filter(([, r]) => r && r.score >= REC_MIN_SCORE)
@@ -1791,7 +1805,8 @@ function matchText(m) {
       return p ? `🎾 ${p.nome} ${p.cognome}` : "🎾";
     });
   }
-  const free = Math.max(0, 4 - m.players.length);
+  guestsOf(m).forEach((g) => { const i = rows.indexOf("🎾"); if (i >= 0) rows[i] = `🎾 ${g}`; }); // V40: l'ospite occupa un posto, col nome scritto
+  const free = freeSeats(m);
   const lines = [
     free ? "🟢 *PARTITA APERTA* 🟢" : "🔴 *PARTITA CHIUSA* 🔴",
     `📅 ${capFirst(fmtLong.format(parse(m.date)))}`,
@@ -2007,7 +2022,7 @@ async function removeFromMatch(m, pid) {
   undoToast(`${fullName(p)} ${tolto(p)} dalla partita delle ${m.time}`, async () => {
     const cur = matchById(m.id);
     if (!cur) throw new Error("la partita non c'è più");
-    if (cur.players.length >= 4) throw new Error("nel frattempo la partita è stata completata");
+    if (seats(cur) >= 4) throw new Error("nel frattempo la partita è stata completata");
     await updateDoc(matchRef(m.id), { players: arrayUnion(pid) });
   });
 }
@@ -2052,7 +2067,7 @@ async function backToContacted(m, pid, quiet = false) {
   undoToast(`${fullName(p)} di nuovo tra i contattati delle ${m.time}`, async () => {
     const cur = matchById(m.id);
     if (!cur) throw new Error("la partita non c'è più");
-    if (cur.players.length >= 4) throw new Error("nel frattempo la partita è stata completata");
+    if (seats(cur) >= 4) throw new Error("nel frattempo la partita è stata completata");
     await updateDoc(matchRef(m.id), { players: arrayUnion(pid), contacted: arrayRemove(pid), ctConfirmed: arrayUnion(pid),
       ...(team ? { [`teams.${pid}`]: team } : {}) });
   });
@@ -2083,7 +2098,7 @@ async function clearFromDay(date, pid) {
     if (prevAvail) b.set(availRef(date, pid), prevAvail);
     inMatches.forEach((id) => {
       const cur = matchById(id);
-      if (cur && cur.players.length < 4) b.update(matchRef(id), { players: arrayUnion(pid) });
+      if (cur && seats(cur) < 4) b.update(matchRef(id), { players: arrayUnion(pid) });
     });
     await b.commit();
   });
@@ -2183,10 +2198,11 @@ const URG_LABEL = ["Oggi", "Domani", "Questa settimana", "Più avanti"];
 // 4 «posti»: pieno blu/rosa per chi c'è, cerchio tratteggiato per ogni posto libero
 function seatDots(m, cls = "") {
   const wrap = el("span", `seats ${cls}`);
-  const free = Math.max(0, 4 - m.players.length);
+  const free = freeSeats(m);
   wrap.setAttribute("role", "img");
-  wrap.setAttribute("aria-label", free ? `${m.players.length} su 4, mancano ${free}` : "Completa");
+  wrap.setAttribute("aria-label", free ? `${seats(m)} su 4, mancano ${free}` : "Completa");
   m.players.slice(0, 4).forEach((id) => { const p = state.players.get(id); wrap.append(el("span", `seat sex-${p ? p.sesso : "M"}`)); });
+  guestsOf(m).slice(0, Math.max(0, 4 - m.players.length)).forEach(() => wrap.append(el("span", "seat guest"))); // V40: posto pieno, grigio neutro
   for (let i = 0; i < free; i++) wrap.append(el("span", "seat free"));
   return wrap;
 }
@@ -2350,7 +2366,7 @@ function queueRecPanel(m) {
 }
 function queueRow(m) {
   const t = TYPES[m.type] || TYPES.X;
-  const free = 4 - m.players.length;
+  const free = freeSeats(m);
   const g = urgencyOf(m.date);
   const item = el("div", "oq-item" + (m.id === oq.open ? " open" : ""));
   const row = el("button", "oq-row");
@@ -2362,7 +2378,11 @@ function queueRow(m) {
   const mid = el("span", "oq-mid");
   mid.append(el("span", `oq-type type-${m.type}`, t.label));
   const names = m.players.map((id) => state.players.get(id)).filter(Boolean).map((p) => p.cognome);
-  mid.append(el("span", "oq-names" + (names.length ? "" : " none"), names.length ? names.join(" · ") : "Nessun giocatore ancora"));
+  const gNames = guestsOf(m); // V40
+  const nmEl = el("span", "oq-names" + (names.length || gNames.length ? "" : " none"));
+  if (names.length || gNames.length) [...names, ...gNames].forEach((n, i) => { if (i) nmEl.append(document.createTextNode(" · ")); nmEl.append(i < names.length ? document.createTextNode(n) : el("i", "oq-guest", n)); });
+  else nmEl.textContent = "Nessun giocatore ancora";
+  mid.append(nmEl);
   const miss = el("span", "oq-miss", `−${free}`);
   miss.title = `Mancano ${free} giocator${free === 1 ? "e" : "i"}`;
   const right = el("span", "oq-right");
@@ -2404,7 +2424,7 @@ const todoInput = () => todoForm().querySelector("#todo-input");
 let dfM = null; // V24: gruppo Promemoria del telefono
 function renderOpenList() {
   const today = fmt(new Date());
-  const open = state.upcoming.filter((m) => m.date >= today && m.players.length < 4)
+  const open = state.upcoming.filter((m) => m.date >= today && seats(m) < 4)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
   // REDESIGN v4: il numero = partite incomplete di oggi e domani + cose da fare aperte assegnate a me
   const nb = $("nav-open-badge");
@@ -2424,7 +2444,7 @@ function renderOpenList() {
   if (!isMobile()) { $("open-list").replaceChildren(); return; }
   if (oq.open && !open.some((m) => m.id === oq.open)) oq.open = null;
   const parts = [];
-  const free = open.reduce((n, m) => n + 4 - m.players.length, 0);
+  const free = open.reduce((n, m) => n + freeSeats(m), 0);
   const head = el("header", "oq-title");
   head.append(el("h2", "", "Da fare"));
   // REDESIGN v4: riga di stato «5 partite · 15 posti liberi · 3 da fare» (le cose da fare aperte del filtro attivo)
@@ -2476,7 +2496,7 @@ function renderOpenList() {
     const tl = trs.filter((t) => urgencyOf(t.date) === g); // V38
     if (!list.length && !tl.length) return;
     const grp = el("section", `oq-group g${g}`);
-    const gl = list.reduce((n, m) => n + 4 - m.players.length, 0);
+    const gl = list.reduce((n, m) => n + freeSeats(m), 0);
     const h = el("div", "oq-ghead");
     h.append(el("h3", "", URG_LABEL[g]));
     if (list.length) { h.append(el("span", "oq-gbadge", `−${gl}`)); h.lastChild.title = `${gl} post${gl === 1 ? "o libero" : "i liberi"}`; }
@@ -2602,7 +2622,7 @@ function dayColumn(date, ex = false) {
     const menuItems = [{ icon: "open_in_full", label: "Apri la vista del giorno", onClick: () => openDay(date) }];
     if (matches.length > 1) {
       menuItems.push({ icon: "unfold_more", label: "Apri/chiudi tutte le partite", onClick: () => {
-        const mk = (m) => `match:${m.id}${m.players.length >= 4 ? ":full" : ""}`; // stessa chiave di matchCard
+        const mk = (m) => `match:${m.id}${seats(m) >= 4 ? ":full" : ""}`; // stessa chiave di matchCard
         const anyOpen = matches.some((m) => isOpen(mk(m), true));
         matches.forEach((m) => openState.set(mk(m), !anyOpen));
         if (!anyOpen) openState.set(key, true);
@@ -2668,7 +2688,7 @@ function weekQueueBand(dates) {
   const ws2end = fmt(addDays(parse(dates[0]), 14));
   const byId = new Map();
   [...state.upcoming, ...state.matches].forEach((m) => byId.set(m.id, m)); // le ultime sovrascrivono: vince state.matches
-  const all = [...byId.values()].filter((m) => m.date >= todayStr && m.date >= ws1 && m.date < ws2end && m.players.length < 4)
+  const all = [...byId.values()].filter((m) => m.date >= todayStr && m.date >= ws1 && m.date < ws2end && seats(m) < 4)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
   // V38: allenamenti incompleti (oggi e giorno prima), nella stessa riga e in ordine con le partite; i conteggi di partite restano a parte
   const trs = openTrainings(todayStr).filter((t) => t.date >= ws1 && t.date < ws2end);
@@ -2687,7 +2707,7 @@ function weekQueueBand(dates) {
   const labelOf = (start) => start === todayWs ? "questa settimana" : start === fmt(addDays(parse(todayWs), 7)) ? "la prossima" : rangeShort(start);
   const sepOf = (start) => start === todayWs ? "Questa sett." : start === fmt(addDays(parse(todayWs), 7)) ? "Sett. prossima" : rangeShort(start);
   const band = el("div", "tl-queue");
-  const free = all.reduce((n, m) => n + 4 - m.players.length, 0);
+  const free = all.reduce((n, m) => n + freeSeats(m), 0);
   const h = el("div", "tlq-head");
   const sum = el("span", "tlq-sum");
   if (!all.length) sum.textContent = `Tutte complete, ${labelOf(ws1)} e ${labelOf(ws2)}`;
@@ -2719,7 +2739,7 @@ function weekQueueBand(dates) {
   };
   const pill = (m) => {
     if (m.kind === "training") return trPill(m); // V38
-    const d = parse(m.date), t = TYPES[m.type] || TYPES.X, miss = 4 - m.players.length;
+    const d = parse(m.date), t = TYPES[m.type] || TYPES.X, miss = freeSeats(m);
     const b = el("button", `tlq-pill g${urgencyOf(m.date)}` + (m.id === state.selectedMatchId ? " on" : ""));
     b.type = "button";
     b.setAttribute("aria-pressed", String(m.id === state.selectedMatchId));
@@ -3042,10 +3062,21 @@ function tlDayHead(date, list) {
   return hd;
 }
 
+// V40: riga ospite nel tabellone (PC): posto pieno ma neutro, nome in corsivo, «ospite», Collega e ×
+function tlGuestRow(m, nm) {
+  const r = el("div", "tl-slot guest");
+  r.title = `${nm} · ospite (non è tra i giocatori)`;
+  r.append(el("span", "tl-dot"), el("span", "tl-nm", nm), el("span", "tl-guest-tag", "ospite"));
+  const bx = el("span", "tl-guest-btns");
+  bx.append(guestLinkBtn(m, nm), guestRemoveBtn(m, nm));
+  r.append(bx);
+  r.addEventListener("click", (e) => { e.stopPropagation(); if (state.selectedMatchId !== m.id) selectMatch(m.id); });
+  return r;
+}
 // Partita nel tabellone: orario, tipo, i quattro posti (i contattati occupano i posti liberi "in attesa")
 function tlCard(m) {
   const t = TYPES[m.type] || TYPES.X;
-  const full = m.players.length >= 4;
+  const full = seats(m) >= 4;
   const sel = m.id === state.selectedMatchId;
   // passata e mai completata: neutra, non c'è più niente da organizzare
   const c = el("div", `tl-match ${full ? "full" : isGone(m) ? "gone" : "open"}${sel ? " sel" : ""}`);
@@ -3053,7 +3084,7 @@ function tlCard(m) {
   c.tabIndex = 0;
   c.setAttribute("role", "button");
   c.setAttribute("aria-pressed", String(sel));
-  c.setAttribute("aria-label", `${m.time}, partita ${t.adj}, ${full ? "completa" : `mancano ${4 - m.players.length}`}` +
+  c.setAttribute("aria-label", `${m.time}, partita ${t.adj}, ${full ? "completa" : `mancano ${freeSeats(m)}`}` +
     (m.contacted.length ? `, ${ctPending(m).length} contattati in attesa` + (ctNo(m).length ? `, ${ctNo(m).length} hanno detto no` : "") : "")); // V27
   const head = el("div", "tl-mh");
   // nelle colonne strette il tipo diventa una sigla (M, F, Mx): il nome intero resta nel suggerimento
@@ -3071,8 +3102,8 @@ function tlCard(m) {
   const due = m.date < todayStr && teamsComplete(m) && !win;
   if (due) { const w = icon("emoji_events", "tl-due"); w.title = "Giocata: chi ha vinto? Scegli nel pannello"; flags.append(w); }
   else if (full) { const ok = icon("check", "tl-ok"); ok.title = "Completa"; flags.append(ok); }
-  else flags.append(el("span", "tl-miss", `–${4 - m.players.length}`));
-  flags.lastChild.title ||= `Mancano ${4 - m.players.length} giocatori`;
+  else flags.append(el("span", "tl-miss", `–${freeSeats(m)}`));
+  flags.lastChild.title ||= `Mancano ${freeSeats(m)} giocatori`;
   head.append(flags);
   c.append(head);
 
@@ -3116,6 +3147,7 @@ function tlCard(m) {
     return r;
   };
   const slots = el("div", "tl-slots");
+  let leftSeats = freeSeats(m); // V40
   if (hasTeams(m)) {
     TEAMS.forEach((tm) => {
       const ids = teamIds(m, tm);
@@ -3123,18 +3155,20 @@ function tlCard(m) {
       ids.forEach((id) => pr.append(row(id, inMatch)));
       const have = new Set(ids.map((x) => state.players.get(x)?.sesso));
       const free = m.type === "X" ? ["M", "F"].filter((x) => !have.has(x)) : ["M", "M"].map(() => (m.type === "F" ? "F" : "M"));
-      for (let k = ids.length; k < 2; k++) pr.append(emptyRow(free[k - ids.length] || ""));
+      for (let k = ids.length; k < 2 && leftSeats > 0; k++, leftSeats--) pr.append(emptyRow(free[k - ids.length] || "")); // V40: gli ospiti occupano posti
       if (win === tm) { const w = icon("emoji_events", "tl-win"); w.title = `Ha vinto la coppia ${tm}`; pr.append(w); }
       slots.append(pr);
     });
     m.players.filter((id) => !m.teams[id]).forEach((id) => slots.append(row(id, inMatch)));
+    guestsOf(m).forEach((nm) => slots.append(tlGuestRow(m, nm))); // V40
   } else {
     m.players.forEach((id) => slots.append(row(id, inMatch)));
+    guestsOf(m).forEach((nm) => slots.append(tlGuestRow(m, nm))); // V40
     // posti liberi per sesso, come nel pannello: prima gli uomini che mancano, poi le donne
     const need = t.need || { M: 4, F: 0 };
     const cnt = (x) => m.players.filter((id) => state.players.get(id)?.sesso === x).length;
     const free = [...Array(Math.max(0, need.M - cnt("M"))).fill("M"), ...Array(Math.max(0, need.F - cnt("F"))).fill("F")];
-    for (let k = m.players.length; k < 4; k++) slots.append(emptyRow(free[k - m.players.length] || "")); // i posti restano liberi finché nessuno conferma
+    for (let k = m.players.length; k < m.players.length + freeSeats(m); k++) slots.append(emptyRow(free[k - m.players.length] || "")); // i posti restano liberi finché nessuno conferma
   }
   c.append(slots);
   // giocata e completa: risultato e voto di equilibrio in una riga, senza aprire il pannello
@@ -3298,10 +3332,10 @@ function renderCtx() {
 }
 
 // Partita passata che non è mai arrivata a 4: non è più "da completare"
-function isGone(m) { return m.players.length < 4 && m.date < todayStr; }
+function isGone(m) { return seats(m) < 4 && m.date < todayStr; }
 // Partite complete, da completare e passate incomplete (servono per giorno, settimana e striscia dei giorni)
 function matchCounts(matches) {
-  const todo = matches.filter((m) => m.players.length < 4 && !isGone(m)).length;
+  const todo = matches.filter((m) => seats(m) < 4 && !isGone(m)).length;
   const gone = matches.filter(isGone).length;
   return { total: matches.length, todo, gone };
 }
@@ -3376,7 +3410,7 @@ function openMatchSheet(m) {
   const t = TYPES[m.type] || TYPES.X;
   const d = fmtLong.format(parse(m.date));
   $("ms-title").textContent = `${d.charAt(0).toUpperCase()}${d.slice(1)} · ${m.time}`;
-  $("ms-sub").textContent = `${t.label} · ${m.players.length}/4`;
+  $("ms-sub").textContent = `${t.label} · ${seats(m)}/4`;
   const rows = [
     ["content_copy", "Copia", () => copyMatch(m)],
     ["sticky_note_2", m.nota ? "Nota" : "Aggiungi nota", () => openNoteDialog(m)],
@@ -3410,7 +3444,13 @@ function openSummary(m) {
   const box = el("div", "match-sum match-sum-open");
   const line = el("div", "ms-line");
   const ps = m.players.map((id) => state.players.get(id)).filter(Boolean);
-  line.append(el("span", "ms-names", ps.length ? ps.map((p) => shortName(p).trim()).join(", ") : "Nessun giocatore"));
+  const nmS = el("span", "ms-names");
+  [...ps.map((p) => shortName(p).trim()), ...guestsOf(m)].forEach((n, i) => { // V40: gli ospiti col nome scritto, in corsivo
+    if (i) nmS.append(document.createTextNode(", "));
+    nmS.append(i < ps.length ? document.createTextNode(n) : el("i", "ms-guest", n));
+  });
+  if (!nmS.childNodes.length) nmS.textContent = "Nessun giocatore";
+  line.append(nmS);
   box.append(line);
   if (m.contacted.length) { const l2 = el("div", "ms-line ms-ctline"); l2.append(el("span", "ms-ct", ctLabel(m))); box.append(l2); } // contattati su una seconda riga
   return box;
@@ -3462,6 +3502,7 @@ function matchSummary(m) {
   } else {
     const line = el("div", "ms-line");
     m.players.forEach((id, k) => { if (k) line.append(el("span", "ms-sep", "·")); line.append(nm(id)); });
+    guestsOf(m).forEach((g, k) => { if (m.players.length || k) line.append(el("span", "ms-sep", "·")); line.append(el("i", "ms-guest", g)); }); // V40
     box.append(line);
   }
   return box;
@@ -3469,7 +3510,7 @@ function matchSummary(m) {
 
 function matchCard(m, ex = false, detail = false) {
   const t = TYPES[m.type] || TYPES.X;
-  const full = m.players.length >= 4;
+  const full = seats(m) >= 4;
   // le complete hanno una chiave a parte: un "aperto" ricordato quando era ancora da completare non le tiene aperte
   const key = `${detail ? "d" : ex ? "x" : ""}match:${m.id}${full ? ":full" : ""}`;
   // V28: al telefono ogni partita si apre/chiude toccando la riga in alto (niente più selezione)
@@ -3506,7 +3547,7 @@ function matchCard(m, ex = false, detail = false) {
   const typeB = badge(`type-${m.type}`, "", "", `Partita ${t.adj}`);
   typeB.replaceChildren(el("span", "tl-full", t.label), el("span", "tl-short", t.short));
   // come nella settimana al PC: "–N" nel colore da organizzare, ✓ verde quando è completa
-  const miss = 4 - m.players.length;
+  const miss = freeSeats(m);
   pick.append(el("span", "match-time", m.time), typeB);
   // sta nell'angolo in alto a destra, dopo le azioni (vedi sotto)
   const status = full ? badge("cnt done", "check", "", "Completa") : badge("cnt miss", "", `–${miss}`, `Mancano ${miss} giocator${miss === 1 ? "e" : "i"}`);
@@ -3552,7 +3593,7 @@ function matchCard(m, ex = false, detail = false) {
   // passata e mai completata: lo si dice, invece di chiedere l'equilibrio di una partita che non c'è stata
   if (m.date < todayStr && !full) {
     const w = el("div", "match-warn");
-    w.append(icon("event_busy"), document.createTextNode(`Giocata incompleta: era ${m.players.length}/4`));
+    w.append(icon("event_busy"), document.createTextNode(`Giocata incompleta: era ${seats(m)}/4`));
     body.append(w);
   }
   if (played && teamsComplete(m)) body.append(scoreLine(m));
@@ -3674,7 +3715,7 @@ function teamsBox(m) {
   const un = unassigned(m);
   if (un.length) teams.append(unassignedBlock(m, un));
   // posti liberi divisi a turno tra le coppie che ne hanno bisogno
-  let free = Math.max(0, 4 - m.players.length);
+  let free = freeSeats(m);
   const slots = { A: 0, B: 0 };
   while (free > 0) {
     const t = TEAMS.filter((x) => teamIds(m, x).length + slots[x] < 2).sort((x, y) => (teamIds(m, x).length + slots[x]) - (teamIds(m, y).length + slots[y]))[0];
@@ -3686,6 +3727,11 @@ function teamsBox(m) {
     if (i === 1) teams.append(el("span", "sr-only", "contro"));
     teams.append(teamBlock(m, tm, slots[tm]));
   });
+  if (guestsOf(m).length) { // V40: gli ospiti non hanno coppia: riga a parte sotto le coppie
+    const gl = el("div", "team-guests");
+    guestsOf(m).forEach((nm) => gl.append(guestChip(m, nm)));
+    teams.append(gl);
+  }
   // era nel menu ⋮: ora sotto le coppie, come "Dividi in coppie" sotto l'elenco
   const b = el("button", "split-btn unsplit");
   b.type = "button";
@@ -3731,7 +3777,8 @@ function flatBox(m, t) {
     else missing.push(sx);
   });
   [...pool.M, ...pool.F].forEach((p) => box.append(matchChip(p, m)));
-  const miss = missRow(missing.slice(0, Math.max(0, 4 - m.players.length)), () => openPicker({ kind: "match", matchId: m.id }));
+  guestsOf(m).forEach((nm) => box.append(guestChip(m, nm))); // V40
+  const miss = missRow(missing.slice(0, freeSeats(m)), () => openPicker({ kind: "match", matchId: m.id }));
   if (miss) box.append(miss);
   if (m.players.length === 4) {
     const b = el("button", "split-btn");
@@ -4427,6 +4474,12 @@ function renderPlayers() {
     if (!ordered.length) list.replaceChildren();
     list.append(sec);
   }
+  // V40: PC con una partita selezionata: nome nuovo nella ricerca = «+ Aggiungi … come ospite»
+  const gn = sel && !isMobile() ? guestOffer(sel, $("player-search").value) : null;
+  if (gn) {
+    const gRow = guestAddRow(sel, gn, () => { $("player-search").value = ""; state.search = ""; renderPlayers(); });
+    if (!ordered.length && !ctArr.length) { list.replaceChildren(gRow); } else list.append(gRow);
+  }
   list.scrollTop = top;
   renderAZ(alpha && isMobile()); // PLAYERS v6
 }
@@ -5029,7 +5082,7 @@ function renderPlayerStats(p, box, { compact = false, dense = false, onAdd = nul
   const has = !!(h && h.n);
   const out = [];
   const since28 = fmt(addDays(new Date(), -28));
-  const recent = state.past.filter((m) => m.date >= since28 && m.players.length === 4 && m.players.includes(p.id)).length;
+  const recent = state.past.filter((m) => m.date >= since28 && seats(m) === 4 && m.players.includes(p.id)).length;
   const res = has ? (h.w || 0) + (h.l || 0) : 0;
   if (dense) { box.replaceChildren(...skDense(p, h, { has, recent, res, onFull })); return; } // V13: versione densa per il riquadro in colonna
   const tiles = el("div", "sk-tiles");
@@ -5163,7 +5216,7 @@ function skdOpenMatches(p) {
   const dates = weekDates(), tomorrow = fmt(addDays(parse(todayStr), 1));
   const fitRank = (m) => ({ yes: 0, unknown: 1, no: 2 })[habitFit(m, p)];
   const diff = (m) => { const l = matchLevel(m); return l === null || !hasLevel(p) ? 99 : Math.abs(l - Number(p.livello)); };
-  return allMatches().filter((m) => skdIsMatch(m) && dates.includes(m.date) && m.date >= todayStr && m.players.length < 4 && eligibleFor(m, p) && !awayOn(p, m.date))
+  return allMatches().filter((m) => skdIsMatch(m) && dates.includes(m.date) && m.date >= todayStr && seats(m) < 4 && eligibleFor(m, p) && !awayOn(p, m.date))
     .sort((a, b) => (a.date <= tomorrow ? 0 : 1) - (b.date <= tomorrow ? 0 : 1) || fitRank(a) - fitRank(b) || diff(a) - diff(b) || a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 }
 function skdMatchRow(p, m) {
@@ -5173,11 +5226,11 @@ function skdMatchRow(p, m) {
   main.type = "button"; main.dataset.fk = `m:${m.id}`;
   const lv = matchLevel(m), pl = hasLevel(p) ? Number(p.livello) : null;
   const dl = lv !== null && pl !== null ? lv - pl : 0;
-  main.title = `${skdDayTxt(m.date)} ${m.time} · ${TYPES[m.type].label} · ${m.players.length}/4 giocatori${lv !== null ? ` · livello medio ${lv.toFixed(1)}` : ""}${Math.abs(dl) > 0.75 ? (dl > 0 ? " · livello alto per lui" : " · livello basso per lui") : ""}`;
+  main.title = `${skdDayTxt(m.date)} ${m.time} · ${TYPES[m.type].label} · ${seats(m)}/4 giocatori${lv !== null ? ` · livello medio ${lv.toFixed(1)}` : ""}${Math.abs(dl) > 0.75 ? (dl > 0 ? " · livello alto per lui" : " · livello basso per lui") : ""}`;
   main.setAttribute("aria-label", `Mostra la partita di ${main.title}`);
   const l1 = el("span", "skd-ml1");
   l1.append(el("span", "skd-mt", `${DAY_NAMES[weekdayIdx(m.date)]} ${m.time} · ${skdTypeAbbr[m.type] || TYPES[m.type].label}`));
-  const miss = el("span", "skd-miss" + (urgent ? " urg" : ""), `−${4 - m.players.length}`); miss.title = `Mancano ${4 - m.players.length} giocatori`;
+  const miss = el("span", "skd-miss" + (urgent ? " urg" : ""), `−${freeSeats(m)}`); miss.title = `Mancano ${freeSeats(m)} giocatori`;
   l1.append(miss);
   const done = m.contacted.includes(p.id); // V22
   const declined = ctDeclined(m, p.id); // V27
@@ -5192,13 +5245,14 @@ function skdMatchRow(p, m) {
     l2.append(el("span", "skd-avg", `Ø ${lv.toFixed(1)}`));
     if (Math.abs(dl) > 0.75) { const ind = icon(dl > 0 ? "trending_up" : "trending_down", "skd-lvi"); ind.setAttribute("aria-label", dl > 0 ? "livello alto" : "livello basso"); l2.append(ind, el("span", "skd-lvt", dl > 0 ? "alto" : "basso")); }
   } else l2.append(el("span", "", "ancora vuota"));
-  if (pres.length) { // V22: chi è già in partita, «Cognome N.»
+  if (pres.length || guestsOf(m).length) { // V22: chi è già in partita, «Cognome N.» (V40: anche gli ospiti, in corsivo)
     const pr = el("span", "skd-pres"); pr.title = pres.map(fullName).join(", ");
     pres.forEach((q, i) => {
       if (i) pr.append(", ");
       const w = el("span", "skd-pn"); w.append(el("i", `skd-pd sex-${q.sesso}`), shortName(q).trim());
       pr.append(w);
     });
+    guestsOf(m).forEach((g, i) => { if (pres.length || i) pr.append(", "); pr.append(el("i", "skd-guest", g)); }); // V40
     l2.append(pr);
   }
   main.append(l1, l2);
@@ -6428,7 +6482,7 @@ function renderMatchMessage() {
   const parts = [];
   const sum = el("p", "tr-parse-sum");
   if (p.target) {
-    sum.append(icon("sync"), document.createTextNode(`C'è già: ${dayLabel(p.date).toLowerCase()} alle ${p.target.time}, ${p.target.players.length}/4. Salvando si aggiorna.`));
+    sum.append(icon("sync"), document.createTextNode(`C'è già: ${dayLabel(p.date).toLowerCase()} alle ${p.target.time}, ${seats(p.target)}/4. Salvando si aggiorna.`));
   } else {
     sum.append(icon("add_circle"), document.createTextNode(`Partita nuova: ${dayLabel(p.date).toLowerCase()}${p.time ? ` alle ${p.time}` : ""}, ${p.final.length}/4.`));
   }
@@ -7201,6 +7255,10 @@ function dfData() {
   allTrainings().filter((t) => t.lesson && t.date >= todayStr)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
     .forEach((t) => lessonUnknown(t).forEach((nm) => autos.push({ kind: "auto", t, nm })));
+  // V40: ospiti delle partite da oggi in poi (spariscono dopo la data, o se si collegano / si tolgono / si «lasciano ospiti»)
+  allMatches().filter((m) => m.date >= todayStr && !isTraining(m))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
+    .forEach((m) => guestsOf(m).filter((nm) => !(m.guestsOk || []).includes(nm)).forEach((nm) => autos.push({ kind: "auto", guest: true, t: m, nm })));
   const open = state.todos.filter((t) => isOpen(t) && keep(t));
   const mineT = open.filter((t) => ass(t).includes(me)).map((t) => ({ kind: "todo", t }));
   const restT = open.filter((t) => !ass(t).includes(me)).map((t) => ({ kind: "todo", t }));
@@ -7312,6 +7370,24 @@ function dfStartEdit(li, t, pc = true) {
   if (!pc) setTimeout(() => { if (li.isConnected) li.scrollIntoView({ block: "center", behavior: "smooth" }); }, 120); // V24: la riga sopra la tastiera
 }
 function dfRow(r, pc) {
+  if (r.kind === "auto" && r.guest) { // V40: «Ospite da collegare: Mario Rossi» · Partita sab 12 · 18:00; «Lascia ospite» = resta com'è
+    const row = el("div", "df-row auto guest");
+    const open = el("button", "df-guest-open");
+    open.type = "button";
+    const lead = el("span", "df-lead");
+    lead.append(icon("person_search"));
+    const txt = el("span", "df-text");
+    txt.append(el("span", "df-main", `Ospite da collegare: ${r.nm}`), el("span", "df-sub", `Partita ${guestWhen(r.t).toLowerCase()}`));
+    open.append(lead, txt);
+    open.title = `Collega «${r.nm}» a un giocatore o crealo`;
+    open.addEventListener("click", () => openGuestLink(r.t, r.nm));
+    const keep = el("button", "df-guest-keep", "Lascia ospite");
+    keep.type = "button";
+    keep.title = `Va bene così: «${r.nm}» resta ospite e il promemoria sparisce`;
+    keep.addEventListener("click", () => keepGuest(r.t, r.nm));
+    row.append(open, keep);
+    return row;
+  }
   if (r.kind === "auto") {
     const b = el("button", "df-row auto");
     b.type = "button";
@@ -8257,6 +8333,15 @@ function pkLunchFree(p, m) {
   return ws.some(winLunch) && winsFit(ws, toMin(m.time));
 }
 $("picker-search").addEventListener("input", () => renderPicker());
+// V40: Invio con 0 risultati = aggiungi quel nome come ospite
+$("picker-search").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing || !pickerCtx || pickerCtx.kind !== "match") return;
+  e.preventDefault();
+  const m = pickerCtx.matchId ? matchById(pickerCtx.matchId) : null;
+  const nm = guestOffer(m, e.target.value);
+  if (!nm || pickerCandidates().arr.length) return;
+  $("picker-list").querySelector(".guest-add")?.click();
+});
 $("picker-done").addEventListener("click", () => picker.close());
 picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); });
 
@@ -8324,7 +8409,7 @@ const pkPlaysOn = (p, date) => (p.giorni || []).includes(weekdayIdx(date)) || lu
 function pkNeed(c, m) {
   if (!m || c.kind === "avail") return null;
   const n = neededSide(m, c.team || null);
-  if (n || c.team || m.players.length >= 4) return n;
+  if (n || c.team || seats(m) >= 4) return n;
   const ps = m.players.map((id) => state.players.get(id)).filter(Boolean);
   const d = ps.filter((p) => p.lato === "D").length, s = ps.filter((p) => p.lato === "S").length;
   return d >= 2 && s < 2 ? "S" : s >= 2 && d < 2 ? "D" : null;
@@ -8389,6 +8474,7 @@ function pkBox(c, m) {
     return t;
   };
   const pl = el("div", "pk-pl");
+  const gTok = (nm) => { const t = el("span", "pk-p guest"); t.title = "Ospite"; t.append(el("span", "pk-dot"), el("span", "pk-pn", nm), el("span", "guest-tag", "ospite")); return t; }; // V40
   const byId = (ids) => ids.map((id) => state.players.get(id)).filter(Boolean);
   if (hasTeams(m)) {
     TEAMS.forEach((tm) => {
@@ -8404,15 +8490,17 @@ function pkBox(c, m) {
   } else {
     const row = el("div", "pk-row");
     byId(m.players).forEach((p) => row.append(tok(p)));
+    guestsOf(m).forEach((g) => row.append(gTok(g))); // V40
     pl.append(row);
   }
-  if (!m.players.length) pl.replaceChildren(el("div", "pk-none", "Ancora nessun giocatore"));
+  if (hasTeams(m) && guestsOf(m).length) { const row = el("div", "pk-row"); guestsOf(m).forEach((g) => row.append(gTok(g))); pl.append(row); } // V40
+  if (!m.players.length && !guestsOf(m).length) pl.replaceChildren(el("div", "pk-none", "Ancora nessun giocatore"));
   box.append(pl);
   const facts = el("div", "pk-facts");
   const lv = matchLevel(m);
   if (lv !== null) facts.append(el("span", "pk-f", `Livello medio ${lv.toFixed(1)}`));
   const need = pkNeed(c, m);
-  if (need && m.players.length < 4) facts.append(el("span", "pk-f pk-need", c.team || hasTeams(m) ? `Manca un ${need === "S" ? "SX" : "DX"}` : `Serve un ${need === "S" ? "SX" : "DX"}`));
+  if (need && seats(m) < 4) facts.append(el("span", "pk-f pk-need", c.team || hasTeams(m) ? `Manca un ${need === "S" ? "SX" : "DX"}` : `Serve un ${need === "S" ? "SX" : "DX"}`));
   if (c.team) {
     const mate = byId(teamIds(m, c.team))[0];
     facts.append(el("span", "pk-f", mate ? `Coppia ${c.team} con ${shortName(mate).trim()}` : `Coppia ${c.team}`));
@@ -8462,12 +8550,12 @@ function renderPicker() {
   const dayTxt = capFirst(fmtLong.format(parse(date)));
   if (c.kind === "match") {
     $("picker-title").textContent = `Partita ${m.time} · ${TYPES[m.type].label}`;
-    const free = 4 - m.players.length;
-    $("picker-sub").textContent = `${dayTxt} · ${m.players.length}/4` + (free > 0 ? ` · manca ${free}` : "");
+    const free = freeSeats(m);
+    $("picker-sub").textContent = `${dayTxt} · ${seats(m)}/4` + (free > 0 ? ` · manca ${free}` : "");
   } else if (c.kind === "contacted") {
     $("picker-title").textContent = "Aggiungi ai contattati";
-    const free = 4 - m.players.length;
-    $("picker-sub").textContent = `${dayTxt} · partita ${m.time} ${TYPES[m.type].adj} · ${m.players.length}/4` + (free > 0 ? ` · manca ${free}` : "");
+    const free = freeSeats(m);
+    $("picker-sub").textContent = `${dayTxt} · partita ${m.time} ${TYPES[m.type].adj} · ${seats(m)}/4` + (free > 0 ? ` · manca ${free}` : "");
   } else {
     $("picker-title").textContent = c.status === "available" ? "Aggiungi ai disponibili" : "Aggiungi agli indisponibili";
     $("picker-sub").textContent = dayTxt;
@@ -8489,7 +8577,7 @@ function renderPicker() {
   if (lvr) pill("lvl", `Livello ${lvr[0].toFixed(1)}–${lvr[1].toFixed(1)}`, "Solo giocatori con il livello medio della partita più o meno 1");
   if (m && c.kind !== "avail" && pkTouchesLunch(m)) pill("lunch", "A pranzo", "Solo chi è libero a pranzo, 13–15, quel giorno"); // V37b
   pill("day", `Gioca ${pkDayThe(date)}`, `Solo chi di solito gioca ${pkDayThe(date)} o ha detto di esserci`);
-  if (need && (c.kind === "match" || c.kind === "contacted") && m.players.length < 4) pill("side", `Lato ${need === "S" ? "SX" : "DX"}`, `Solo chi gioca a ${SIDE_NAME[need]} (o su entrambi i lati, o si adatta)`);
+  if (need && (c.kind === "match" || c.kind === "contacted") && seats(m) < 4) pill("side", `Lato ${need === "S" ? "SX" : "DX"}`, `Solo chi gioca a ${SIDE_NAME[need]} (o su entrambi i lati, o si adatta)`);
   $("picker-pills").hidden = !pills.length;
   $("picker-pills").replaceChildren(...pills);
 
@@ -8523,7 +8611,14 @@ function renderPicker() {
     return sec;
   });
   const empty = el("div", "empty", state.players.size ? "Nessun giocatore disponibile con questi filtri" : "Nessun giocatore: aggiungine uno dalla sezione Giocatori");
-  $("picker-list").replaceChildren(...(secs.length ? secs : [empty]));
+  // V40: nome nuovo nella ricerca = «+ Aggiungi … come ospite» (in cima se non c'è nessun risultato, in fondo se ce ne sono di simili)
+  const gn = c.kind === "match" ? guestOffer(m, $("picker-search").value) : null;
+  const gRow = gn ? guestAddRow(m, gn, () => {
+    $("picker-search").value = "";
+    if (seats(m) + 1 >= 4) picker.close(); else { renderPicker(); $("picker-list").scrollTop = 0; $("picker-search").focus(); }
+  }) : null;
+  const none = !secs.length;
+  $("picker-list").replaceChildren(...(gRow && none ? [gRow] : none ? [empty] : gRow ? [...secs, gRow] : secs));
 }
 
 // V28: riga uguale a quelle della scheda Giocatori (iniziali, nome, affinità/preferito, lato, livello; sotto lo stato in un solo colore)
@@ -8608,7 +8703,7 @@ async function pickPlayer(p) {
   // (conto sui dati di prima più questo giocatore: l'aggiornamento dal database può arrivare dopo)
   if (c.kind === "match" && m) {
     const inTeam = new Set(c.team ? [...teamIds(m, c.team), p.id] : []);
-    if (new Set([...m.players, p.id]).size >= 4 || inTeam.size >= 2) picker.close();
+    if (new Set([...m.players, p.id]).size + guestsOf(m).length >= 4 || inTeam.size >= 2) picker.close();
   }
   return true;
 }
@@ -8824,6 +8919,140 @@ function ptSuggest(nm, t) {
     return { p, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.p.cognome.localeCompare(b.p.cognome, "it")).slice(0, 4).map((x) => x.p);
 }
+
+/* ------------------------------------------------------------------ *
+ *  V40: ospiti nelle partite. Un nome scritto nella ricerca che non è tra i giocatori si mette subito nella partita
+ *  (m.guests: testo come scritto). Occupa un posto (seats), non è un giocatore: niente livello, lato, sesso, statistiche.
+ *  Si collega o si crea il giocatore dopo, con lo stesso flusso dei nomi non trovati delle lezioni.
+ * ------------------------------------------------------------------ */
+const cleanGuest = (s) => capWords(String(s || "").trim().replace(/\s+/g, " "));
+const guestKey = (s) => ptNorm(s).split(" ").filter(Boolean).sort().join(" ");
+// il testo cercato (≥ 2 lettere) non è esattamente un giocatore e c'è un posto libero: restituisce il nome da proporre come ospite
+function guestOffer(m, raw) {
+  if (!m || m.kind === "training") return null;
+  const nm = cleanGuest(raw);
+  if (nm.replace(/\s/g, "").length < 2 || seats(m) >= 4) return null;
+  const k = guestKey(nm);
+  if ([...state.players.values()].some((p) => guestKey(`${p.nome} ${p.cognome}`) === k)) return null;
+  if (guestsOf(m).some((g) => guestKey(g) === k)) return null;
+  return nm;
+}
+async function addGuest(m, raw) {
+  const cur = matchById(m.id) || m;
+  const nm = cleanGuest(raw);
+  if (!nm) return false;
+  if (seats(cur) >= 4) { toast("La partita è già completa"); return false; }
+  if (!(await run(() => updateDoc(matchRef(m.id), { guests: arrayUnion(nm), updatedAt: serverTimestamp() })))) return false;
+  undoToast(`${nm} aggiunto come ospite`, async () => {
+    if (!matchById(m.id)) throw new Error("la partita non c'è più");
+    await updateDoc(matchRef(m.id), { guests: arrayRemove(nm) });
+  });
+  return true;
+}
+async function removeGuest(m, nm) {
+  if (!(await run(() => updateDoc(matchRef(m.id), { guests: arrayRemove(nm), guestsOk: arrayRemove(nm), updatedAt: serverTimestamp() })))) return;
+  undoToast(`${nm} tolto dalla partita delle ${m.time}`, async () => {
+    const cur = matchById(m.id);
+    if (!cur) throw new Error("la partita non c'è più");
+    if (seats(cur) >= 4) throw new Error("nel frattempo la partita è stata completata");
+    await updateDoc(matchRef(m.id), { guests: arrayUnion(nm) });
+  });
+}
+// «Lascia ospite»: la riga nei promemoria non compare più
+async function keepGuest(m, nm) {
+  if (!(await run(() => updateDoc(matchRef(m.id), { guestsOk: arrayUnion(nm) })))) return;
+  undoToast(`${nm} resta ospite`, async () => { await updateDoc(matchRef(m.id), { guestsOk: arrayRemove(nm) }); });
+}
+// riga «+ Aggiungi «Mario Rossi» come ospite» (foglio Manca N e colonna Giocatori)
+function guestAddRow(m, nm, after) {
+  const b = el("button", "guest-add");
+  b.type = "button";
+  const tx = el("span", "ga-txt");
+  tx.append(document.createTextNode("Aggiungi "), el("strong", "", `«${nm}»`), document.createTextNode(" come ospite"));
+  b.append(icon("person_add"), tx);
+  b.title = "Lo metti subito nella partita, senza scheda: lo colleghi a un giocatore più tardi";
+  b.addEventListener("click", async () => { b.disabled = true; if (await addGuest(m, nm)) after(); else b.disabled = false; });
+  return b;
+}
+function guestLinkBtn(m, nm, labelled = false) {
+  const b = el("button", "guest-link" + (labelled ? " lab" : " icon-btn sm"));
+  b.type = "button";
+  b.title = `Collega «${nm}» a un giocatore o crealo`;
+  b.setAttribute("aria-label", `Collega ${nm} a un giocatore`);
+  b.append(icon("link"));
+  if (labelled) b.append(el("span", "", "Collega"));
+  b.addEventListener("click", (e) => { e.stopPropagation(); openGuestLink(m, nm); });
+  return b;
+}
+const guestRemoveBtn = (m, nm) => iconBtn("close", `Togli ${nm} dalla partita`, () => removeGuest(m, nm), "sm guest-rm");
+// riga ospite nell'elenco della partita (telefono e pannello PC)
+function guestChip(m, nm) {
+  const c = el("div", "chip guest");
+  c.title = `${nm} · ospite: non è tra i giocatori`;
+  c.append(el("span", "chip-name", nm), el("span", "guest-tag", "ospite"), guestLinkBtn(m, nm, true), guestRemoveBtn(m, nm));
+  return c;
+}
+const guestWhen = (m) => { const d = parse(m.date); return `${relDay(m.date) || `${fmtWeekday.format(d).replace(".", "")} ${d.getDate()}`} · ${m.time}`; };
+// ospite collegato a un giocatore (o appena creato): il posto resta lo stesso
+async function linkGuest(m, nm, pid) {
+  const ok = await run(() => updateDoc(matchRef(m.id), { players: arrayUnion(pid), guests: arrayRemove(nm), guestsOk: arrayRemove(nm), updatedAt: serverTimestamp() }));
+  if (ok) { const p = state.players.get(pid); toast(`${p ? fullName(p) : nm} collegato: non è più un ospite`, 3000); }
+  return ok;
+}
+function newPlayerForGuest(m, nm) {
+  const w = cleanGuest(nm).split(" ");
+  const prefill = { nome: w[0] || "", cognome: w.slice(1).join(" ") };
+  openPlayerDialog(null, prefill, async (pid) => {
+    if (!(await linkGuest(m, nm, pid))) return;
+    const p = state.players.get(pid);
+    toast(`${p ? fullName(p) : nm} creato e messo nella partita delle ${m.time}`, 2500);
+  });
+  const f = $("player-form");
+  (prefill.cognome ? f.elements.sesso : f.elements.cognome).focus();
+}
+// foglio «Collega»: giocatori simili (ptSuggest), ricerca nell'elenco, «Crea giocatore»
+function openGuestLink(m, nm) {
+  const dlg = $("guest-dialog");
+  $("gd-title").textContent = nm;
+  $("gd-sub").textContent = `Ospite · Partita ${guestWhen(m)}`;
+  const body = $("gd-body");
+  const taken = new Set(m.players);
+  const pickRow = (p) => {
+    const b = el("button", `gd-row sex-${p.sesso}`);
+    b.type = "button";
+    b.append(el("span", "gd-av", ((p.nome || "").charAt(0) + (p.cognome || "").charAt(0)).toUpperCase()), el("span", "gd-nm", `${p.cognome} ${p.nome}`),
+      el("span", "chip-level", fmtLevel(p.livello)), icon("link", "gd-go"));
+    b.title = `«${nm}» è ${fullName(p)}`;
+    b.addEventListener("click", async () => { dlg.close(); await linkGuest(m, nm, p.id); });
+    return b;
+  };
+  const sug = ptSuggest(nm, m);
+  const sec = el("div", "gd-sec");
+  sec.append(el("div", "gd-h", sug.length ? "È uno di questi?" : "Nessun giocatore simile"));
+  const list = el("div", "gd-list");
+  sug.forEach((p) => list.append(pickRow(p)));
+  sec.append(list);
+  const sr = el("label", "gd-search");
+  const inp = el("input");
+  inp.type = "search"; inp.placeholder = "Cerca nell'elenco…"; inp.autocomplete = "off"; inp.setAttribute("aria-label", "Cerca nell'elenco dei giocatori");
+  sr.append(icon("search"), inp);
+  const res = el("div", "gd-list gd-res");
+  inp.addEventListener("input", () => {
+    const q = ptNorm(inp.value);
+    const hits = q.length < 2 ? [] : [...state.players.values()].filter((p) => !taken.has(p.id) && ptNorm(`${p.nome} ${p.cognome}`).includes(q)).sort(byName).slice(0, 5);
+    res.replaceChildren(...hits.map(pickRow));
+  });
+  const nw = el("button", "gd-row gd-new");
+  nw.type = "button";
+  nw.append(icon("person_add"), el("span", "gd-nm", `Crea giocatore «${nm}»`), icon("chevron_right", "gd-go"));
+  nw.addEventListener("click", () => { dlg.close(); newPlayerForGuest(m, nm); });
+  const cl = el("button", "gd-close tonal", "Chiudi");
+  cl.type = "button";
+  cl.addEventListener("click", () => dlg.close());
+  body.replaceChildren(sec, sr, res, nw, cl);
+  if (!dlg.open) dlg.showModal();
+}
+$("guest-dialog").addEventListener("click", (e) => { if (e.target === $("guest-dialog")) $("guest-dialog").close(); });
 
 // Lezione nella vista del giorno: una riga (orario, allenatore, tipo, allievi).
 // Serve a sapere chi si allena e non va chiamato: niente colori forti, le partite restano in primo piano
@@ -9915,7 +10144,7 @@ function agMatches(date) {
   });
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }
-const agIsOpen = (m) => m.date >= todayStr && m.players.length < 4;
+const agIsOpen = (m) => m.date >= todayStr && seats(m) < 4;
 const agOpenList = (date) => agMatches(date).filter(agIsOpen);
 // intervallo [inizio, fine) in minuti: partita 90', lezione 60', allenamento fino all'ora di fine (90' se manca)
 function agSpan(x) {
@@ -9985,7 +10214,7 @@ function agFreeSexes(m) {
   const cnt = sexCount(m.players);
   const free = [...Array(Math.max(0, need.M - cnt.M)).fill("M"), ...Array(Math.max(0, need.F - cnt.F)).fill("F")];
   const out = [];
-  for (let k = m.players.length; k < 4; k++) out.push(free[k - m.players.length] || "");
+  for (let k = 0; k < freeSeats(m); k++) out.push(free[k] || ""); // V40: gli ospiti occupano posti
   return out;
 }
 // V25: i giocatori che possono entrare in una partita, in ordine di adattamento:
@@ -10013,6 +10242,14 @@ function agRanked(m, withContacted = false) {
 const agLiberiTitle = (m) => `Liberi alle ${m.time}`;
 const agTypeFor = (m) => `la ${(TYPES[m.type] || TYPES.X).label}`;
 
+// V40: ospite nell'agenda del giorno: posto pieno e neutro, Collega e ×
+function agGuestRow(m, nm) {
+  const r = el("div", "ag-p guest present");
+  r.setAttribute("role", "listitem");
+  r.title = `${nm} · ospite: non è tra i giocatori`;
+  r.append(el("span", "ag-d"), el("span", "ag-nm", nm), el("span", "guest-tag", "ospite"), guestLinkBtn(m, nm), guestRemoveBtn(m, nm));
+  return r;
+}
 // V25: riga di un giocatore (presente, contattato o suggerito); drag e clic come nelle schede della settimana
 function agPlayerRow(p, m, kind, extra = {}) {
   const r = el("div", `ag-p sex-${p.sesso} ${kind}`);
@@ -10089,7 +10326,7 @@ function agMatchActs(m) {
   return acts;
 }
 const agMissBadge = (m) => {
-  const miss = 4 - m.players.length, soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1));
+  const miss = freeSeats(m), soon = m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1));
   const b = el("span", "ag-miss" + (soon ? " urg" : ""), `−${miss}`);
   b.title = `Mancano ${miss} giocator${miss === 1 ? "e" : "i"}`;
   return b;
@@ -10105,7 +10342,7 @@ function agCard(m) {
   const sel = m.id === state.selectedMatchId;
   const card = el("li", "ag-card" + (sel ? " sel" : "") + (m.date === todayStr || m.date === fmt(addDays(parse(todayStr), 1)) ? " urg" : ""));
   card.dataset.id = m.id;
-  card.setAttribute("aria-label", `${m.time}, partita ${t.adj}, mancano ${4 - m.players.length}${sel ? ", selezionata" : ""}`);
+  card.setAttribute("aria-label", `${m.time}, partita ${t.adj}, mancano ${freeSeats(m)}${sel ? ", selezionata" : ""}`);
   if (sel) card.setAttribute("aria-current", "true");
   // riga 1: ora, tipo, livello medio, mancanti, azioni
   const h = el("div", "ag-h");
@@ -10117,9 +10354,9 @@ function agCard(m) {
   const cols = el("div", "ag-cols");
   const left = el("div", "ag-left");
   // riga 2: presenti e posti mancanti
-  const seats = el("div", "ag-seats");
-  seats.setAttribute("role", "list");
-  seats.setAttribute("aria-label", "Giocatori presenti e posti liberi");
+  const seatBox = el("div", "ag-seats"); // V40: non «seats», c'è la funzione
+  seatBox.setAttribute("role", "list");
+  seatBox.setAttribute("aria-label", "Giocatori presenti e posti liberi");
   m.players.forEach((id) => {
     const p = state.players.get(id);
     if (!p) return;
@@ -10129,8 +10366,9 @@ function agCard(m) {
     const tm = m.teams && m.teams[id];
     if (tm) r.querySelector(".ag-nm").append(el("span", "ag-team", tm));
     r.append(iconBtn("close", `Togli ${fullName(p)} dalla partita`, () => removeFromMatch(m, id), "sm rm-btn ag-rm"));
-    seats.append(r);
+    seatBox.append(r);
   });
+  guestsOf(m).forEach((nm) => seatBox.append(agGuestRow(m, nm))); // V40
   agFreeSexes(m).forEach((sx) => {
     const b = el("button", `ag-seat${sx ? " sex-" + sx : ""}`);
     b.type = "button";
@@ -10140,9 +10378,9 @@ function agCard(m) {
     if (sx) b.append(el("span", "ag-sx", sx === "F" ? "♀" : "♂"));
     b.append(el("span", "", lab));
     b.addEventListener("click", (e) => { e.stopPropagation(); openPicker({ kind: "match", matchId: m.id }); });
-    seats.append(b);
+    seatBox.append(b);
   });
-  left.append(seats);
+  left.append(seatBox);
   // riga 3: contattati con lo stato
   left.append(agContacted(m));
   if (m.nota) {
@@ -10262,27 +10500,28 @@ function agRest(date, matches, past) {
     li.classList.add("ovl");
     return o;
   };
-  const dotsLine = (ps) => {
+  const dotsLine = (ps, gs = []) => {
     const line = el("span", "ag-rr-names");
     ps.forEach((p, i) => { const s = el("span", "ag-rr-n"); s.append(el("i", `ag-d sex-${p.sesso}`), shortName(p).trim()); line.append(s); });
+    gs.forEach((g) => { const s = el("span", "ag-rr-n guest"); s.append(el("i", "ag-d"), el("i", "ag-rr-gn", g)); line.append(s); }); // V40: ospite, cerchio vuoto e corsivo
     return line;
   };
   items.forEach((x) => {
     if (x.k === "m") {
       const m = x.x, t = TYPES[m.type] || TYPES.X;
-      const full = m.players.length >= 4, isOpenM = agIsOpen(m);
+      const full = seats(m) >= 4, isOpenM = agIsOpen(m);
       const li = el("li", "ag-rr " + (full ? "full" : isOpenM ? "open" : "gone") + (sel && sel.id === m.id ? " sel" : ""));
       li.dataset.rid = m.id;
       const b = el("button", "ag-rr-main"); b.type = "button";
       const l1 = el("span", "ag-rr-l1");
       l1.append(el("b", "ag-rr-t", m.time), el("span", "ag-rr-ty", t.short));
       if (full) { const ok = icon("check", "ag-ok"); ok.setAttribute("aria-label", "completa"); l1.append(ok); }
-      else if (isOpenM) { l1.append(el("span", "ag-rr-miss", `−${4 - m.players.length}`)); const w = el("span", "ag-where"); w.append(el("span", "ag-where-l", " (a sinistra)"), el("span", "ag-where-s", " (sopra)")); l1.append(w); }
-      else l1.append(el("span", "ag-rr-gone", `incompleta ${m.players.length}/4`));
+      else if (isOpenM) { l1.append(el("span", "ag-rr-miss", `−${freeSeats(m)}`)); const w = el("span", "ag-where"); w.append(el("span", "ag-where-l", " (a sinistra)"), el("span", "ag-where-s", " (sopra)")); l1.append(w); }
+      else l1.append(el("span", "ag-rr-gone", `incompleta ${seats(m)}/4`));
       const o = ovlMark(li, x); if (o) l1.append(o);
       b.append(l1);
       const ps = names(m.players);
-      if (ps.length && (full || past)) b.append(dotsLine(ps));
+      if ((ps.length || guestsOf(m).length) && (full || past)) b.append(dotsLine(ps, guestsOf(m)));
       if (past) {
         const res = [];
         if ((m.sets || []).length) res.push(m.sets.map((s) => `${s.a}-${s.b}`).join(" "));
@@ -10301,6 +10540,7 @@ function agRest(date, matches, past) {
           det.append(top);
           const grid = el("div", "ag-det-list"); grid.setAttribute("role", "list");
           ps.forEach((p) => { const r = agPlayerRow(p, m, "present"); r.setAttribute("role", "listitem"); r.append(iconBtn("close", `Togli ${fullName(p)} dalla partita`, () => removeFromMatch(m, p.id), "sm rm-btn ag-rm")); grid.append(r); });
+          guestsOf(m).forEach((nm) => grid.append(agGuestRow(m, nm))); // V40
           det.append(grid);
           li.append(det);
         }
@@ -10375,7 +10615,7 @@ function agSummary(date, matches) {
   const s = el("p", "ag-sum");
   const past = date < todayStr;
   const open = matches.filter(agIsOpen);
-  const free = open.reduce((n, m) => n + 4 - m.players.length, 0);
+  const free = open.reduce((n, m) => n + freeSeats(m), 0);
   if (past) { s.append("Giornata passata"); if (matches.length) s.append(` · ${matches.length} partit${matches.length === 1 ? "a" : "e"}`); return s; }
   if (!matches.length) { s.append("Nessuna partita"); return s; }
   s.append(`${matches.length} partit${matches.length === 1 ? "a" : "e"} · `);
@@ -10466,7 +10706,7 @@ function agRender() {
   if (agAutoNext) {
     const m = agMatches(date).find((x) => x.id === agAutoNext);
     if (!m) agAutoNext = null;
-    else if (m.players.length >= 4) {
+    else if (seats(m) >= 4) {
       const open = agOpenList(date);
       const nxt = open.find((x) => x.time > m.time) || open[0] || null;
       if (state.selectedMatchId === m.id) state.selectedMatchId = nxt ? nxt.id : null;
