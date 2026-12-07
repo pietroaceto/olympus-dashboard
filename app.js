@@ -2369,6 +2369,28 @@ function queueRow(m) {
   item.dataset.id = m.id;
   return item;
 }
+// V38: riga di un allenamento incompleto in «Da fare» (telefono): fondo tinto della squadra, tocco = apre l'allenamento
+function trainingQueueRow(t) {
+  const { sq, ps, count, d, label } = trainingInfo(t);
+  const g = urgencyOf(t.date);
+  const item = el("div", "oq-item oq-tr-item");
+  const row = el("button", "oq-row oq-tr" + (t.ghost ? " ghost" : ""));
+  row.type = "button";
+  if (sq) item.style.setProperty("--squad", sq.color);
+  const when = el("span", "oq-when");
+  when.append(el("b", "oq-time", t.time), el("span", "oq-day", g <= 1 ? fmtWdShort.format(d).replace(".", "") : `${fmtWdShort.format(d).replace(".", "")} ${d.getDate()}`));
+  const mid = el("span", "oq-mid");
+  const top = el("span", "oq-trname");
+  top.append(icon("exercise"), el("span", "", sq ? sq.name : "Allenamento"));
+  mid.append(top, el("span", "oq-names" + (t.ghost ? " none" : ""), t.ghost ? "Chi si allena?" : ps.map((p) => p.cognome).join(" · ")));
+  const right = el("span", "oq-right oq-trcount", count);
+  row.setAttribute("aria-label", `${label}. Tocca per ${t.ghost ? "scegliere chi si allena" : "completare l'allenamento"}`);
+  row.append(when, mid, right);
+  row.addEventListener("click", () => openTrainingOf(t));
+  item.append(row);
+  item.dataset.id = t.id;
+  return item;
+}
 // V24: il campo può essere fuori dal documento mentre un gruppo è in costruzione: si tiene il riferimento
 let _todoForm = null;
 const todoForm = () => _todoForm || (_todoForm = document.getElementById("todo-form"));
@@ -2381,7 +2403,8 @@ function renderOpenList() {
   // REDESIGN v4: il numero = partite incomplete di oggi e domani + cose da fare aperte assegnate a me
   const nb = $("nav-open-badge");
   const dfd = dfData();
-  const badgeN = open.filter((m) => urgencyOf(m.date) <= 1).length + dfd.mineAssigned;
+  const trs = openTrainings(today); // V38: allenamenti incompleti di oggi / domani (lunedì se domani è domenica)
+  const badgeN = open.filter((m) => urgencyOf(m.date) <= 1).length + trs.length + dfd.mineAssigned; // V38
   nb.hidden = !badgeN;
   nb.textContent = String(badgeN);
   nb.setAttribute("aria-label", `${badgeN} da completare`);
@@ -2400,8 +2423,9 @@ function renderOpenList() {
   // REDESIGN v4: riga di stato «5 partite · 15 posti liberi · 3 da fare» (le cose da fare aperte del filtro attivo)
   const sumBits = [];
   if (open.length) sumBits.push(`${open.length} partit${open.length === 1 ? "a" : "e"}`, `${free} post${free === 1 ? "o libero" : "i liberi"}`);
+  if (trs.length) sumBits.push(`${trs.length} allenament${trs.length === 1 ? "o" : "i"}`); // V38
   if (dfd.count) sumBits.push(`${dfd.count} promemoria`);
-  const allClear = !open.length && !dfd.totalOpen;
+  const allClear = !open.length && !trs.length && !dfd.totalOpen; // V38
   head.append(el("p", "oq-sum", sumBits.length ? sumBits.join(" · ") : "Tutto organizzato"));
   parts.push(head);
   if (allClear) {
@@ -2430,15 +2454,19 @@ function renderOpenList() {
   order.forEach((g) => {
     if (g === "df") { parts.push(dfGroup()); return; }
     const list = open.filter((m) => urgencyOf(m.date) === g);
-    if (!list.length) return;
+    const tl = trs.filter((t) => urgencyOf(t.date) === g); // V38
+    if (!list.length && !tl.length) return;
     const grp = el("section", `oq-group g${g}`);
     const gl = list.reduce((n, m) => n + 4 - m.players.length, 0);
     const h = el("div", "oq-ghead");
-    h.append(el("h3", "", URG_LABEL[g]), el("span", "oq-gbadge", `−${gl}`));
-    h.lastChild.title = `${gl} post${gl === 1 ? "o libero" : "i liberi"}`;
+    h.append(el("h3", "", URG_LABEL[g]));
+    if (list.length) { h.append(el("span", "oq-gbadge", `−${gl}`)); h.lastChild.title = `${gl} post${gl === 1 ? "o libero" : "i liberi"}`; }
     grp.append(h);
     const box = el("div", "oq-list");
-    list.forEach((m) => box.append(queueRow(m)));
+    // V38: partite e allenamenti insieme, in ordine di data e orario
+    [...list.map((m) => ({ m })), ...tl.map((t) => ({ t }))]
+      .sort((a, b) => (a.m || a.t).date.localeCompare((b.m || b.t).date) || (a.m || a.t).time.localeCompare((b.m || b.t).time))
+      .forEach((x) => box.append(x.m ? queueRow(x.m) : trainingQueueRow(x.t)));
     grp.append(box);
     parts.push(grp);
   });
@@ -2623,7 +2651,11 @@ function weekQueueBand(dates) {
   [...state.upcoming, ...state.matches].forEach((m) => byId.set(m.id, m)); // le ultime sovrascrivono: vince state.matches
   const all = [...byId.values()].filter((m) => m.date >= todayStr && m.date >= ws1 && m.date < ws2end && m.players.length < 4)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  // V38: allenamenti incompleti (oggi e giorno prima), nella stessa riga e in ordine con le partite; i conteggi di partite restano a parte
+  const trs = openTrainings(todayStr).filter((t) => t.date >= ws1 && t.date < ws2end);
+  const ordered = (arr) => arr.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
   const wk1 = all.filter((m) => m.date < ws2), wk2 = all.filter((m) => m.date >= ws2);
+  const items1 = ordered([...wk1, ...trs.filter((t) => t.date < ws2)]), items2 = ordered([...wk2, ...trs.filter((t) => t.date >= ws2)]);
   const todayWs = fmt(weekStartOf(parse(todayStr)));
   const rangeShort = (start) => {
     const a = parse(start), z = addDays(a, WEEK_DAYS - 1), mo = (d) => fmtDayMonth.format(d).replace(/^\d+\s*/, "").replace(".", "");
@@ -2644,6 +2676,7 @@ function weekQueueBand(dates) {
     const part = (n, start) => { const s = el("span", "tlq-wk" + (n ? "" : " zero")); s.append(el("b", "", String(n)), ` ${labelOf(start)}`); return s; };
     sum.append(part(wk1.length, ws1), " · ", part(wk2.length, ws2), ` · ${free} post${free === 1 ? "o libero" : "i liberi"}`);
   }
+  if (trs.length) sum.append(` · ${trs.length} allenament${trs.length === 1 ? "o" : "i"}`); // V38
   h.append(icon("pending_actions"), el("strong", "", "Da completare"), sum);
   band.append(h);
   // REDESIGN v4: una sola riga con scorrimento orizzontale (scroll-snap); la sfumatura a destra c'è solo se c'è altro da vedere
@@ -2653,7 +2686,20 @@ function weekQueueBand(dates) {
   row.addEventListener("scroll", sync, { passive: true });
   requestAnimationFrame(sync);
   new ResizeObserver(sync).observe(row);
+  // V38: pillola di un allenamento: stessa forma delle altre, tinta del colore della squadra
+  const trPill = (t) => {
+    const { sq, count, d, label } = trainingInfo(t);
+    const b = el("button", "tlq-pill tlq-tr" + (t.ghost ? " ghost" : ""));
+    b.type = "button";
+    if (sq) b.style.setProperty("--squad", sq.color);
+    b.title = label; b.setAttribute("aria-label", `${label}. Clic per ${t.ghost ? "scegliere chi si allena" : "completarlo"}`);
+    b.append(icon("exercise", "tlq-tric"), el("b", "tlq-time", t.time), el("span", "tlq-day", `${fmtWeekday.format(d).replace(".", "")} ${d.getDate()}`),
+      el("span", "tlq-trsq", sq ? sq.name : "Allenamento"), el("span", "tlq-trn", count));
+    b.addEventListener("click", (e) => { e.stopPropagation(); openTrainingOf(t); });
+    return b;
+  };
   const pill = (m) => {
+    if (m.kind === "training") return trPill(m); // V38
     const d = parse(m.date), t = TYPES[m.type] || TYPES.X, miss = 4 - m.players.length;
     const b = el("button", `tlq-pill g${urgencyOf(m.date)}` + (m.id === state.selectedMatchId ? " on" : ""));
     b.type = "button";
@@ -2672,17 +2718,17 @@ function weekQueueBand(dates) {
     });
     return b;
   };
-  wk1.forEach((m) => row.append(pill(m)));
-  if (wk2.length) {
+  items1.forEach((m) => row.append(pill(m)));
+  if (items2.length) {
     const sep = el("div", "tlq-sep");
     sep.setAttribute("role", "separator");
     sep.setAttribute("aria-orientation", "vertical");
-    sep.setAttribute("aria-label", `Settimana ${rangeLong(ws2)}, ${wk2.length} da completare`);
-    sep.append(el("span", "", `${sepOf(ws2)} · ${wk2.length}`));
+    sep.setAttribute("aria-label", `Settimana ${rangeLong(ws2)}, ${items2.length} da completare`);
+    sep.append(el("span", "", `${sepOf(ws2)} · ${items2.length}`));
     row.append(sep);
-    wk2.forEach((m) => row.append(pill(m)));
+    items2.forEach((m) => row.append(pill(m)));
   }
-  if (all.length) { wrap.append(row); band.append(wrap); }
+  if (all.length || trs.length) { wrap.append(row); band.append(wrap); }
   return band;
 }
 function renderTimeline(dates) {
@@ -8303,6 +8349,32 @@ function tlTrainingCard(t) {
 // V36: fascia piatta e bassa (famiglia delle lezioni), non una scheda in rilievo (V37b: telefono e PC)
 // V36b: gli allenamenti di squadra sono da 4, 8 o 12: la riga 2 mostra TUTTI i cognomi in griglia a 4 colonne (niente «+N»)
 function trainingCap(n) { return n <= 0 ? 0 : n <= 4 ? 4 : n <= 8 ? 8 : n <= 12 ? 12 : n; } // V36b
+// V38: allenamenti di squadra incompleti da mostrare in «Da completare»: solo oggi e il giorno prima (la domenica non c'è: di sabato anche il lunedì).
+// today = l'«oggi» della lista che chiama (telefono: fmt(new Date()), PC: todayStr). Un allenamento già finito oggi non compare.
+function openTrainings(today = todayStr, now = new Date()) {
+  const t0 = parse(today), days = [today];
+  let nx = addDays(t0, 1);
+  days.push(fmt(nx));
+  if (nx.getDay() === 0) days.push(fmt(addDays(t0, 2))); // domani è domenica: si guarda anche il lunedì
+  const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const ghosts = days.flatMap((d) => slotGhostsOn(d));
+  const seen = new Set();
+  return [...allTrainings().filter((t) => days.includes(t.date)), ...ghosts]
+    .filter((t) => !t.lesson && !seen.has(t.id) && seen.add(t.id))
+    .filter((t) => !(t.date === today && (t.end || t.time) <= nowHM)) // già finito
+    .filter((t) => t.ghost || (t.players.length > 0 && t.players.length < trainingCap(t.players.length)))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+}
+const openTrainingOf = (t) => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t)); // V38
+// V38: dati comuni di un allenamento da completare (nome squadra, cognomi, capienza)
+function trainingInfo(t) {
+  const sq = squadById(t.squadId), ps = trainingPlayers(t).slice().sort((a, b) => a.cognome.localeCompare(b.cognome, "it"));
+  const cap = trainingCap(ps.length), d = parse(t.date);
+  const count = t.ghost ? "da scegliere" : `${ps.length}/${cap}`;
+  const label = `Allenamento ${sq ? sq.name : ""}${sq ? "," : ""} ${fmtLong.format(d)} alle ${timeRange(t)}, ` +
+    (t.ghost ? "orario fisso, ancora nessun giocatore: da scegliere" : `${ps.length} giocatori su ${cap}: ${ps.map((p) => `${p.nome} ${p.cognome}`).join(", ")}`);
+  return { sq, ps, cap, d, count, label };
+}
 function trainingCard(t) {
   if (t.lesson) return lessonCard(t);
   return trainingBand(t, !isMobile()); // V37b: anche al PC la stessa fascia
