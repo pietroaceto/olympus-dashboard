@@ -266,9 +266,13 @@
           <h3 class="fs-sub">Quando gioca</h3>
           <div class="fs-group">
             <div class="fs-row ps-daypills" id="ps-daypills" role="group" aria-label="Giorni abituali"></div>
+            <div class="fs-row ps-lunchrow"> <!-- V37 -->
+              <span class="fs-lbl" id="ps-l-lunch">Pranzo 13–15</span>
+              <div class="ps-lunchpills" id="ps-lunchpills" role="group" aria-labelledby="ps-l-lunch"></div>
+            </div>
             <div id="ps-dayrows"></div>
           </div>
-          <p class="ps-hint">Senza orari vale tutto il giorno.</p>
+          <p class="ps-hint">Senza orari vale tutto il giorno tranne il pranzo.</p>
           <!-- le righe vere (casella del giorno e orari) restano qui: la scheda le legge come sempre al salvataggio -->
           <div id="avail-rows" hidden></div>
 
@@ -326,7 +330,8 @@
                 <div class="fs-row ps-field"><label class="fs-lbl" for="ps-to-in">Fino alle</label><span id="ps-to"></span></div>
               </div>
             </div>
-            <p class="ps-hint">Senza orari vale tutto il giorno. Si scrive anche a mano, per esempio 18.30.</p>
+            <div class="ps-lunch-wrap"><button type="button" id="ps-lunch" class="pl-pill" aria-pressed="false">+ Pranzo 13–15</button></div> <!-- V37 -->
+            <p class="ps-hint" id="ps-hours-hint">Senza orari vale tutto il giorno tranne il pranzo. Si scrive anche a mano, per esempio 18.30.</p>
           </div>
           <div id="ps-sub-stats" hidden><div id="ps-stats-full" class="sk-stack"></div></div>
           <div id="ps-sub-fav" hidden></div>
@@ -505,6 +510,7 @@
           <div id="status-quick" class="fd-pills pl-pills" role="group" aria-label="Fascia rapida">
             <button type="button" id="status-allday" class="pl-pill" aria-pressed="false">Tutto il giorno</button>
             <button type="button" id="status-usual" class="pl-pill" aria-pressed="false" hidden>Come di solito</button>
+            <button type="button" id="status-lunch" class="pl-pill" aria-pressed="false">+ Pranzo 13–15</button> <!-- V37 -->
           </div>
           <div class="row2">
             <label>Dalle <span id="status-from"></span></label>
@@ -575,6 +581,11 @@
         <div class="fs-row"><span class="fs-lbl" id="fs-l-idle">Non gioca da</span>
           <div class="seg fp-seg" data-filter="idle" role="group" aria-labelledby="fs-l-idle">
             <button type="button" data-v="">Tutti</button><button type="button" data-v="14">2+ sett.</button><button type="button" data-v="28">4+ sett.</button>
+          </div>
+        </div>
+        <div class="fs-row"><span class="fs-lbl" id="fs-l-lunch">A pranzo</span><!-- V37b -->
+          <div class="seg fp-seg" data-filter="lunch" role="group" aria-labelledby="fs-l-lunch">
+            <button type="button" data-v="">Tutti</button><button type="button" data-v="1">13–15</button>
           </div>
         </div>
       </div>

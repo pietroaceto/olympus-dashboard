@@ -2481,6 +2481,8 @@ body.scrolled .topbar { border-bottom-color: var(--tb-hairline); }
 .pl-pills::-webkit-scrollbar { display: none; }
 button.pl-pill { flex: none; position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 14px; border: 0; border-radius: 0; background: transparent;
   color: var(--on-surface); font-size: .875rem; font-weight: 500; letter-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* V37b: lo strato hover/tocco del bottone segue la forma della pastiglia (prima era un rettangolo squadrato alto 44px) */
+button.pl-pill::after { inset: 5px 0; border-radius: 17px; }
 button.pl-pill::before { content: ""; position: absolute; inset: 5px 0; border-radius: 17px; background: var(--surface-2); border: 1px solid var(--outline-var); z-index: -1; }
 button.pl-pill .material-symbols-outlined { font-size: 18px; margin: 0 0 0 -2px; }
 button.pl-pill.on { color: var(--on-primary-container, var(--primary)); font-weight: 700; }
@@ -2511,6 +2513,7 @@ button.pl-pill:focus-visible { outline: 2px solid var(--primary); outline-offset
   button.pl-pill { scroll-snap-align: start; }
   button.pl-pill { height: 32px; padding: 0 10px; font-size: .75rem; }
   button.pl-pill::before { inset: 2px 0; border-radius: 14px; }
+  button.pl-pill::after { inset: 2px 0; border-radius: 14px; }
   .pl-az { display: none !important; }
 }
 
@@ -4241,7 +4244,43 @@ button.oq-main:focus-visible { outline: 2px solid var(--primary); outline-offset
 .tr-band.ghost .trb-time { color: var(--on-surface-var); }
 .tr-band.ghost .trb-r2 { color: color-mix(in srgb, var(--squad, var(--info)) 62%, #000); font-weight: 500; }
 .tr-band.ghost.drop-ok { border-style: solid; }
+/* V37b: la stessa fascia al PC (tabellone). Colonne strette: griglia dei cognomi a 2 colonne (4 → 2 righe, 8 → 4, 12 → 6);
+   dove la colonna è larga almeno 340px (container query sulla colonna) torna a 4 come al telefono. Testi come le righe giocatore del tabellone (12px). */
+@media (min-width: 761px) {
+  .tr-band.pc { padding: 3px 7px 4px; border-radius: 10px; transition: border-color .15s, box-shadow .15s; }
+  .tr-band.pc:hover { border-color: color-mix(in srgb, var(--squad, var(--info)) 45%, var(--outline-var)); }
+  .tr-band.pc .trb-r1 { gap: 5px; min-height: 28px; }
+  .tr-band.pc .trb-ic { font-size: 16px; width: 16px; }
+  .tr-band.pc .trb-time { font-size: .8125rem; }
+  .tr-band.pc .trb-sq, .tr-band.pc .trb-n { font-size: .75rem; }
+  .tr-band.pc .trb-n .material-symbols-outlined { font-size: 14px; width: 14px; }
+  .tr-band.pc .trb-r2 { padding-left: 0; font-size: .75rem; line-height: 18px; min-height: 18px; }
+  .tr-band.pc .trb-r2.trb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 6px; row-gap: 1px; line-height: 18px; min-height: 18px; }
+  .tr-band.pc .trb-nm { line-height: 18px; }
+  .tr-band.ghost.pc { padding: 1.5px 5.5px 2.5px; }
+  .tr-band.pc.drop-ok { box-shadow: inset 0 0 0 2px var(--ok); }
+  @container (min-width: 340px) {
+    .tr-band.pc { padding: 4px 12px 4px; }
+    .tr-band.pc .trb-r2 { padding-left: 26px; }
+    .tr-band.pc .trb-r2.trb-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 8px; }
+  }
+}
 :root[data-theme="dark"] .tr-band { background: color-mix(in srgb, var(--squad, var(--info)) 14%, var(--surface)); }
 :root[data-theme="dark"] .tr-band.ghost { background: transparent; }
 :root[data-theme="dark"] .trb-ic { color: color-mix(in oklab, var(--squad, var(--info)) 60%, #fff); }
 :root[data-theme="dark"] .tr-band.ghost .trb-r2 { color: color-mix(in oklab, var(--squad, var(--info)) 60%, #fff); }
+
+/* V37: pranzo 13–15 — pastiglie per giorno nel profilo, pastiglia nella pagina del giorno e nella disponibilità della data */
+.avail-lunch { display: none; }
+.ps-lunchrow { flex-direction: column; align-items: stretch; gap: 0; min-height: 0; padding-top: 4px; padding-bottom: 14px; }
+.ps-lunchrow::before { left: 16px; }
+.ps-lunchrow .fs-lbl { flex: none; font-size: .8125rem; font-weight: 500; color: var(--on-surface-var); padding: 8px 0 6px; }
+.ps-lunchpills { display: flex; justify-content: space-between; gap: 4px; }
+button.ps-day { width: 44px; height: 44px; }
+/* pranzo acceso = pastiglia tinta con bordo pieno (il giorno spuntato è invece piena); compreso = bordo tratteggiato, non cliccabile */
+button.ps-lunch-day.on { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); border: 1px solid var(--primary); color: var(--on-primary-container, var(--on-surface)); font-weight: 700; }
+button.ps-day:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+:root[data-theme="dark"] button.ps-lunch-day.on { color: var(--on-surface); }
+.ps-lunch-wrap { margin: 10px 0 0; display: flex; }
+.ps-lunch-wrap button.pl-pill { height: 44px; }
+.ps-lunch-wrap { margin: 12px 0 0; }

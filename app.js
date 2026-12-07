@@ -239,6 +239,7 @@ const state = {
   filterSide: "",              // "" | "S" | "D" (chi gioca da entrambi i lati va bene per tutti e due)
   freeDate: "",                // PLAYERS v7: "" | "YYYY-MM-DD" = solo chi è libero quel giorno
   filterIdle: "",              // "" | giorni minimi dall'ultima partita (14, 28)
+  filterLunch: "",             // V37b: "" | "1" = solo chi è libero a pranzo (13–15)
   sortBy: "",                  // "" nome | lv-desc | lv-asc | games | last-old | last-new
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
   partners: {},                // "idA_idB" -> {g, rn, rsum, w1}: la coppia ha giocato insieme (w1 = vittorie)
@@ -797,7 +798,7 @@ filterSheet.querySelectorAll(".fs-pick").forEach((row) => row.addEventListener("
   if (cur) { cur.focus({ preventScroll: true }); cur.scrollIntoView({ block: "nearest" }); } else $("fs-back").focus({ preventScroll: true });
 }));
 // Sesso, lato, "non gioca da": scelte a pulsanti
-const SEG_KEYS = { sex: "filterSex", side: "filterSide", idle: "filterIdle" };
+const SEG_KEYS = { sex: "filterSex", side: "filterSide", idle: "filterIdle", lunch: "filterLunch" }; // V37b: + «A pranzo»
 filterSheet.querySelectorAll(".fp-seg").forEach((g) => g.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-v]");
   if (!b) return;
@@ -805,13 +806,13 @@ filterSheet.querySelectorAll(".fp-seg").forEach((g) => g.addEventListener("click
   renderPlayers();
 }));
 $("filter-reset").addEventListener("click", () => {
-  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.sortBy = state.filterSquad = state.freeDate = "";
+  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.filterLunch = state.sortBy = state.filterSquad = state.freeDate = "";
   $("filter-day").value = $("filter-min").value = $("filter-max").value = $("filter-sort").value = "";
   renderPlayers();
 });
 // quanti filtri sono attivi (il numero sull'icona: si vede anche a pannello chiuso)
 function activeFilterCount() {
-  return [state.filterDay, state.filterMin || state.filterMax, state.filterSide, state.filterIdle, state.filterSquad].filter((v) => v !== "").length; // PLAYERS v6b: sesso e «liberi oggi» sono nelle pastiglie, non contano sul pulsante
+  return [state.filterDay, state.filterMin || state.filterMax, state.filterSide, state.filterIdle, state.filterLunch, state.filterSquad].filter((v) => v !== "").length; // PLAYERS v6b: sesso e «liberi oggi» sono nelle pastiglie, non contano sul pulsante
 }
 function renderFilterState() {
   filterSheet.querySelectorAll(".fp-seg").forEach((g) => {
@@ -991,24 +992,25 @@ function eligibleFor(m, p) {
   if (!checkJoin(p.id, m).ok) return false;
   const a = getAvail(m.date, p.id);
   if (a && a.status === "unavailable") return false;
-  if (a && a.status === "available") {
-    const s = toMin(m.time);
-    if (a.from && s < toMin(a.from)) return false;
-    if (a.to && s + MATCH_MIN > toMin(a.to)) return false;
-  }
+  if (a && a.status === "available" && !winsFit(availWindows(a), toMin(m.time))) return false; // V37: fascia from/to OPPURE pranzo
   return true;
 }
 
 function availLabel(a, p = null, date = null) {
   if (!a) {
     if (!p || !date || !hasHabit(p)) return "Nessuna risposta";
-    const h = habitFor(p, date);
-    if (!h) return "Di solito non disponibile";
-    return h.from || h.to ? `Di solito ${h.from || "…"}–${h.to || "…"}` : "Di solito disponibile";
+    const ws = habitWindows(p, date);
+    if (!ws.length) return "Di solito non disponibile";
+    if (ws.some((w) => !w.from && !w.to)) return "Di solito disponibile";
+    // V37: una fascia sola come prima («Di solito 18:00–22:00»); con il pranzo «Di solito 13–15 + 18–22»
+    if (ws.length === 1 && habitDayWin(p, date)) return `Di solito ${ws[0].from || "…"}–${ws[0].to || "…"}`;
+    return `Di solito ${winsText(ws)}`;
   }
   if (a.training) return `In allenamento alle ${a.training.time}`;
   if (a.status === "unavailable") return "Indisponibile";
-  return a.from || a.to ? `Disponibile ${a.from || "…"}–${a.to || "…"}` : "Disponibile";
+  // V37: con il pranzo «Disponibile 18:00–22:00 + pranzo»
+  const base = a.from || a.to ? `Disponibile ${a.from || "…"}–${a.to || "…"}` : "Disponibile";
+  return a.pranzo ? `${base} + pranzo` : base; // V37b: anche «Disponibile + pranzo» (tutto il giorno compreso il pranzo)
 }
 
 const hasLevel = (p) => p.livello !== null && p.livello !== undefined && p.livello !== "";
@@ -1159,7 +1161,7 @@ function sideRank(p, need) {
 
 // Il giocatore gioca di solito in quel giorno (0 = lun) o è segnato disponibile in quella data?
 function playsOnDay(p, i) {
-  if ((p.giorni || []).includes(i)) return true;
+  if ((p.giorni || []).includes(i) || lunchDays(p).includes(i)) return true; // V37: anche solo a pranzo
   const a = getAvail(weekDates()[i], p.id);
   return !!a && a.status === "available";
 }
@@ -1430,7 +1432,7 @@ function recommendForDay(date, p, weekLoad = 0) {
   const day = dayIdx(date);
   const a = getAvail(date, p.id);
   if (a && a.status === "available") { score += 2.5; why.push({ w: 3, t: "ha dato disponibilità" }); }
-  else if ((p.giorni || []).includes(day)) { score += 1; why.push({ w: 1, t: `di solito libero il ${WEEKDAYS[day]}` }); }
+  else if ((p.giorni || []).includes(day) || lunchDays(p).includes(day)) { score += 1; why.push({ w: 1, t: `di solito libero il ${WEEKDAYS[day]}` }); }
   const h = playerHistory(p.id);
   if (h && h.n >= 3) {
     const k = h.d[day] || 0;
@@ -1821,12 +1823,13 @@ function bRemoveFromMatchesOnDate(b, date, pid) {
 // win: "keep" (mantiene la fascia attuale) oppure {from,to}
 function bSetAvail(b, date, pid, status, win = "keep") {
   const cur = rawAvail(date, pid);
-  let from = "", to = "";
+  let from = "", to = "", pranzo = false;
   if (status === "available") {
-    if (win === "keep") { if (cur && cur.status === "available") { from = cur.from || ""; to = cur.to || ""; } }
-    else { from = win.from || ""; to = win.to || ""; }
+    if (win === "keep") { if (cur && cur.status === "available") { from = cur.from || ""; to = cur.to || ""; pranzo = !!cur.pranzo; } }
+    else { from = win.from || ""; to = win.to || ""; pranzo = !!win.pranzo; }
+    // V37b: «pranzo» = oltre alla fascia è libero anche 13–15; fascia vuota + pranzo = tutto il giorno compreso il pranzo (il «solo pranzo» è già 13:00–15:00 dal dialog)
   }
-  b.set(availRef(date, pid), { date, playerId: pid, status, from, to });
+  b.set(availRef(date, pid), { date, playerId: pid, status, from, to, ...(pranzo ? { pranzo: true } : {}) });
   if (status === "unavailable") bRemoveFromMatchesOnDate(b, date, pid);
 }
 function bClearAvail(b, date, pid) {
@@ -1910,8 +1913,7 @@ async function dropOnMatch(d, m, team = null) {
     const p = state.players.get(pid);
     toast(`Attenzione: ${p ? p.nome : "il giocatore"} si allena quel giorno alle ${tr.time}${squadById(tr.squadId) ? ` (${squadById(tr.squadId).name})` : ""}`, 5000);
   } else if (cur && cur.status === "available") {
-    const s = toMin(m.time);
-    if ((cur.from && s < toMin(cur.from)) || (cur.to && s + MATCH_MIN > toMin(cur.to))) {
+    if (!winsFit(availWindows(cur), toMin(m.time))) { // V37: dentro la fascia o dentro il pranzo
       toast("Attenzione: la partita è fuori dalla fascia oraria indicata dal giocatore");
     }
   }
@@ -2488,7 +2490,7 @@ function dayPlayersByStatus(date, status) {
   // V30: disponibili in ordine cronologico: prima chi è libero tutto il giorno (nessun orario), poi per inizio
   // (solo la fine = libero da inizio giornata), a parità chi finisce prima, poi per nome
   const tm = (t, none) => { if (!t) return none; const v = toMin(t.includes(":") ? t : `${t}:00`); return Number.isNaN(v) ? none : v; };
-  const key = (a) => (a.from || a.to ? [0, tm(a.from, -1), tm(a.to, 1e4)] : [-1, -1, -1]);
+  const key = (a) => (a.from || a.to ? [0, tm(a.pranzo && a.from && tm(a.from, 0) > 13 * 60 ? LUNCH.from : a.from, -1), tm(a.to, 1e4)] : [-1, -1, -1]); // V37: con il pranzo conta l'inizio del pranzo
   return out.sort((x, y) => {
     const kx = key(x.a), ky = key(y.a);
     return kx[0] - ky[0] || kx[1] - ky[1] || kx[2] - ky[2] || byName(x.p, y.p);
@@ -2752,7 +2754,7 @@ function isAvailOpen(date, status) {
 // V18: riga di un giocatore negli elenchi disponibili/indisponibili (colonna del giorno e pannello delle testate compatte)
 function tlAvailRow(date, status, p, a, inPanel = false) {
   const r = el("div", `tl-slot sex-${p.sesso}`);
-  const sub = status === "available" && (a.from || a.to) ? ` ${a.from || "…"}–${a.to || "…"}` : "";
+  const sub = status === "available" && (a.from || a.to) ? ` ${a.from || "…"}–${a.to || "…"}${a.pranzo ? " + pranzo" : ""}` : status === "available" && a.pranzo ? " + pranzo" : ""; // V37b: tutto il giorno + pranzo
   r.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}${sub ? ` · ${sub.trim()}` : ""} (clic per cambiare, trascinalo su una partita)`;
   // con la fascia oraria: l'orario va sotto il nome, il livello resta sempre a destra
   const nm = el("span", "tl-nm", `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`);
@@ -3919,7 +3921,7 @@ function zone(date, status, label, ex = false) {
   if (!items.length) body.append(el("div", "empty", "Nessuno"));
   items.forEach(({ p, a }) => {
     const hh = (x) => (isMobile() ? x.replace(/:00$/, "") : x); // V28: telefono «18–21» (l'orario con i minuti resta «18:30»)
-    const sub = status === "available" && (a.from || a.to) ? `${a.from ? hh(a.from) : "…"}–${a.to ? hh(a.to) : "…"}` : "";
+    const sub = status === "available" && (a.from || a.to) ? `${a.from ? hh(a.from) : "…"}–${a.to ? hh(a.to) : "…"}${a.pranzo ? " + pranzo" : ""}` : status === "available" && a.pranzo ? "+ pranzo" : ""; // V37b
     body.append(playerChip(p, { kind: "avail", date }, {
       sub,
       onClick: () => openStatusDialog(date, p.id),
@@ -3969,9 +3971,9 @@ function freeOn(p, date) {
 // PLAYERS v7: orario di quel giorno {from, to, answered}
 function freeSlot(p, date) {
   const a = getAvail(date, p.id);
-  if (a) return { from: a.from || "", to: a.to || "", answered: true };
-  const h = habitFor(p, date);
-  return h ? { ...h, answered: false } : null;
+  if (a) { const wins = availWindows(a); return { from: wins[0] ? wins[0].from : "", to: wins[0] ? wins[0].to : "", wins: wins.length ? wins : [{ from: a.from || "", to: a.to || "" }], answered: true }; } // V37: wins = anche il pranzo
+  const wins = habitWindows(p, date);
+  return wins.length ? { from: wins[0].from, to: wins[0].to, wins, answered: false } : null;
 }
 const DAY_SHORT = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"], MON_SHORT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
 // «ven 4» / «Ven 4 dic» ; «oggi» e «domani» per i primi due giorni
@@ -3982,10 +3984,7 @@ function freeDateLabel(date, long) {
   return `${DAY_SHORT[d.getDay()]} ${d.getDate()}` + (long ? ` ${MON_SHORT[d.getMonth()]}` : "");
 }
 function freeTimeText(sl) {
-  if (!sl.from && !sl.to) return "tutto il giorno";
-  if (sl.from && !sl.to) return `dalle ${shortTime(sl.from)}`;
-  if (!sl.from) return `fino alle ${shortTime(sl.to)}`;
-  return `${shortTime(sl.from)}–${shortTime(sl.to)}`;
+  return winsText(sl.wins || [{ from: sl.from, to: sl.to }]); // V37: «13–15 + 18–22»
 }
 function freeTimeEl(p, date) {
   const sl = freeSlot(p, date);
@@ -4018,7 +4017,7 @@ const DAY_LET = ["L", "M", "M", "G", "V", "S"];
 function dayLetters(p) {
   if (!hasHabit(p)) return null;
   const w = el("span", "pr-days");
-  const set = new Set([...(p.giorni || []), ...Object.keys(p.orari || {}).map(Number)]);
+  const set = habitDays(p); // V37: anche i giorni solo-pranzo
   DAY_LET.forEach((l, i) => w.append(el("span", "d" + (set.has(i) ? " on" : ""), l)));
   w.title = "Di solito libero: " + habitSummary(p);
   w.setAttribute("aria-label", "Di solito libero: " + habitSummary(p));
@@ -4036,9 +4035,9 @@ const PILL_LV = [["≤ 2.5", "", "2.5"], ["3–3.5", "3", "3.5"], ["≥ 4", "4",
 function renderPills() {
   const box = $("pl-pills");
   const lvOn = PILL_LV.findIndex(([, a, b]) => state.filterMin === a && state.filterMax === b && (a || b));
-  const none = !state.filterSex && !state.freeDate && lvOn < 0 && state.filterMin === "" && state.filterMax === "";
+  const none = !state.filterSex && !state.freeDate && !state.filterLunch && lvOn < 0 && state.filterMin === "" && state.filterMax === "";
   const defs = [
-    ["Tutti", none, () => { state.filterSex = state.freeDate = state.filterMin = state.filterMax = ""; $("filter-min").value = $("filter-max").value = ""; }],
+    ["Tutti", none, () => { state.filterSex = state.freeDate = state.filterLunch = state.filterMin = state.filterMax = ""; $("filter-min").value = $("filter-max").value = ""; }],
     ["Uomini", state.filterSex === "M", () => { state.filterSex = state.filterSex === "M" ? "" : "M"; }],
     ["Donne", state.filterSex === "F", () => { state.filterSex = state.filterSex === "F" ? "" : "F"; }],
     [state.freeDate ? `Liberi: ${freeDateLabel(state.freeDate, false)}` : "Liberi", !!state.freeDate, null],
@@ -4047,6 +4046,7 @@ function renderPills() {
       state.filterMin = was ? "" : a; state.filterMax = was ? "" : b;
       $("filter-min").value = state.filterMin; $("filter-max").value = state.filterMax;
     }]),
+    ["A pranzo", !!state.filterLunch, () => { state.filterLunch = state.filterLunch ? "" : "1"; }], // V37b: stessa scelta del foglio filtri
   ];
   box.replaceChildren(...defs.map(([t, on, fn], i) => {
     const b = el("button", "pl-pill" + (on ? " on" : "") + (i === 3 ? " free" : ""), t);
@@ -4191,6 +4191,8 @@ function renderPlayers() {
     arr = arr.filter((p) => { const h = playerHistory(p.id); return h && h.last && daysFrom(h.last, todayStr) >= minDays; });
   }
   if (state.freeDate) arr = arr.filter((p) => freeOn(p, state.freeDate)); // PLAYERS v7
+  // V37b: «A pranzo» = libero 13–15: con «liberi» in una data o con un giorno abituale, in quel giorno; altrimenti ha almeno un giorno a pranzo
+  if (state.filterLunch) arr = arr.filter((p) => (state.freeDate ? freeAtLunch(p, state.freeDate) : state.filterDay !== "" ? freeAtLunch(p, weekDates()[Number(state.filterDay)]) : lunchAnyDay(p)));
   if (state.search) arr = arr.filter((p) => `${p.nome} ${p.cognome}`.toLowerCase().includes(state.search));
   renderSquadBar();
   const sq = squadById(state.filterSquad);
@@ -4989,6 +4991,9 @@ let skdMore = false, skdFor = null; // «+N altre» espanso (si riazzera cambian
 const skdTypeAbbr = { M: "Masch.", F: "Femm.", X: "Misto" };
 const skdRange = (from, to) => (from && to ? `${shortTime(from)}–${shortTime(to)}` : from ? `dalle ${shortTime(from)}` : to ? `fino ${shortTime(to)}` : "");
 const skdRangeTip = (from, to) => (from && to ? `${from}–${to}` : from ? `dalle ${from}` : to ? `fino alle ${to}` : "");
+// V37: più fasce («13–15 + 18–22»); tutto il giorno → ""
+const skdWins = (ws) => (ws.some((w) => !w.from && !w.to) ? "" : ws.map((w) => skdRange(w.from, w.to)).join(" + "));
+const skdWinsTip = (ws) => (ws.some((w) => !w.from && !w.to) ? "" : ws.map((w) => skdRangeTip(w.from, w.to)).join(" + "));
 const skdDayTxt = (date) => `${capFirst(WEEKDAYS[weekdayIdx(date)])} ${parse(date).getDate()}`;
 const skdIsMatch = (m) => !isTraining(m);
 // stato di un giorno per il giocatore: in partita · disponibile · di solito · indisponibile · nessuna info
@@ -4998,9 +5003,9 @@ function skdDayState(p, date) {
   const a = getAvail(date, p.id);
   if (a && a.training) return { k: "no", txt: "no", tip: `${skdDayTxt(date)} · ${availLabel(a)}` };
   if (a && a.status === "unavailable") return { k: "no", txt: "no", tip: `${skdDayTxt(date)} · Indisponibile` };
-  if (a && a.status === "available") return { k: "yes", txt: skdRange(a.from, a.to) || "sì", tip: `${skdDayTxt(date)} · Disponibile ${skdRangeTip(a.from, a.to)}`.trim() };
-  const h = hasHabit(p) ? habitFor(p, date) : null;
-  if (h) return { k: "habit", txt: skdRange(h.from, h.to) || "di solito", tip: `${skdDayTxt(date)} · Di solito disponibile ${skdRangeTip(h.from, h.to)}`.trim() };
+  if (a && a.status === "available") { const ws = availWindows(a); return { k: "yes", txt: skdWins(ws) || "sì", tip: `${skdDayTxt(date)} · Disponibile ${skdWinsTip(ws)}`.trim() }; }
+  const hw = hasHabit(p) ? habitWindows(p, date) : [];
+  if (hw.length) return { k: "habit", txt: skdWins(hw) || "di solito", tip: `${skdDayTxt(date)} · Di solito disponibile ${skdWinsTip(hw)}`.trim() };
   return { k: "none", txt: "—", tip: `${skdDayTxt(date)} · ${availLabel(null, p, date)}` };
 }
 const SKD_ICON = { match: "sports_tennis", yes: "check", habit: "history", no: "close", none: "remove" };
@@ -5294,13 +5299,27 @@ $("ps-tel").addEventListener("input", psSyncTel);
 const psRow = (i) => $("avail-rows").querySelectorAll(".avail-row")[i];
 const psOn = (i) => psRow(i).querySelector('input[type="checkbox"]').checked;
 const psTimes = (i) => { const [a, b] = psRow(i).querySelectorAll(".combo input"); return { from: a.value.trim(), to: b.value.trim() }; };
+// V37: pranzo del giorno (casella nella riga nascosta) e «compreso» (giorno spuntato senza orari o con una fascia che include 13–15)
+const psLunch = (i) => psRow(i).querySelector('input[name="pranzo"]').checked;
+const psSetLunch = (i, on) => { psRow(i).querySelector('input[name="pranzo"]').checked = on; };
+// V37b: niente più «pranzo compreso»: la pastiglia è sempre attivabile. psComp resta solo per non scrivere due volte 13–15 negli orari che lo comprendono già
+function psComp(i) {
+  if (!psOn(i)) return false;
+  const { from, to } = psTimes(i);
+  return lunchCovered(normTime(from) || "", normTime(to) || "");
+}
 function psHoursLabel(i) {
   const { from, to } = psTimes(i);
+  if (!psOn(i)) return psLunch(i) ? `Pranzo ${LUNCH_TXT}` : "";
+  if (!from && !to) return psLunch(i) ? "Tutto il giorno + pranzo" : "Tutto il giorno"; // V37b
+  const nf = from ? normTime(from) : "", nt = to ? normTime(to) : "";
+  if (psLunch(i) && nf !== null && nt !== null && !psComp(i)) return winsText(habitWindowsOf({ from: nf, to: nt }, true)); // «13–15 + 18–22»
   if (from && to) return `${from}–${to}`;
   if (from) return `dalle ${from}`;
-  if (to) return `fino alle ${to}`;
-  return "Tutto il giorno";
+  return `fino alle ${to}`;
 }
+// le fasce di un giorno dalla fascia scritta + pranzo, in ordine
+const habitWindowsOf = (w, lunch) => (lunch ? [{ ...LUNCH }, w].sort((x, y) => winStart(x) - winStart(y)) : [w]);
 function psRenderDays() {
   const pills = $("ps-daypills");
   pills.replaceChildren(...DAY_NAMES.map((d, i) => {
@@ -5317,7 +5336,17 @@ function psRenderDays() {
     });
     return b;
   }));
-  const rows = DAY_NAMES.map((d, i) => i).filter(psOn).map((i) => {
+  // V37: seconda fila di pastiglie: pranzo 13–15 per giorno, indipendente dalla spunta del giorno
+  $("ps-lunchpills").replaceChildren(...DAY_NAMES.map((d, i) => {
+    const on = psLunch(i) || psComp(i); // V37b: sempre attivabile (orari che comprendono già 13–15 = acceso)
+    const b = el("button", "ps-day ps-lunch-day" + (on ? " on" : ""), PS_DAYS[i]);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", `Pranzo ${LUNCH_TXT} ${WEEKDAYS[i]}`);
+    b.addEventListener("click", () => { psSetLunch(i, !psLunch(i)); psRenderDays(); });
+    return b;
+  }));
+  const rows = DAY_NAMES.map((d, i) => i).filter((i) => psOn(i) || psLunch(i)).map((i) => {
     const r = el("button", "fs-row fs-pick set-line");
     r.type = "button";
     r.append(el("span", "fs-lbl", capFirst(WEEKDAYS[i])), el("span", "fs-val", psHoursLabel(i)), icon("chevron_right"));
@@ -5328,6 +5357,19 @@ function psRenderDays() {
   $("ps-dayrows").replaceChildren(...rows);
 }
 
+// V37b: pastiglia «Pranzo 13–15» della seconda pagina (stato nella casella della riga nascosta), sempre attivabile.
+function psSyncLunch() {
+  if (psDay === null) return;
+  const b = $("ps-lunch"), on = psComp(psDay) || psLunch(psDay);
+  b.disabled = false;
+  b.textContent = `${on ? "" : "+ "}Pranzo ${LUNCH_TXT}`;
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-pressed", String(on));
+  // giorno non spuntato (solo pranzo): il «senza orari = tutto il giorno» non vale
+  $("ps-hours-hint").textContent = !psOn(psDay) && psLunch(psDay) ? "Giorno non spuntato: libero solo a pranzo, 13–15. Scrivi un orario per aggiungere altre ore." : "Senza orari vale tutto il giorno tranne il pranzo. Si scrive anche a mano, per esempio 18.30.";
+}
+$("ps-lunch").addEventListener("click", () => { if (psDay === null) return; psSetLunch(psDay, !psLunch(psDay)); psSyncLunch(); });
+
 // seconda pagina: orari di un giorno (stessi campi orario di prima, valore scritto nelle righe nascoste)
 function psOpenHours(i, from) {
   psDay = i; psSubFrom = from;
@@ -5337,13 +5379,16 @@ function psOpenHours(i, from) {
     const push = () => {
       const [a, b] = psRow(psDay).querySelectorAll(".combo input");
       a.value = fi.value; b.value = ti.value;
+      // V37: scrivere un orario spunta il giorno (un giorno solo-pranzo può non esserlo)
+      if (fi.value || ti.value) { const cb = psRow(psDay).querySelector('input[type="checkbox"]'); cb.checked = true; psRow(psDay).classList.remove("off"); }
+      psSyncLunch();
     };
     [fi, ti].forEach((x) => { x.addEventListener("input", push); x.addEventListener("change", push); });
     // «Tutto il giorno»: acceso = nessun orario; spento = compaiono Dalle e Fino alle (se vuoti, si propone dalle 18:00)
     $("ps-allday").addEventListener("change", () => {
       const on = $("ps-allday").checked;
       $("ps-hrows").hidden = on;
-      if (on) { fi.value = ""; ti.value = ""; fi.classList.remove("invalid"); ti.classList.remove("invalid"); }
+      if (on) { fi.value = ""; ti.value = ""; fi.classList.remove("invalid"); ti.classList.remove("invalid"); const cb = psRow(psDay).querySelector('input[type="checkbox"]'); cb.checked = true; psRow(psDay).classList.remove("off"); } // V37: «Tutto il giorno» spunta il giorno
       else if (!fi.value && !ti.value) fi.value = "18:00";
       push();
     });
@@ -5352,8 +5397,9 @@ function psOpenHours(i, from) {
   const t = psTimes(i);
   psHoursUi.fi.value = t.from; psHoursUi.ti.value = t.to;
   psHoursUi.fi.classList.remove("invalid"); psHoursUi.ti.classList.remove("invalid");
-  const all = !t.from && !t.to;
+  const all = psOn(i) && !t.from && !t.to; // V37: un giorno solo-pranzo (non spuntato) non è «tutto il giorno»
   $("ps-allday").checked = all; $("ps-hrows").hidden = all;
+  psSyncLunch();
   $("ps-sub-title").textContent = capFirst(WEEKDAYS[i]);
   $("ps-sub-hours").hidden = false; $("ps-sub-stats").hidden = true;
   psShowPage(true);
@@ -5603,6 +5649,7 @@ function fsumText() {
   if (state.filterSide) bits.push(sx[state.filterSide] || state.filterSide);
   if (state.filterDay !== "") bits.push(DAY_NAMES[Number(state.filterDay)]);
   if (state.filterMin !== "" || state.filterMax !== "") bits.push(state.filterMin !== "" && state.filterMax !== "" ? `Liv. ${state.filterMin}–${state.filterMax}` : state.filterMin !== "" ? `Liv. da ${state.filterMin}` : `Liv. fino a ${state.filterMax}`);
+  if (state.filterLunch) bits.push("A pranzo"); // V37b
   if (state.filterIdle) bits.push(`Fermi ${state.filterIdle === "14" ? "2" : "4"}+ sett.`);
   const sq = state.filterSquad && squadById(state.filterSquad);
   if (sq) bits.push(sq.name);
@@ -6316,18 +6363,29 @@ const statusVal = () => $("status-form").elements.status.value;
 function toggleTimes() { $("status-times").hidden = statusVal() !== "available"; }
 const stRange = () => { const f = $("status-form").elements; return { from: f.from ? f.from.value.trim() : "", to: f.to ? f.to.value.trim() : "" }; };
 // V31: pastiglie rapide «Tutto il giorno» / «Come di solito»: accese quando i campi coincidono
+// V37b: + «+ Pranzo 13–15» (stLunch = pranzo: true oltre alla fascia). stAll = «tutto il giorno» scelto apposta: tutto il giorno TRANNE il pranzo;
+// con stLunch = tutto il giorno compreso il pranzo (fascia vuota + pranzo: true). Il «solo pranzo» è la fascia scritta 13:00–15:00, senza pranzo: true.
+let stLunch = false, stAll = false;
+const lunchCovered = (nf, nt) => !!(nf || nt) && (!nf || toMin(nf) <= toMin(LUNCH.from)) && (!nt || toMin(nt) >= toMin(LUNCH.to)); // la fascia scritta comprende già 13–15
 function syncStatusPills() {
   if (!statusCtx) return;
   const r = stRange();
   const nf = normTime(r.from) || "", nt = normTime(r.to) || "";
-  const allDay = !r.from && !r.to;
-  const h = statusCtx.habit;
+  const empty = !r.from && !r.to;
+  const allDay = empty && stAll; // V37b: «Tutto il giorno» scelto apposta (con o senza pranzo accanto)
+  const h = statusCtx.hab;
   $("status-allday").classList.toggle("on", allDay);
   $("status-allday").setAttribute("aria-pressed", String(allDay));
-  const same = !!h && !allDay && nf === h.from && nt === h.to;
+  // V37b: il pranzo è sempre attivabile. Acceso = pranzo aggiunto (stLunch) oppure orari scritti che già lo comprendono (13–15 da solo = «solo pranzo»)
+  const lb = $("status-lunch"), lOn = stLunch || lunchCovered(nf, nt);
+  lb.textContent = `${lOn ? "" : "+ "}Pranzo ${habitLunchTxt}`;
+  lb.classList.toggle("on", lOn);
+  lb.setAttribute("aria-pressed", String(lOn));
+  const same = !!h && (empty ? stAll === (!h.from && !h.to) : nf === h.from && nt === h.to) && stLunch === h.lunch;
   $("status-usual").classList.toggle("on", same);
   $("status-usual").setAttribute("aria-pressed", String(same));
 }
+const habitLunchTxt = "13–15";
 function setStatusRange(from, to) {
   const f = $("status-form").elements;
   f.from.value = from; f.to.value = to;
@@ -6335,18 +6393,39 @@ function setStatusRange(from, to) {
   syncStatusPills();
 }
 $("status-form").addEventListener("change", (e) => { if (e.target.name === "status") toggleTimes(); syncStatusPills(); });
-$("status-form").addEventListener("input", (e) => { if (e.target.name === "from" || e.target.name === "to") syncStatusPills(); });
-$("status-allday").addEventListener("click", () => setStatusRange("", ""));
-$("status-usual").addEventListener("click", () => { const h = statusCtx && statusCtx.habit; if (h) setStatusRange(h.from, h.to); });
+$("status-form").addEventListener("input", (e) => { if (e.target.name === "from" || e.target.name === "to") { if (stRange().from || stRange().to) stAll = false; syncStatusPills(); } });
+$("status-allday").addEventListener("click", () => { stLunch = false; stAll = true; setStatusRange("", ""); }); // V37b: tutto il giorno SENZA pranzo; il pranzo si aggiunge con la pastiglia accanto
+$("status-lunch").addEventListener("click", () => {
+  // V37b: «Tutto il giorno» acceso = si aggiunge/toglie il pranzo (tutto il giorno + pranzo). Nessuna fascia scelta = «solo pranzo» (13:00–15:00 nei campi);
+  // premuta di nuovo con 13–15 scritto da solo lo toglie. Altrimenti si aggiunge/toglie il pranzo alla fascia scritta.
+  const r = stRange(), nf = normTime(r.from) || "", nt = normTime(r.to) || "";
+  if (!r.from && !r.to) {
+    if (stAll) { stLunch = !stLunch; syncStatusPills(); return; }
+    stLunch = false; setStatusRange(LUNCH.from, LUNCH.to); return;
+  }
+  if (nf === LUNCH.from && nt === LUNCH.to) { stLunch = false; setStatusRange("", ""); return; }
+  if (lunchCovered(nf, nt) && !stLunch) return; // gli orari scritti comprendono già il pranzo
+  stLunch = !stLunch;
+  syncStatusPills();
+});
+$("status-usual").addEventListener("click", () => {
+  const h = statusCtx && statusCtx.hab;
+  if (!h) return;
+  stAll = !h.from && !h.to; stLunch = h.lunch; // V37b: l'abituale può essere «tutto il giorno»
+  setStatusRange(h.from, h.to);
+});
 
 function openStatusDialog(date, pid) {
   const p = state.players.get(pid);
   if (!p) return;
   const a = rawAvail(date, pid);
   const f = $("status-form");
-  // se non c'è ancora una fascia per questa data si propone quella abituale
-  const h = habitFor(p, date);
-  statusCtx = { date, pid, habit: h && (h.from || h.to) ? h : null };
+  // V37: l'abituale del giorno: fascia (non «tutto il giorno») + pranzo. Se è solo pranzo la fascia da copiare è 13–15 (e il pranzo non si aggiunge due volte)
+  // V37b: giorno abituale (anche «tutto il giorno», senza pranzo) + pranzo se acceso; solo pranzo = 13:00–15:00
+  const hd = habitDayWin(p, date), hl = lunchDays(p).includes(weekdayIdx(date));
+  const hab = hd ? { from: hd.from, to: hd.to, lunch: hl } : hl ? { from: LUNCH.from, to: LUNCH.to, lunch: false } : null;
+  const hw = habitWindows(p, date);
+  statusCtx = { date, pid, hab, habWins: hw, habit: hab };
   // V31: testata con iniziali, nome, lato e livello; sotto il giorno
   const av = $("status-av");
   av.textContent = ((p.nome || "").charAt(0) + (p.cognome || "").charAt(0)).toUpperCase();
@@ -6359,20 +6438,25 @@ function openStatusDialog(date, pid) {
   $("status-date").textContent = capFirst(fmtLong.format(parse(date)));
   f.elements.status.value = a ? a.status : "";
   const useH = !a || a.status !== "available";
-  $("status-from").replaceChildren(timeField("from", a?.from || (useH && h ? h.from : "")));
-  $("status-to").replaceChildren(timeField("to", a?.to || (useH && h ? h.to : "")));
+  // V37: stato iniziale di fascia e pranzo. Record già salvato: from/to + pranzo.
+  // Altrimenti si propone l'abituale (fascia + pranzo).
+  let from = "", to = "";
+  stLunch = false; stAll = false;
+  if (a && a.status === "available") {
+    from = a.from || ""; to = a.to || ""; stLunch = !!a.pranzo;
+    if (!from && !to) stAll = true;
+  } else if (useH && hab) { from = hab.from; to = hab.to; stLunch = hab.lunch; if (!from && !to) stAll = true; }
+  $("status-from").replaceChildren(timeField("from", from));
+  $("status-to").replaceChildren(timeField("to", to));
   // il combo manda «change» quando si sceglie dall'elenco
-  $("status-times").querySelectorAll(".combo input").forEach((i) => i.addEventListener("change", syncStatusPills));
+  $("status-times").querySelectorAll(".combo input").forEach((i) => i.addEventListener("change", () => { if (stRange().from || stRange().to) stAll = false; syncStatusPills(); }));
   const d = parse(date);
   $("status-scope").textContent = `Vale solo per ${DOW_FULL[d.getDay()]} ${d.getDate()}, al posto dell'abituale.`;
   const usual = $("status-usual");
-  usual.hidden = !statusCtx.habit;
-  if (statusCtx.habit) usual.textContent = `Come di solito ${habitShort(statusCtx.habit)}`;
+  usual.hidden = !hab;
+  if (hab) usual.textContent = `Come di solito ${winsText(hw, hl && hd ? "tutto il giorno + pranzo" : "tutto il giorno")}`;
   // V31: la riga abituale compare solo se la pastiglia «Come di solito» non c'è (non ripete la stessa fascia)
-  const habTxt = statusCtx.habit ? "" : hasHabit(p)
-    ? (h ? `Di solito il ${DAY_LONG[weekdayIdx(date)]}: tutto il giorno`
-      : `Di solito il ${DAY_LONG[weekdayIdx(date)]} non è disponibile`)
-    : "";
+  const habTxt = hab ? "" : hasHabit(p) ? `Di solito il ${DAY_LONG[weekdayIdx(date)]} non è disponibile` : "";
   $("status-habit").textContent = habTxt;
   $("status-habit").hidden = !habTxt;
   toggleTimes();
@@ -6387,8 +6471,10 @@ $("status-form").addEventListener("submit", async (e) => {
   const { date, pid } = statusCtx;
   const fd = new FormData(e.target);
   const status = fd.get("status");
-  const range = status === "available" ? readRange(fd.get("from"), fd.get("to")) : { from: "", to: "" };
+  let range = status === "available" ? readRange(fd.get("from"), fd.get("to")) : { from: "", to: "" };
   if (!range) return;
+  // V37b: pranzo acceso (e non già compreso dagli orari scritti); fascia vuota + pranzo = tutto il giorno compreso il pranzo
+  if (status === "available" && stLunch && !lunchCovered(range.from, range.to)) range = { ...range, pranzo: true };
   const b = writeBatch(db);
   if (status === "") bClearAvail(b, date, pid);
   else bSetAvail(b, date, pid, status, range);
@@ -7469,34 +7555,80 @@ function goToMatchNote(n) {
  * ------------------------------------------------------------------ */
 const DAY_LONG = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
 const weekdayIdx = (date) => (parse(date).getDay() + 6) % 7;
-const hasHabit = (p) => !!((p.giorni && p.giorni.length) || (p.orari && Object.keys(p.orari).length));
+// V37: pranzo 13–15. player.pranzo = [0, 3, …] (giorni liberi a pranzo, indipendenti da giorni/orari: un giorno solo-pranzo NON è in giorni/orari,
+// lì vorrebbe dire «tutto il giorno»). Una disponibilità di data può avere pranzo: true (= oltre a from/to, libero anche 13–15).
+const LUNCH = { from: "13:00", to: "15:00" };
+const lunchDays = (p) => (p && Array.isArray(p.pranzo) ? p.pranzo : []);
+const hasHabit = (p) => !!((p.giorni && p.giorni.length) || (p.orari && Object.keys(p.orari).length) || lunchDays(p).length);
+// giorni (0 = lun) in cui di solito è libero: giorno abituale, orario del giorno o solo pranzo
+const habitDays = (p) => new Set([...(p.giorni || []), ...Object.keys(p.orari || {}).map(Number), ...lunchDays(p)]);
 
-function habitFor(p, date) {
+// la fascia «di sera / tutto il giorno» del giorno (null se non c'è); NON comprende il pranzo
+function habitDayWin(p, date) {
   const i = weekdayIdx(date);
   const o = p.orari && p.orari[i];
   if (o) return { from: o.from || "", to: o.to || "" };
   return (p.giorni || []).includes(i) ? { from: "", to: "" } : null;
 }
+// V37: tutte le fasce abituali del giorno, in ordine di inizio: pranzo (se non già compreso da «tutto il giorno») + la fascia del giorno
+const winStart = (w) => (w.from ? toMin(w.from) : 0);
+function habitWindows(p, date) {
+  const day = habitDayWin(p, date);
+  const out = [];
+  if (day) out.push(day);
+  if (lunchDays(p).includes(weekdayIdx(date))) out.push({ ...LUNCH }); // V37b: il pranzo si aggiunge sempre; «tutto il giorno» da solo non lo comprende
+  return out.sort((a, b) => winStart(a) - winStart(b));
+}
+// una fascia sola, per chi ne vuole una: quella del giorno, altrimenti il pranzo; null se non è libero
+function habitFor(p, date) {
+  const day = habitDayWin(p, date);
+  if (day) return day;
+  return lunchDays(p).includes(weekdayIdx(date)) ? { ...LUNCH } : null;
+}
+// V37: regola unica: una partita (inizio s, MATCH_MIN minuti) rientra se sta tutta dentro almeno una fascia
+// V37b: fascia vuota (from e to vuoti) = tutto il giorno TRANNE 13:00–15:00: la partita rientra se non si sovrappone al pranzo.
+// «Tutto il giorno + pranzo» = due fasce, quella vuota e LUNCH (insieme coprono davvero tutto). Orari scritti a mano valgono per quello che dicono.
+const winFits = (w, s) => (!w.from && !w.to ? (s + MATCH_MIN <= toMin(LUNCH.from) || s >= toMin(LUNCH.to)) : (!w.from || s >= toMin(w.from)) && (!w.to || s + MATCH_MIN <= toMin(w.to)));
+// V37b: «tutto il giorno» + una fascia che comprende il pranzo (pranzo acceso o orari scritti) coprono davvero tutto il giorno, anche per una partita a cavallo di 13:00
+const winCoversLunch = (w) => (w.from || w.to) && (!w.from || toMin(w.from) <= toMin(LUNCH.from)) && (!w.to || toMin(w.to) >= toMin(LUNCH.to));
+const winsFit = (ws, s) => (ws.some((w) => !w.from && !w.to) && ws.some(winCoversLunch)) || ws.some((w) => winFits(w, s));
+// V37: le fasce di una disponibilità per data: from/to (vuoti = tutto il giorno) più il pranzo se acceso
+function availWindows(a) {
+  if (!a || a.status !== "available") return [];
+  const base = { from: a.from || "", to: a.to || "" };
+  if (a.pranzo) return [{ ...LUNCH }, base].sort((x, y) => winStart(x) - winStart(y)); // V37b: anche con fascia vuota (= tutto il giorno + pranzo)
+  return [base];
+}
+
+// V37b: libero a pranzo = ha una fascia che arriva dentro 13–15 per scelta (pranzo acceso o orari scritti che lo toccano); «tutto il giorno» da solo NON conta
+const winLunch = (w) => !!(w.from || w.to) && (!w.to || toMin(w.to) > toMin(LUNCH.from)) && (!w.from || toMin(w.from) < toMin(LUNCH.to));
+function freeAtLunch(p, date) { // quel giorno: disponibilità della data, altrimenti l'abituale
+  const a = getAvail(date, p.id);
+  if (a) return a.status === "available" && !a.training && availWindows(a).some(winLunch);
+  return hasHabit(p) && habitWindows(p, date).some(winLunch);
+}
+const lunchOnHabitDay = (p, i) => hasHabit(p) && habitWindows(p, `2026-01-${String(5 + i).padStart(2, "0")}`).some(winLunch); // i: 0 = lunedì
+const lunchAnyDay = (p) => [0, 1, 2, 3, 4, 5].some((i) => lunchOnHabitDay(p, i));
 
 // "yes" | "no" | "unknown": la partita rientra nella disponibilità abituale?
 function habitFit(m, p) {
   if (getAvail(m.date, p.id)) return "yes"; // vale quella della data (già filtrata in eligibleFor)
   if (!hasHabit(p)) return "unknown";
-  const h = habitFor(p, m.date);
-  if (!h) return "no";
-  const s = toMin(m.time);
-  if (h.from && s < toMin(h.from)) return "no";
-  if (h.to && s + MATCH_MIN > toMin(h.to)) return "no";
-  return "yes";
+  const ws = habitWindows(p, m.date);
+  return ws.length && winsFit(ws, toMin(m.time)) ? "yes" : "no";
 }
 
-// "Lun 18–22 · Mer · Sab 9.30–12"
+// V37: testo di una fascia: «18–22», «dalle 17», «fino alle 21»; vuota (tutto il giorno) → ""
 const shortTime = (t) => (t.endsWith(":00") ? String(Number(t.slice(0, 2))) : `${Number(t.slice(0, 2))}.${t.slice(3)}`);
+const winText = (w) => (!w.from && !w.to ? "" : w.from && w.to ? `${shortTime(w.from)}–${shortTime(w.to)}` : w.from ? `dalle ${shortTime(w.from)}` : `fino alle ${shortTime(w.to)}`);
+// «13–15 + 18–22»; con una fascia vuota (tutto il giorno) il testo è quello di «tutto il giorno»
+const winsText = (ws, all = "tutto il giorno") => (ws.some((w) => !w.from && !w.to) ? all : ws.map(winText).join(" + "));
+// "Lun 13–15 + 18–22 · Mer 13–15 · Gio · Sab 9.30–12"
 function habitSummary(p) {
-  const days = new Set([...(p.giorni || []), ...Object.keys(p.orari || {}).map(Number)]);
-  return [...days].sort().map((i) => {
-    const o = (p.orari || {})[i];
-    return o && (o.from || o.to) ? `${DAY_NAMES[i]} ${o.from ? shortTime(o.from) : "…"}–${o.to ? shortTime(o.to) : "…"}` : DAY_NAMES[i];
+  return [...habitDays(p)].sort().map((i) => {
+    const ws = habitWindows(p, `2026-01-${String(5 + i).padStart(2, "0")}`); // 5 gen 2026 è un lunedì: i giorni 0…5 → lun…sab
+    const t = winsText(ws, "");
+    return t ? `${DAY_NAMES[i]} ${t}` : DAY_NAMES[i];
   }).join(" · ");
 }
 
@@ -7552,27 +7684,37 @@ function renderAvailRows(p) {
     // scrivere un orario spunta da solo il giorno
     [from, to].forEach((f) => f.addEventListener("change", () => { if (f.querySelector("input").value) { cb.checked = true; row.classList.remove("off"); } }));
     [from, to].forEach((f) => f.querySelector("input").addEventListener("input", () => { cb.checked = true; row.classList.remove("off"); }));
-    row.append(lab, from, el("span", "avail-sep", "–"), to);
+    // V37: pranzo 13–15 di quel giorno (indipendente dalla spunta del giorno). Lo stato vive in questa casella; nella scheda lo cambiano le pastiglie
+    const lunch = el("label", "avail-lunch");
+    const lcb = Object.assign(el("input"), { type: "checkbox", name: "pranzo", value: String(i), checked: !!(p && lunchDays(p).includes(i)) });
+    lunch.append(lcb, document.createTextNode(` Pranzo ${LUNCH_TXT}`));
+    row.append(lab, from, el("span", "avail-sep", "–"), to, lunch);
     return row;
   });
   $("avail-rows").replaceChildren(...rows);
 }
 
-// → {giorni, orari} oppure null se qualche orario non è valido
+// → {giorni, orari, pranzo} oppure null se qualche orario non è valido
+// V37b: pranzo = giorni con il pranzo acceso e non già compreso da orari scritti che includono 13–15; un giorno solo-pranzo non entra in giorni/orari
 function readAvailRows() {
-  const giorni = [], orari = {};
+  const giorni = [], orari = {}, pranzo = [];
   for (const row of $("avail-rows").querySelectorAll(".avail-row")) {
     const cb = row.querySelector('input[type="checkbox"]');
-    if (!cb.checked) continue;
     const i = Number(cb.value);
-    const [f, t] = row.querySelectorAll(".combo input");
-    const r = readRange(f.value, t.value, ` (${DAY_NAMES[i]})`);
-    if (!r) return null;
-    giorni.push(i);
-    orari[i] = r;
+    let r = { from: "", to: "" };
+    if (cb.checked) {
+      const [f, t] = row.querySelectorAll(".combo input");
+      r = readRange(f.value, t.value, ` (${DAY_NAMES[i]})`);
+      if (!r) return null;
+      giorni.push(i);
+      orari[i] = r;
+    }
+    const comp = cb.checked && lunchCovered(r.from, r.to); // V37b: solo gli orari scritti che comprendono già 13–15; «tutto il giorno» non lo comprende
+    if (row.querySelector('input[name="pranzo"]').checked && !comp) pranzo.push(i);
   }
-  return { giorni, orari };
+  return { giorni, orari, pranzo };
 }
+const LUNCH_TXT = "13–15";
 
 /* ================================================================== *
  *  SMARTPHONE
@@ -7783,7 +7925,15 @@ swipeArea.addEventListener("touchend", (e) => {
 let pickerCtx = null;
 const picker = $("picker");
 // V28: niente più tendine: i filtri sono pastiglie (pkFilters), vedi renderPicker
-const pkFilters = { lvl: false, day: false, side: false };
+const pkFilters = { lvl: false, day: false, side: false, lunch: false }; // V37b: + «A pranzo» (solo per le partite che toccano 13–15)
+const pkTouchesLunch = (m) => { const s = toMin(m.time); return s < toMin(LUNCH.to) && s + MATCH_MIN > toMin(LUNCH.from); };
+// V37b: libero a pranzo quel giorno E la partita rientra nelle sue fasce (disponibilità della data, altrimenti abituale)
+function pkLunchFree(p, m) {
+  const a = getAvail(m.date, p.id);
+  if (a && (a.status !== "available" || a.training)) return false;
+  const ws = a ? availWindows(a) : hasHabit(p) ? habitWindows(p, m.date) : [];
+  return ws.some(winLunch) && winsFit(ws, toMin(m.time));
+}
 $("picker-search").addEventListener("input", () => renderPicker());
 $("picker-done").addEventListener("click", () => picker.close());
 picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); });
@@ -7836,7 +7986,7 @@ function swipeToClose(dlg) {
 
 function openPicker(ctx) {
   pickerCtx = ctx;
-  pkFilters.lvl = pkFilters.day = pkFilters.side = false; // V28: i filtri partono spenti
+  pkFilters.lvl = pkFilters.day = pkFilters.side = pkFilters.lunch = false; // V28: i filtri partono spenti
   pkHold = pkPending = false;
   $("picker-search").value = "";
   renderPicker();
@@ -7847,7 +7997,7 @@ function openPicker(ctx) {
 // V28: foglio «Manca N» ridisegnato. Filtri = pastiglie (pkFilters) che agiscono direttamente qui sotto (niente tendine nascoste).
 const DOW_FULL = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
 const pkDayThe = (date) => `${parse(date).getDay() === 0 ? "la" : "il"} ${DOW_FULL[parse(date).getDay()]}`;
-const pkPlaysOn = (p, date) => (p.giorni || []).includes(weekdayIdx(date)) || getAvail(date, p.id)?.status === "available";
+const pkPlaysOn = (p, date) => (p.giorni || []).includes(weekdayIdx(date)) || lunchDays(p).includes(weekdayIdx(date)) || getAvail(date, p.id)?.status === "available";
 // lato che serve: quello di neededSide (coppie) oppure, senza coppie, quello che manca per non avere più di due giocatori dallo stesso lato
 function pkNeed(c, m) {
   if (!m || c.kind === "avail") return null;
@@ -7886,6 +8036,7 @@ function pickerCandidates() {
   if (pkFilters.day) arr = arr.filter((p) => pkPlaysOn(p, date));
   if (pkFilters.lvl && lvr) arr = arr.filter((p) => hasLevel(p) && Number(p.livello) >= lvr[0] - 1e-9 && Number(p.livello) <= lvr[1] + 1e-9);
   if (pkFilters.side && need) arr = arr.filter((p) => p.lato === need || p.lato === "X" || p.adatta);
+  if (pkFilters.lunch && m && pkTouchesLunch(m)) arr = arr.filter((p) => pkLunchFree(p, m));
   // prima chi di solito è disponibile, poi i più affini e chi ha già risposto
   const fitRank = (p) => {
     if (m) return habitFit(m, p) === "no" ? 2 : habitFit(m, p) === "yes" ? 0 : 1;
@@ -7955,13 +8106,20 @@ function pkBox(c, m) {
 }
 
 // testo di stato di una riga: «Disponibile 18–21», «Nessuna risposta», «Di solito libero»…
-function pkStatus(a, p, date) {
+function pkStatus(a, p, date, m = null) {
   const hh = (x) => x.replace(/:00$/, "");
+  // V37b: partita a pranzo e «tutto il giorno» senza pranzo: lo si dice
+  const noLunch = (ws) => m && ws.some((w) => !w.from && !w.to) && !winsFit(ws, toMin(m.time)) && pkTouchesLunch(m);
+  if (a && a.status === "available" && !a.training && noLunch(availWindows(a))) return { cls: "pk-st-n", t: "Disponibile, non a pranzo" };
+  if (!a && m && hasHabit(p) && noLunch(habitWindows(p, date))) return { cls: "st-habit-no", t: "Di solito non a pranzo" };
+  // V37b: partita a pranzo e giorno + pranzo: «Di solito libero + pranzo»
+  if (!a && m && hasHabit(p) && pkTouchesLunch(m)) { const hw = habitWindows(p, date); if (hw.some((w) => !w.from && !w.to) && hw.some(winCoversLunch)) return { cls: "st-habit-yes", t: "Di solito libero + pranzo" }; }
   if (a && a.status === "available" && !a.training) {
-    if (a.from && a.to) return { cls: "st-available", t: `Disponibile ${hh(a.from)}–${hh(a.to)}` };
-    if (a.from) return { cls: "st-available", t: `Disponibile dalle ${a.from}` };
-    if (a.to) return { cls: "st-available", t: `Disponibile fino alle ${a.to}` };
-    return { cls: "st-available", t: "Disponibile" };
+    const pz = a.pranzo ? " + pranzo" : ""; // V37 (V37b: anche con tutto il giorno)
+    if (a.from && a.to) return { cls: "st-available", t: `Disponibile ${hh(a.from)}–${hh(a.to)}${pz}` };
+    if (a.from) return { cls: "st-available", t: `Disponibile dalle ${a.from}${pz}` };
+    if (a.to) return { cls: "st-available", t: `Disponibile fino alle ${a.to}${pz}` };
+    return { cls: "st-available", t: `Disponibile${pz}` };
   }
   if (a) return { cls: a.status === "unavailable" ? "st-unavailable" : "pk-st-n", t: availLabel(a, p, date) };
   const t = availLabel(null, p, date);
@@ -8004,6 +8162,7 @@ function renderPicker() {
     pills.push(b);
   };
   if (lvr) pill("lvl", `Livello ${lvr[0].toFixed(1)}–${lvr[1].toFixed(1)}`, "Solo giocatori con il livello medio della partita più o meno 1");
+  if (m && c.kind !== "avail" && pkTouchesLunch(m)) pill("lunch", "A pranzo", "Solo chi è libero a pranzo, 13–15, quel giorno"); // V37b
   pill("day", `Gioca ${pkDayThe(date)}`, `Solo chi di solito gioca ${pkDayThe(date)} o ha detto di esserci`);
   if (need && (c.kind === "match" || c.kind === "contacted") && m.players.length < 4) pill("side", `Lato ${need === "S" ? "SX" : "DX"}`, `Solo chi gioca a ${SIDE_NAME[need]} (o su entrambi i lati, o si adatta)`);
   $("picker-pills").hidden = !pills.length;
@@ -8066,7 +8225,7 @@ function pkRow(p, { c, m, date, recs, rewrite = false }) {
   if (side) top.append(side);
   top.append(el("span", "chip-level", fmtLevel(p.livello)));
   const a = getAvail(date, p.id);
-  const st = pkStatus(a, p, date);
+  const st = pkStatus(a, p, date, m);
   const meta = el("div", "pr-meta");
   meta.append(el("span", st.cls, st.t));
   if (m && c.kind === "match" && m.contacted.includes(p.id)) {
@@ -8134,61 +8293,35 @@ const shortName = (p) => `${p.cognome} ${p.nome ? p.nome[0] + "." : ""}`;
 const trainingPlayers = (t) => t.players.map((id) => state.players.get(id)).filter(Boolean).sort(byName);
 const timeRange = (t) => (t.end ? `${t.time}–${t.end}` : t.time);
 
-// PC: scheda dell'allenamento nel tabellone (diversa dalle partite: niente posti, l'elenco di chi si allena)
+// PC: allenamento di squadra nel tabellone = la stessa fascia del telefono (trainingBand); le lezioni restano righe compatte
+// V37b: prima qui c'era una scheda tl-train con testata, squadra ed elenco a 2 colonne
 function tlTrainingCard(t) {
   if (t.lesson) return tlLessonCard(t);
-  const sq = squadById(t.squadId);
-  const ps = trainingPlayers(t);
-  const c = el("div", "tl-match tl-train" + (t.ghost ? " ghost" : ""));
-  if (sq) c.style.setProperty("--squad", sq.color);
-  c.tabIndex = 0;
-  c.setAttribute("role", "button");
-  c.setAttribute("aria-label", `${timeRange(t)}, allenamento${sq ? " " + sq.name : ""}, ${t.ghost ? "orario fisso, ancora senza giocatori" : `${ps.length} giocatori`}`);
-  c.title = t.ghost ? "Allenamento fisso della squadra: clic per scegliere chi si allena (o trascina qui un giocatore)"
-    : "Clic per modificare l'allenamento (trascina qui un giocatore per aggiungerlo)";
-  const head = el("div", "tl-mh");
-  head.append(el("span", "tl-time", timeRange(t)), el("span", "tl-type tl-type-tr", "All."));
-  if (!t.ghost) {
-    const flags = el("span", "tl-flags");
-    flags.append(el("span", "tl-tr-n", String(ps.length)));
-    flags.lastChild.title = `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`;
-    head.append(flags);
-  }
-  c.append(head);
-  if (sq) c.append(el("div", "tl-tr-sq", sq.name));
-  const names = el("div", "tl-tr-names");
-  ps.forEach((p) => {
-    const n = el("span", `tl-tr-nm sex-${p.sesso}`, shortName(p));
-    n.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}`;
-    names.append(n);
-  });
-  if (!ps.length) names.append(el("span", "muted", t.ghost ? "Chi si allena?" : "Nessuno"));
-  c.append(names);
-  const open = () => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t));
-  c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
-  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
-  trainingDropTarget(c, t);
-  return c;
+  return trainingBand(t, true);
 }
 
-// V36: telefono = fascia piatta e bassa (famiglia delle lezioni), non una scheda in rilievo; al PC resta com'era (trainingCardPc)
+// V36: fascia piatta e bassa (famiglia delle lezioni), non una scheda in rilievo (V37b: telefono e PC)
 // V36b: gli allenamenti di squadra sono da 4, 8 o 12: la riga 2 mostra TUTTI i cognomi in griglia a 4 colonne (niente «+N»)
 function trainingCap(n) { return n <= 0 ? 0 : n <= 4 ? 4 : n <= 8 ? 8 : n <= 12 ? 12 : n; } // V36b
 function trainingCard(t) {
   if (t.lesson) return lessonCard(t);
-  if (!isMobile()) return trainingCardPc(t);
+  return trainingBand(t, !isMobile()); // V37b: anche al PC la stessa fascia
+}
+// V37b: la fascia (telefono e PC). pc = niente pressione lunga; la griglia dei cognomi la decide il CSS (2 colonne nelle colonne strette del tabellone, 4 dove c'è spazio)
+function trainingBand(t, pc = false) {
   const sq = squadById(t.squadId);
   const ps = trainingPlayers(t).slice().sort((a, b) => a.cognome.localeCompare(b.cognome, "it") || a.nome.localeCompare(b.nome, "it"));
   const cap = trainingCap(ps.length); // V36b
   const inc = !t.ghost && ps.length > 0 && ps.length < cap; // V36b: incompleto
-  const c = el("div", "tr-band" + (t.ghost ? " ghost" : ""));
+  const c = el("div", "tr-band" + (pc ? " pc" : "") + (t.ghost ? " ghost" : ""));
   if (sq) c.style.setProperty("--squad", sq.color);
   c.tabIndex = 0;
   c.setAttribute("role", "button");
   const dl = fmtLong.format(parse(t.date));
   c.setAttribute("aria-label", `Allenamento${sq ? " " + sq.name : ""}, ${dl} alle ${timeRange(t)}, ` +
-    (t.ghost ? "orario fisso, ancora senza giocatori: tocca per scegliere chi si allena"
+    (t.ghost ? `orario fisso, ancora senza giocatori: ${pc ? "clicca" : "tocca"} per scegliere chi si allena`
       : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}${inc ? " su " + cap : ""}${ps.length ? ": " + ps.map((p) => `${p.nome} ${p.cognome}`).join(", ") : ""}`));
+  if (pc) c.title = t.ghost ? "Allenamento fisso della squadra: clic per scegliere chi si allena (o trascina qui un giocatore)" : "Clic per modificare l'allenamento (trascina qui un giocatore per aggiungerlo)";
   const r1 = el("div", "trb-r1");
   const n = el("span", "trb-n" + (inc ? " inc" : "")); // V36b
   if (!t.ghost) {
@@ -8197,7 +8330,7 @@ function trainingCard(t) {
   }
   r1.append(icon("exercise", "trb-ic"), el("span", "trb-time", timeRange(t)), el("span", "trb-sq", sq ? sq.name : "Allenamento"), n);
   const r2 = el("div", "trb-r2");
-  if (t.ghost) r2.textContent = "Chi si allena? Tocca per scegliere";
+  if (t.ghost) r2.textContent = pc ? "Chi si allena?" : "Chi si allena? Tocca per scegliere";
   else if (!ps.length) r2.textContent = "Nessuno";
   else { // V36b: griglia 4 colonne, cognome (con iniziale se omonimi), segnaposto «—» fino alla capienza
     r2.classList.add("trb-grid");
@@ -8216,7 +8349,7 @@ function trainingCard(t) {
   c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
   c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
   trainingDropTarget(c, t);
-  attachMatchLongPress(c, t, openTrainingSheet);
+  if (!pc) attachMatchLongPress(c, t, openTrainingSheet);
   return c;
 }
 // V36: pressione lunga su una fascia di allenamento = foglio dal basso (stesso #match-sheet delle partite)
@@ -8241,34 +8374,6 @@ function openTrainingSheet(t) {
   }));
   lpOpenedAt = Date.now();
   dlg.showModal();
-}
-
-// Telefono e vista del giorno: scheda dell'allenamento tra le partite
-function trainingCardPc(t) { // V36: com'era (vista del giorno al PC, invariata)
-  const sq = squadById(t.squadId);
-  const ps = trainingPlayers(t);
-  const c = el("div", "training-card" + (t.ghost ? " ghost" : ""));
-  if (sq) c.style.setProperty("--squad", sq.color);
-  c.tabIndex = 0;
-  c.setAttribute("role", "button");
-  const head = el("div", "tr-head");
-  head.append(icon("exercise", "tr-ic"), el("strong", "tr-time", timeRange(t)), el("span", "tr-tag", "Allenamento"),
-    el("span", "tr-n", t.ghost ? "orario fisso" : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`));
-  c.append(head);
-  if (sq) c.append(el("div", "tr-sq", sq.name));
-  const names = el("div", "tr-names");
-  ps.forEach((p) => {
-    const n = el("span", `tr-chip sex-${p.sesso}`);
-    n.append(el("span", "", `${p.cognome} ${p.nome}`), el("span", "tr-lv", fmtLevel(p.livello)));
-    names.append(n);
-  });
-  if (!ps.length) names.append(el("span", "muted", t.ghost ? "Tocca per scegliere chi si allena" : "Nessun giocatore"));
-  c.append(names);
-  const open = () => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t));
-  c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
-  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
-  trainingDropTarget(c, t);
-  return c;
 }
 
 /* ------------------------------------------------------------------ *
@@ -9532,7 +9637,7 @@ function agFreeSexes(m) {
 }
 // V25: i giocatori che possono entrare in una partita, in ordine di adattamento:
 // disponibilità esplicita per la data, poi abituale, poi livello vicino alla media, poi affinità con chi c'è già.
-const agWhyTime = (a) => (a.from && a.to ? `${shortTime(a.from)}–${shortTime(a.to)}` : a.from ? `dalle ${shortTime(a.from)}` : a.to ? `fino alle ${shortTime(a.to)}` : "");
+const agWhyTime = (a) => winsText(availWindows(a), ""); // V37: anche il pranzo («13–15 + 18–22»)
 function agRanked(m, withContacted = false) {
   const skip = new Set([...m.players, ...(withContacted ? [] : m.contacted || [])]);
   const lv = matchLevel(m);
