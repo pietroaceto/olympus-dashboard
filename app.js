@@ -3272,7 +3272,7 @@ const LP_MS = 500, LP_MOVE = 10;
 // elementi sui quali la pressione lunga NON agisce (restano swipe, trascinamenti, tocchi): righe giocatore, «Manca N», contattati, pulsanti, link, campi
 const LP_SKIP = "button:not(.match-select):not(.chev-btn), a, input, textarea, select, label, [draggable=true], [contenteditable], .chip, .contacted, .slot-miss, .teams, .slots, .match-note, .swap-hint, .rating, .score-line";
 let lpOpenedAt = 0;
-function attachMatchLongPress(card, m) {
+function attachMatchLongPress(card, m, openSheet = openMatchSheet) { // V36: anche per gli allenamenti (openSheet)
   let t = null, x0 = 0, y0 = 0;
   const cancel = () => { clearTimeout(t); t = null; };
   const ok = (target) => target instanceof Element && !target.closest(LP_SKIP);
@@ -3285,7 +3285,7 @@ function attachMatchLongPress(card, m) {
       t = null;
       card._lpAt = Date.now(); // il click che segue il rilascio non deve aprire/chiudere la partita
       navigator.vibrate?.(10);
-      openMatchSheet(m);
+      openSheet(m);
     }, LP_MS);
   });
   card.addEventListener("pointermove", (e) => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > LP_MOVE) cancel(); });
@@ -3300,7 +3300,7 @@ function attachMatchLongPress(card, m) {
     if (!isMobile() || !ok(e.target)) return;
     e.preventDefault();
     cancel();
-    if (!$("match-sheet").open) openMatchSheet(m);
+    if (!$("match-sheet").open) openSheet(m);
   });
 }
 function openMatchSheet(m) {
@@ -8171,9 +8171,80 @@ function tlTrainingCard(t) {
   return c;
 }
 
-// Telefono e vista del giorno: scheda dell'allenamento tra le partite
+// V36: telefono = fascia piatta e bassa (famiglia delle lezioni), non una scheda in rilievo; al PC resta com'era (trainingCardPc)
+// V36b: gli allenamenti di squadra sono da 4, 8 o 12: la riga 2 mostra TUTTI i cognomi in griglia a 4 colonne (niente «+N»)
+function trainingCap(n) { return n <= 0 ? 0 : n <= 4 ? 4 : n <= 8 ? 8 : n <= 12 ? 12 : n; } // V36b
 function trainingCard(t) {
   if (t.lesson) return lessonCard(t);
+  if (!isMobile()) return trainingCardPc(t);
+  const sq = squadById(t.squadId);
+  const ps = trainingPlayers(t).slice().sort((a, b) => a.cognome.localeCompare(b.cognome, "it") || a.nome.localeCompare(b.nome, "it"));
+  const cap = trainingCap(ps.length); // V36b
+  const inc = !t.ghost && ps.length > 0 && ps.length < cap; // V36b: incompleto
+  const c = el("div", "tr-band" + (t.ghost ? " ghost" : ""));
+  if (sq) c.style.setProperty("--squad", sq.color);
+  c.tabIndex = 0;
+  c.setAttribute("role", "button");
+  const dl = fmtLong.format(parse(t.date));
+  c.setAttribute("aria-label", `Allenamento${sq ? " " + sq.name : ""}, ${dl} alle ${timeRange(t)}, ` +
+    (t.ghost ? "orario fisso, ancora senza giocatori: tocca per scegliere chi si allena"
+      : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}${inc ? " su " + cap : ""}${ps.length ? ": " + ps.map((p) => `${p.nome} ${p.cognome}`).join(", ") : ""}`));
+  const r1 = el("div", "trb-r1");
+  const n = el("span", "trb-n" + (inc ? " inc" : "")); // V36b
+  if (!t.ghost) {
+    n.append(icon("group"), document.createTextNode(inc ? `${ps.length}/${cap}` : String(ps.length)));
+    n.title = `${ps.length} giocator${ps.length === 1 ? "e" : "i"}${inc ? " su " + cap : ""}`;
+  }
+  r1.append(icon("exercise", "trb-ic"), el("span", "trb-time", timeRange(t)), el("span", "trb-sq", sq ? sq.name : "Allenamento"), n);
+  const r2 = el("div", "trb-r2");
+  if (t.ghost) r2.textContent = "Chi si allena? Tocca per scegliere";
+  else if (!ps.length) r2.textContent = "Nessuno";
+  else { // V36b: griglia 4 colonne, cognome (con iniziale se omonimi), segnaposto «—» fino alla capienza
+    r2.classList.add("trb-grid");
+    const cnt = {};
+    ps.forEach((p) => { const k = p.cognome.toLowerCase(); cnt[k] = (cnt[k] || 0) + 1; });
+    ps.forEach((p) => {
+      const dup = cnt[p.cognome.toLowerCase()] > 1 && p.nome;
+      const cell = el("span", "trb-nm", dup ? `${p.cognome} ${p.nome.charAt(0).toUpperCase()}.` : p.cognome);
+      cell.title = `${p.nome} ${p.cognome} · livello ${fmtLevel(p.livello)}`;
+      r2.append(cell);
+    });
+    for (let i = ps.length; i < cap; i++) { const ph = el("span", "trb-nm trb-ph", "\u2014"); ph.setAttribute("aria-hidden", "true"); r2.append(ph); }
+  }
+  c.append(r1, r2);
+  const open = () => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t));
+  c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
+  c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
+  trainingDropTarget(c, t);
+  attachMatchLongPress(c, t, openTrainingSheet);
+  return c;
+}
+// V36: pressione lunga su una fascia di allenamento = foglio dal basso (stesso #match-sheet delle partite)
+function openTrainingSheet(t) {
+  const dlg = $("match-sheet");
+  if (dlg.open) return;
+  const sq = squadById(t.squadId);
+  const ps = trainingPlayers(t);
+  const d = fmtLong.format(parse(t.date));
+  $("ms-title").textContent = `${d.charAt(0).toUpperCase()}${d.slice(1)} · ${timeRange(t)}`;
+  $("ms-sub").textContent = `${sq ? sq.name : "Allenamento"} · ${t.ghost ? "nessun giocatore" : (ps.length && ps.length < trainingCap(ps.length)) ? `${ps.length} su ${trainingCap(ps.length)}` : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`}`;
+  const rows = [["edit", "Modifica", () => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t))]];
+  // «Salta questa settimana» ha senso solo per l'orario fisso ancora vuoto (è la stessa azione del pulsante nella finestra)
+  if (t.ghost) rows.push(["event_busy", "Salta questa settimana", () => skipTrainingSlot(t)]);
+  if (!t.ghost) rows.push(["delete", "Elimina", () => deleteTraining(t), true]);
+  $("ms-list").replaceChildren(...rows.map(([ic, label, fn, danger]) => {
+    const b = el("button", "ms-act" + (danger ? " danger" : ""));
+    b.type = "button";
+    b.append(icon(ic), el("span", "", label));
+    b.addEventListener("click", () => { dlg.close(); fn(); });
+    return b;
+  }));
+  lpOpenedAt = Date.now();
+  dlg.showModal();
+}
+
+// Telefono e vista del giorno: scheda dell'allenamento tra le partite
+function trainingCardPc(t) { // V36: com'era (vista del giorno al PC, invariata)
   const sq = squadById(t.squadId);
   const ps = trainingPlayers(t);
   const c = el("div", "training-card" + (t.ghost ? " ghost" : ""));
@@ -8864,9 +8935,8 @@ $("tr-last").addEventListener("click", () => {
   renderTrainingList();
 });
 
-$("training-skip").addEventListener("click", async () => {
-  const g = trGhost;
-  if (!g) return;
+// V36: estratta dal pulsante della finestra, la usa anche il foglio della pressione lunga
+async function skipTrainingSlot(g) {
   const sq = squadById(g.squadId);
   const ok = await editSquads((teams) => {
     const x = { ...teams };
@@ -8875,10 +8945,13 @@ $("training-skip").addEventListener("click", async () => {
     x[g.squadId] = { ...x[g.squadId], skip: [...new Set([...skip, `${g.date}|${g.slotId}`])] };
     return x;
   });
-  if (ok) {
-    $("training-dialog").close();
-    toast(`Niente allenamento ${sq ? sq.name + " " : ""}${dayLabel(g.date).toLowerCase()} alle ${g.time}`, 3000);
-  }
+  if (ok) toast(`Niente allenamento ${sq ? sq.name + " " : ""}${dayLabel(g.date).toLowerCase()} alle ${g.time}`, 3000);
+  return ok;
+}
+$("training-skip").addEventListener("click", async () => {
+  const g = trGhost;
+  if (!g) return;
+  if (await skipTrainingSlot(g)) $("training-dialog").close();
 });
 function updateTrainingCount() {
   const n = trSel.size;
@@ -9027,16 +9100,22 @@ trForm.elements.date.addEventListener("change", () => renderTrainingList());
 ["date", "time", "end", "squad"].forEach((k) => ["input", "change"].forEach((ev) => trForm.elements[k].addEventListener(ev, updateTrainingSummary))); // V31
 trForm.elements.time.addEventListener("input", () => renderLastButton());
 
-$("training-delete").addEventListener("click", async () => {
-  const t = editingTraining;
-  if (!t) return;
+// V36: estratta dal pulsante della finestra, la usa anche il foglio della pressione lunga
+async function deleteTraining(t) {
   const sure = await confirmDialog({
     title: "Eliminare l'allenamento?",
     text: `${capFirst(fmtLong.format(parse(t.date)))} alle ${t.time}, ${t.players.length} giocator${t.players.length === 1 ? "e" : "i"}.`,
     okLabel: "Elimina", icon: "delete", danger: true,
   });
-  if (!sure) return;
-  if (await run(() => deleteDoc(matchRef(t.id)))) { $("training-dialog").close(); toast("Allenamento eliminato", 3000); }
+  if (!sure) return false;
+  const ok = await run(() => deleteDoc(matchRef(t.id)));
+  if (ok) toast("Allenamento eliminato", 3000);
+  return ok;
+}
+$("training-delete").addEventListener("click", async () => {
+  const t = editingTraining;
+  if (!t) return;
+  if (await deleteTraining(t)) $("training-dialog").close();
 });
 
 /* ------------------------------------------------------------------ *

@@ -4219,3 +4219,29 @@ button.oq-main:focus-visible { outline: 2px solid var(--primary); outline-offset
 @keyframes oq-done-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .oq-done { animation: none; } }
 .oq-ctx-ct { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+
+/* V36: allenamento al telefono = fascia piatta e bassa della famiglia delle lezioni (niente rilievo, niente barra laterale) */
+.tr-band { display: flex; flex-direction: column; padding: 4px 12px 4px; border-radius: 8px; cursor: pointer; min-width: 0;
+  background: color-mix(in srgb, var(--squad, var(--info)) 11%, var(--surface)); border: 1px solid transparent; box-shadow: none; }
+.tr-band:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.tr-band.drop-ok { box-shadow: inset 0 0 0 2px var(--ok); }
+.trb-r1 { display: flex; align-items: center; gap: 8px; min-height: 36px; min-width: 0; }
+.trb-ic { font-size: 18px; width: 18px; flex: none; color: var(--squad, var(--info)); }
+.trb-time { flex: none; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--on-surface); }
+.trb-sq { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; color: var(--on-surface-var); }
+.trb-n { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: .875rem; font-weight: 500; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+.trb-n .material-symbols-outlined { font-size: 16px; width: 16px; margin: 0; }
+.trb-r2 { padding-left: 26px; min-height: 20px; line-height: 20px; font-size: .875rem; color: var(--on-surface); overflow: hidden; white-space: nowrap; }
+/* V36b: nomi in griglia a 4 colonne (4/8/12 giocatori), segnaposto «—», conteggio «6/8» in colore attenzione */
+.trb-r2.trb-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 8px; white-space: normal; line-height: 22px; min-height: 22px; }
+.trb-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
+.trb-ph { color: var(--on-surface-var); }
+.trb-n.inc { color: var(--warn-text); font-weight: 600; }
+.tr-band.ghost { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--squad, var(--info)) 55%, var(--outline-var)); padding: 2.5px 10.5px 4.5px; }
+.tr-band.ghost .trb-time { color: var(--on-surface-var); }
+.tr-band.ghost .trb-r2 { color: color-mix(in srgb, var(--squad, var(--info)) 62%, #000); font-weight: 500; }
+.tr-band.ghost.drop-ok { border-style: solid; }
+:root[data-theme="dark"] .tr-band { background: color-mix(in srgb, var(--squad, var(--info)) 14%, var(--surface)); }
+:root[data-theme="dark"] .tr-band.ghost { background: transparent; }
+:root[data-theme="dark"] .trb-ic { color: color-mix(in oklab, var(--squad, var(--info)) 60%, #fff); }
+:root[data-theme="dark"] .tr-band.ghost .trb-r2 { color: color-mix(in oklab, var(--squad, var(--info)) 60%, #fff); }
