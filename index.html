@@ -405,6 +405,11 @@
         <p id="training-sum" class="fd-sub"></p>
       </header>
       <div class="fd-body">
+        <!-- V42: allenamento di squadra oppure sessione con allenatore (90') -->
+        <div id="tr-kind" class="fd-pills pl-pills" role="group" aria-label="Tipo di allenamento">
+          <button type="button" class="pl-pill" data-kind="squad"><span class="material-symbols-outlined">groups</span>Squadra</button>
+          <button type="button" class="pl-pill" data-kind="coach"><span class="material-symbols-outlined">sports_tennis</span>Con allenatore</button>
+        </div>
         <div id="tr-mode" class="fd-pills pl-pills" role="group" aria-label="Come inserirlo">
           <button type="button" class="pl-pill" data-mode="squad"><span class="material-symbols-outlined">groups</span>Dalla squadra</button>
           <button type="button" class="pl-pill" data-mode="msg"><span class="material-symbols-outlined">content_paste</span>Da messaggio</button>
@@ -418,13 +423,28 @@
         </div>
         <div id="tr-unknown" class="tr-unknown" hidden></div>
         <div id="tr-lesson" class="tr-lesson" hidden></div>
-        <div class="row2">
+        <div class="row2" id="tr-date-row">
           <label>Giorno <input name="date" type="date" required></label>
           <label id="tr-squad-field">Squadra <select name="squad"></select></label>
         </div>
         <div class="row2">
           <label>Inizio <input name="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm" required></label>
           <label>Fine <span class="fd-opt-txt">(facoltativa)</span> <input name="end" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="hh:mm"></label>
+        </div>
+        <!-- V42: sessione con allenatore: chi la guida e di che tipo è -->
+        <div id="tr-coach1" class="tr-cobox" hidden>
+          <div class="fd-grp"><span id="tr-co1-lbl">Allenatore</span></div>
+          <div id="tr-co1" class="fd-pills pl-pills tr-copills" role="radiogroup" aria-labelledby="tr-co1-lbl"></div>
+          <div class="fd-grp"><span id="tr-ck-lbl">Tipo</span></div>
+          <div id="tr-ckind" class="fd-pills pl-pills tr-copills" role="radiogroup" aria-labelledby="tr-ck-lbl">
+            <button type="button" class="pl-pill" role="radio" data-ck="guidata"><span class="material-symbols-outlined">sports_tennis</span>Partita guidata</button>
+            <button type="button" class="pl-pill" role="radio" data-ck="allenamento"><span class="material-symbols-outlined">exercise</span>Allenamento</button>
+          </div>
+        </div>
+        <!-- V42: allenamento di squadra: gli allenatori (1 ogni 4 allievi) -->
+        <div id="tr-coachN" class="tr-cobox" hidden>
+          <div class="fd-grp"><span id="tr-coN-lbl">Allenatori</span><span id="tr-coN-cnt" class="tr-co-cnt" aria-live="polite"></span></div>
+          <div id="tr-coN" class="fd-pills pl-pills tr-copills" role="group" aria-labelledby="tr-coN-lbl"></div>
         </div>
         <div class="fd-players" role="group" aria-labelledby="tr-players-lbl">
           <div class="fd-grp"><span id="tr-players-lbl">Chi si allena</span><span id="tr-count" class="pk-n"></span></div>
@@ -477,12 +497,23 @@
   <!-- DIALOG ALLENATORI PLAYTOMIC: di chi sono le lezioni (prenotazioni da un'ora a loro nome) e il loro colore -->
   <dialog id="pt-dialog" class="training-dialog">
     <form id="pt-form">
-      <h2>Allenatori Playtomic</h2>
-      <p class="muted pt-help">Le prenotazioni da <strong>un'ora</strong> a nome di questi allenatori sono lezioni: chi si allena sono gli altri partecipanti e i nomi scritti nelle note (1 individuale, 2 doppia, 3 tripla). Scrivi il nome come compare su Playtomic; ognuno ha il suo colore nel planning.</p>
+      <h2>Allenatori</h2>
+      <p class="muted pt-help">Le prenotazioni da <strong>un'ora</strong> a nome di questi allenatori sono lezioni: chi si allena sono gli altri partecipanti e i nomi scritti nelle note (1 individuale, 2 doppia, 3 tripla). Scrivi il nome come compare su Playtomic; ognuno ha il suo colore nel planning. Gli allenatori che non sono su Playtomic si aggiungono a parte: servono per le sessioni con allenatore e per gli allenamenti.</p>
       <div id="pt-coaches" class="pt-coaches"></div>
       <div class="pt-add">
         <input id="pt-name" maxlength="60" autocomplete="off" placeholder="Nome dell'allenatore su Playtomic">
         <button type="submit" class="tonal"><span class="material-symbols-outlined">add</span>Aggiungi</button>
+      </div>
+      <!-- V42: allenatore che non è su Playtomic (per le sessioni con allenatore e gli allenamenti): l'importazione non lo tocca -->
+      <button type="button" id="pt-man-open" class="text-btn pt-man-open"><span class="material-symbols-outlined">person_add</span>Aggiungi allenatore (non su Playtomic)</button>
+      <div id="pt-man" class="pt-man" hidden>
+        <label>Nome <input id="pt-man-name" maxlength="60" autocomplete="off" placeholder="Nome e cognome"></label>
+        <div class="pt-man-lbl" id="pt-man-lbl">Colore</div>
+        <div id="pt-man-pal" class="pt-palette" role="radiogroup" aria-labelledby="pt-man-lbl"></div>
+        <div class="pt-man-act">
+          <button type="button" id="pt-man-cancel" class="text-btn">Annulla</button>
+          <button type="button" id="pt-man-save" class="tonal"><span class="material-symbols-outlined">add</span>Aggiungi allenatore</button>
+        </div>
       </div>
       <p id="pt-status" class="pt-status"></p>
       <details class="pt-import">

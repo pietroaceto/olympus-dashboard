@@ -672,6 +672,7 @@ function subscribeMisc() {
       state.pt = { coaches: x.coaches || {}, sync: x.sync || null };
       renderSnap();
       if ($("pt-dialog").open) renderPtDialog();
+      if ($("training-dialog").open) renderTrCoaches(); // V42
     }, onErr),
     onSnapshot(todoRef, (snap) => {
       state.todos = snap.exists() ? (snap.data().items || []) : [];
@@ -2398,19 +2399,24 @@ function queueRow(m) {
 }
 // V38: riga di un allenamento incompleto in «Da fare» (telefono): fondo tinto della squadra, tocco = apre l'allenamento
 function trainingQueueRow(t) {
-  const { sq, ps, count, d, label } = trainingInfo(t);
+  const { lk, ps, count, d, label, miss, playersInc } = trainingInfo(t);
   const g = urgencyOf(t.date);
   const item = el("div", "oq-item oq-tr-item");
   const row = el("button", "oq-row oq-tr" + (t.ghost ? " ghost" : ""));
   row.type = "button";
-  if (sq) item.style.setProperty("--squad", sq.color);
+  if (lk.color) item.style.setProperty("--squad", lk.color); // V42: colore della squadra o dell'allenatore
   const when = el("span", "oq-when");
   when.append(el("b", "oq-time", t.time), el("span", "oq-day", g <= 1 ? fmtWdShort.format(d).replace(".", "") : `${fmtWdShort.format(d).replace(".", "")} ${d.getDate()}`));
   const mid = el("span", "oq-mid");
   const top = el("span", "oq-trname");
-  top.append(icon("exercise"), el("span", "", sq ? sq.name : "Allenamento"));
+  top.append(icon(lk.ic), el("span", "", lk.name));
   mid.append(top, el("span", "oq-names" + (t.ghost ? " none" : ""), t.ghost ? "Chi si allena?" : ps.map((p) => p.cognome).join(" · ")));
   const right = el("span", "oq-right oq-trcount", count);
+  if (miss && playersInc) { // V42: giocatori e allenatori mancano: «6/8» e accanto l'icona dell'allenatore
+    const mi = icon("person_alert", "oq-trmiss");
+    mi.title = `Manca ${miss} allenator${miss === 1 ? "e" : "i"}`;
+    right.prepend(mi);
+  } else if (miss) right.classList.add("oq-trcoach");
   row.setAttribute("aria-label", `${label}. Tocca per ${t.ghost ? "scegliere chi si allena" : "completare l'allenamento"}`);
   row.append(when, mid, right);
   row.addEventListener("click", () => openTrainingOf(t));
@@ -2728,13 +2734,15 @@ function weekQueueBand(dates) {
   new ResizeObserver(sync).observe(row);
   // V38: pillola di un allenamento: stessa forma delle altre, tinta del colore della squadra
   const trPill = (t) => {
-    const { sq, count, d, label } = trainingInfo(t);
+    const { lk, count, d, label, miss, playersInc } = trainingInfo(t);
     const b = el("button", "tlq-pill tlq-tr" + (t.ghost ? " ghost" : ""));
     b.type = "button";
-    if (sq) b.style.setProperty("--squad", sq.color);
+    if (lk.color) b.style.setProperty("--squad", lk.color); // V42
     b.title = label; b.setAttribute("aria-label", `${label}. Clic per ${t.ghost ? "scegliere chi si allena" : "completarlo"}`);
-    b.append(icon("exercise", "tlq-tric"), el("b", "tlq-time", t.time), el("span", "tlq-day", `${fmtWeekday.format(d).replace(".", "")} ${d.getDate()}`),
-      el("span", "tlq-trsq", sq ? sq.name : "Allenamento"), el("span", "tlq-trn", count));
+    const trn = el("span", "tlq-trn", count);
+    if (miss && playersInc) { const mi = icon("person_alert", "tlq-trmiss"); mi.title = `Manca ${miss} allenator${miss === 1 ? "e" : "i"}`; trn.prepend(mi); }
+    b.append(icon(lk.ic, "tlq-tric"), el("b", "tlq-time", t.time), el("span", "tlq-day", `${fmtWeekday.format(d).replace(".", "")} ${d.getDate()}`),
+      el("span", "tlq-trsq", lk.name), trn);
     b.addEventListener("click", (e) => { e.stopPropagation(); openTrainingOf(t); });
     return b;
   };
@@ -8232,7 +8240,7 @@ function openAccountMenu(anchor) {
     { icon: "account_circle", label: [state.collab[auth.currentUser?.uid]?.name, auth.currentUser?.email].filter(Boolean).join(" · ") || "Account", onClick: () => {} },
     { icon: dark ? "light_mode" : "dark_mode", label: dark ? "Tema chiaro" : "Tema scuro", onClick: () => $("theme-btn").click() },
     { icon: "group", label: "Collaboratori", onClick: () => $("collab-btn").click() },
-    { icon: "sports_tennis", label: "Allenatori Playtomic", onClick: () => openPtDialog() },
+    { icon: "sports_tennis", label: "Allenatori", onClick: () => openPtDialog() },
     { icon: "chat", label: "Come aprire WhatsApp", onClick: () => openWaModeMenu(anchor) },
     { icon: "cleaning_services", label: "Pulizia dati vecchi", onClick: () => $("cleanup").click() },
     { icon: "logout", label: "Esci", onClick: () => signOut(auth) },
@@ -8881,6 +8889,32 @@ function tlTrainingCard(t) {
 // V36: fascia piatta e bassa (famiglia delle lezioni), non una scheda in rilievo (V37b: telefono e PC)
 // V36b: gli allenamenti di squadra sono da 4, 8 o 12: la riga 2 mostra TUTTI i cognomi in griglia a 4 colonne (niente «+N»)
 function trainingCap(n) { return n <= 0 ? 0 : n <= 4 ? 4 : n <= 8 ? 8 : n <= 12 ? 12 : n; } // V36b
+// V42: sessione con allenatore (partita guidata / allenamento in 4, 90'): training con coachId e senza lesson (le lezioni Playtomic hanno lesson: true)
+const isCoachSession = (t) => !!t && t.kind === "training" && !t.lesson && !!t.coachId;
+const COACH_KINDS = { guidata: { label: "Partita guidata", icon: "sports_tennis" }, allenamento: { label: "Allenamento", icon: "exercise" } };
+const coachKindOf = (t) => (COACH_KINDS[t.coachKind] ? t.coachKind : "guidata");
+// capienza: la sessione con allenatore è da 4 (oltre 4 non si blocca: si sale a 8, 12 come gli altri)
+const trCapOf = (t, n = t.players.length) => (isCoachSession(t) ? Math.max(4, trainingCap(n)) : trainingCap(n));
+// 1 allenatore ogni 4 allievi (con 0 giocatori: 1)
+const coachesNeeded = (n) => (n <= 0 ? 1 : Math.max(1, Math.ceil(trainingCap(n) / 4)));
+const trCoachIds = (t) => (Array.isArray(t.coachIds) ? t.coachIds.filter((id) => coachById(id)) : []);
+// quanti allenatori mancano a un allenamento di squadra. Solo se i coachIds sono stati salvati (gli allenamenti di prima non li hanno: nessun avviso),
+// solo oggi e in futuro, mai per le sessioni con allenatore, le lezioni e gli orari fissi vuoti
+function coachesMissing(t) {
+  if (t.ghost || t.lesson || isCoachSession(t) || !Array.isArray(t.coachIds) || t.date < todayStr || !t.players.length) return 0;
+  return Math.max(0, coachesNeeded(t.players.length) - trCoachIds(t).length);
+}
+const coachNames = (ids) => ids.map((id) => coachById(id)).filter(Boolean).map((c) => c.name);
+// V42: colore, titolo e nome dell'allenamento (squadra o sessione con allenatore)
+function trLook(t) {
+  const sq = squadById(t.squadId);
+  if (isCoachSession(t)) {
+    const co = coachById(t.coachId), k = COACH_KINDS[coachKindOf(t)];
+    return { sq, co, color: co ? co.color : "", ic: k.icon, kind: k.label, name: `${k.label}${co ? " · " + co.name.split(/\s+/).slice(-1)[0] : ""}`,
+      full: `${k.label}${co ? " con " + co.name : ""}` };
+  }
+  return { sq, co: null, color: sq ? sq.color : "", ic: "exercise", kind: "Allenamento", name: sq ? sq.name : "Allenamento", full: `Allenamento${sq ? " " + sq.name : ""}` };
+}
 // V38: allenamenti di squadra incompleti da mostrare in «Da completare»: solo oggi e il giorno prima (la domenica non c'è: di sabato anche il lunedì).
 // today = l'«oggi» della lista che chiama (telefono: fmt(new Date()), PC: todayStr). Un allenamento già finito oggi non compare.
 function openTrainings(today = todayStr, now = new Date()) {
@@ -8894,18 +8928,24 @@ function openTrainings(today = todayStr, now = new Date()) {
   return [...allTrainings().filter((t) => days.includes(t.date)), ...ghosts]
     .filter((t) => !t.lesson && !seen.has(t.id) && seen.add(t.id))
     .filter((t) => !(t.date === today && (t.end || t.time) <= nowHM)) // già finito
-    .filter((t) => t.ghost || (t.players.length > 0 && t.players.length < trainingCap(t.players.length)))
+    // V42: incompleto = giocatori sotto la capienza (la sessione con allenatore è da 4, anche con 0) oppure allenatori che mancano
+    .filter((t) => t.ghost || (isCoachSession(t) ? t.players.length < trCapOf(t) : t.players.length > 0 && t.players.length < trainingCap(t.players.length)) || coachesMissing(t) > 0)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 }
 const openTrainingOf = (t) => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t)); // V38
 // V38: dati comuni di un allenamento da completare (nome squadra, cognomi, capienza)
 function trainingInfo(t) {
-  const sq = squadById(t.squadId), ps = trainingPlayers(t).slice().sort((a, b) => a.cognome.localeCompare(b.cognome, "it"));
-  const cap = trainingCap(ps.length), d = parse(t.date);
-  const count = t.ghost ? "da scegliere" : `${ps.length}/${cap}`;
-  const label = `Allenamento ${sq ? sq.name : ""}${sq ? "," : ""} ${fmtLong.format(d)} alle ${timeRange(t)}, ` +
-    (t.ghost ? "orario fisso, ancora nessun giocatore: da scegliere" : `${ps.length} giocatori su ${cap}: ${ps.map((p) => `${p.nome} ${p.cognome}`).join(", ")}`);
-  return { sq, ps, cap, d, count, label };
+  const lk = trLook(t), sq = lk.sq, ps = trainingPlayers(t).slice().sort((a, b) => a.cognome.localeCompare(b.cognome, "it"));
+  const cap = trCapOf(t, ps.length), d = parse(t.date);
+  const miss = coachesMissing(t); // V42
+  const playersInc = !t.ghost && ps.length < cap && (ps.length > 0 || isCoachSession(t));
+  // V42: «6/8»; solo allenatori mancanti: «manca 1 allenatore»; entrambi: «6/8» più l'icona dell'allenatore (la mette chi disegna la riga)
+  const count = t.ghost ? "da scegliere" : playersInc ? `${ps.length}/${cap}` : miss ? `manca ${miss} allenator${miss === 1 ? "e" : "i"}` : `${ps.length}/${cap}`;
+  const coaches = isCoachSession(t) ? [] : coachNames(trCoachIds(t));
+  const label = `${lk.full}, ${fmtLong.format(d)} alle ${timeRange(t)}, ` +
+    (t.ghost ? "orario fisso, ancora nessun giocatore: da scegliere" : `${ps.length} giocatori su ${cap}: ${ps.map((p) => `${p.nome} ${p.cognome}`).join(", ")}`) +
+    (coaches.length ? `. Allenatori: ${coaches.join(", ")}` : "") + (miss ? `. Manca${miss === 1 ? "" : "no"} ${miss} allenator${miss === 1 ? "e" : "i"}` : "");
+  return { sq, lk, ps, cap, d, count, label, miss, playersInc };
 }
 function trainingCard(t) {
   if (t.lesson) return lessonCard(t);
@@ -8913,18 +8953,20 @@ function trainingCard(t) {
 }
 // V37b: la fascia (telefono e PC). pc = niente pressione lunga; la griglia dei cognomi la decide il CSS (2 colonne nelle colonne strette del tabellone, 4 dove c'è spazio)
 function trainingBand(t, pc = false) {
-  const sq = squadById(t.squadId);
+  const lk = trLook(t), sq = lk.sq, coachSes = isCoachSession(t); // V42
   const ps = trainingPlayers(t).slice().sort((a, b) => a.cognome.localeCompare(b.cognome, "it") || a.nome.localeCompare(b.nome, "it"));
-  const cap = trainingCap(ps.length); // V36b
-  const inc = !t.ghost && ps.length > 0 && ps.length < cap; // V36b: incompleto
-  const c = el("div", "tr-band" + (pc ? " pc" : "") + (t.ghost ? " ghost" : ""));
-  if (sq) c.style.setProperty("--squad", sq.color);
+  const cap = trCapOf(t, ps.length); // V36b (V42: la sessione con allenatore è da 4 anche vuota)
+  const inc = !t.ghost && ps.length < cap && (ps.length > 0 || coachSes); // V36b: incompleto
+  const c = el("div", "tr-band" + (pc ? " pc" : "") + (t.ghost ? " ghost" : "") + (coachSes ? " coach" : ""));
+  if (lk.color) c.style.setProperty("--squad", lk.color);
   c.tabIndex = 0;
   c.setAttribute("role", "button");
   const dl = fmtLong.format(parse(t.date));
-  c.setAttribute("aria-label", `Allenamento${sq ? " " + sq.name : ""}, ${dl} alle ${timeRange(t)}, ` +
+  const cIds = coachSes ? [] : trCoachIds(t), cMiss = coachesMissing(t);
+  c.setAttribute("aria-label", `${lk.full}, ${dl} alle ${timeRange(t)}, ` +
     (t.ghost ? `orario fisso, ancora senza giocatori: ${pc ? "clicca" : "tocca"} per scegliere chi si allena`
-      : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}${inc ? " su " + cap : ""}${ps.length ? ": " + ps.map((p) => `${p.nome} ${p.cognome}`).join(", ") : ""}`));
+      : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}${inc ? " su " + cap : ""}${ps.length ? ": " + ps.map((p) => `${p.nome} ${p.cognome}`).join(", ") : ""}`) +
+    (cIds.length ? `. Allenatori: ${coachNames(cIds).join(", ")}` : "") + (cMiss ? `. Manca ${cMiss} allenator${cMiss === 1 ? "e" : "i"}` : ""));
   if (pc) c.title = t.ghost ? "Allenamento fisso della squadra: clic per scegliere chi si allena (o trascina qui un giocatore)" : "Clic per modificare l'allenamento (trascina qui un giocatore per aggiungerlo)";
   const r1 = el("div", "trb-r1");
   const n = el("span", "trb-n" + (inc ? " inc" : "")); // V36b
@@ -8932,7 +8974,40 @@ function trainingBand(t, pc = false) {
     n.append(icon("group"), document.createTextNode(inc ? `${ps.length}/${cap}` : String(ps.length)));
     n.title = `${ps.length} giocator${ps.length === 1 ? "e" : "i"}${inc ? " su " + cap : ""}`;
   }
-  r1.append(icon("exercise", "trb-ic"), el("span", "trb-time", timeRange(t)), el("span", "trb-sq", sq ? sq.name : "Allenamento"), n);
+  const sqEl = el("span", "trb-sq", lk.name);
+  if (coachSes) sqEl.title = lk.full;
+  r1.append(icon(lk.ic, "trb-ic"), el("span", "trb-time", timeRange(t)), sqEl);
+  // V42: allenatori di squadra = cerchietti colorati con le iniziali; se ne mancano, un cerchietto tratteggiato «+1» in --warn-text.
+  // Telefono: in riga 1 dopo il nome. PC (colonne da ~150px, dove l'orario e il conteggio riempiono già la riga 1): riga 3 propria, sotto l'orario.
+  let cg = null;
+  if (!t.ghost && !coachSes && (cIds.length || cMiss)) {
+    cg = el("span", "trb-coaches");
+    cIds.forEach((id) => {
+      const co = coachById(id);
+      const dot = el("span", "trb-co", coachInitials(co.name));
+      dot.style.setProperty("--co", co.color);
+      cg.append(dot);
+    });
+    if (cMiss) cg.append(el("span", "trb-co miss", `+${cMiss}`));
+    cg.title = (cIds.length ? `Allenatori: ${coachNames(cIds).join(", ")}` : "Nessun allenatore") + (cMiss ? ` · manca ${cMiss}` : "");
+    cg.setAttribute("role", "img");
+    cg.setAttribute("aria-label", cg.title);
+    if (!pc) r1.append(cg);
+  }
+  // PC: la sessione con allenatore mostra «Partita guidata · Rossi» in riga 3 (nella riga 1 non c'è posto)
+  let r3 = null;
+  if (pc && coachSes && lk.co) {
+    r3 = el("div", "trb-r3");
+    const dot = el("span", "trb-co", coachInitials(lk.co.name));
+    dot.style.setProperty("--co", lk.co.color);
+    r3.append(dot, el("span", "trb-ct", `${lk.co.name.split(/\s+/).slice(-1)[0]} · ${lk.kind}`)); // cognome prima: se manca posto si taglia il tipo (c'è già l'icona)
+    r3.title = lk.full;
+  } else if (pc && cg) {
+    r3 = el("div", "trb-r3");
+    r3.append(cg);
+    if (cMiss) r3.append(el("span", "trb-ct miss", `manca ${cMiss} all.`));
+  }
+  r1.append(n);
   const r2 = el("div", "trb-r2");
   if (t.ghost) r2.textContent = pc ? "Chi si allena?" : "Chi si allena? Tocca per scegliere";
   else if (!ps.length) r2.textContent = "Nessuno";
@@ -8948,7 +9023,7 @@ function trainingBand(t, pc = false) {
     });
     for (let i = ps.length; i < cap; i++) { const ph = el("span", "trb-nm trb-ph", "\u2014"); ph.setAttribute("aria-hidden", "true"); r2.append(ph); }
   }
-  c.append(r1, r2);
+  c.append(r1, ...(r3 ? [r3] : []), r2);
   const open = () => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t));
   c.addEventListener("click", (e) => { e.stopPropagation(); open(); });
   c.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); open(); } });
@@ -8960,11 +9035,13 @@ function trainingBand(t, pc = false) {
 function openTrainingSheet(t) {
   const dlg = $("match-sheet");
   if (dlg.open) return;
-  const sq = squadById(t.squadId);
+  const lk = trLook(t);
   const ps = trainingPlayers(t);
   const d = fmtLong.format(parse(t.date));
+  const cap = trCapOf(t, ps.length), miss = coachesMissing(t);
   $("ms-title").textContent = `${d.charAt(0).toUpperCase()}${d.slice(1)} · ${timeRange(t)}`;
-  $("ms-sub").textContent = `${sq ? sq.name : "Allenamento"} · ${t.ghost ? "nessun giocatore" : (ps.length && ps.length < trainingCap(ps.length)) ? `${ps.length} su ${trainingCap(ps.length)}` : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`}`;
+  $("ms-sub").textContent = `${isCoachSession(t) ? lk.full : lk.name} · ${t.ghost ? "nessun giocatore" : (ps.length < cap && (ps.length || isCoachSession(t))) ? `${ps.length} su ${cap}` : `${ps.length} giocator${ps.length === 1 ? "e" : "i"}`}` +
+    (miss ? ` · manca ${miss} allenator${miss === 1 ? "e" : "i"}` : ""); // V42
   const rows = [["edit", "Modifica", () => (t.ghost ? openTrainingDialog(t.date, null, t) : openTrainingDialog(t.date, t))]];
   // «Salta questa settimana» ha senso solo per l'orario fisso ancora vuoto (è la stessa azione del pulsante nella finestra)
   if (t.ghost) rows.push(["event_busy", "Salta questa settimana", () => skipTrainingSlot(t)]);
@@ -8995,7 +9072,7 @@ let ptPaletteFor = null; // allenatore di cui si sta scegliendo il colore
 // un colore scelto con la tavolozza vecchia (arancio, verde, rosa, blu, rosso) si confonde con i colori che hanno un significato:
 // si mostra al suo posto il primo libero della tavolozza nuova (sempre lo stesso, finché non se ne sceglie un altro)
 const coachList = () => {
-  const list = Object.entries(state.pt.coaches || {}).map(([id, c]) => ({ id, name: c.name || "Allenatore", color: c.color || COACH_COLORS[0] }))
+  const list = Object.entries(state.pt.coaches || {}).map(([id, c]) => ({ id, name: c.name || "Allenatore", color: c.color || COACH_COLORS[0], manual: !!c.manual })) // V42: manual = non è su Playtomic
     .sort((a, b) => a.id.localeCompare(b.id));
   const used = new Set(list.map((c) => c.color).filter((x) => COACH_COLORS.includes(x)));
   list.forEach((c) => {
@@ -9316,6 +9393,8 @@ function tlLessonCard(t) {
 function openPtDialog() {
   ptPaletteFor = null;
   $("pt-name").value = "";
+  $("pt-man").hidden = true; // V42
+  $("pt-man-open").hidden = false;
   renderPtDialog();
   $("pt-dialog").showModal();
 }
@@ -9331,11 +9410,11 @@ function renderPtDialog() {
     sw.addEventListener("click", () => { ptPaletteFor = ptPaletteFor === co.id ? null : co.id; renderPtDialog(); });
     const n = el("span", "pt-coach-name", co.name);
     const nLessons = allTrainings().filter((t) => t.lesson && t.coachId === co.id && t.date >= todayStr).length;
-    const meta = el("span", "pt-coach-n", nLessons ? `${nLessons} lezion${nLessons === 1 ? "e" : "i"} in programma` : "");
+    const meta = el("span", "pt-coach-n", co.manual ? "non su Playtomic" : nLessons ? `${nLessons} lezion${nLessons === 1 ? "e" : "i"} in programma` : ""); // V42
     const del = iconBtn("close", `Togli ${co.name}`, async () => {
       const sure = await confirmDialog({
         title: `Togliere ${co.name}?`,
-        text: "Le sue prenotazioni non saranno più lette come lezioni. Quelle già nel planning restano.",
+        text: co.manual ? "Le sessioni e gli allenamenti in cui compare restano nel planning." : "Le sue prenotazioni non saranno più lette come lezioni. Quelle già nel planning restano.",
         okLabel: "Togli", icon: "person_remove", danger: true,
       });
       if (sure) run(() => updateDoc(ptRef, { [`coaches.${co.id}`]: deleteField() }));
@@ -9394,6 +9473,48 @@ $("pt-form").addEventListener("submit", async (e) => {
   }
 });
 
+// V42: allenatore che non è su Playtomic (nome e colore): salvato in notes/playtomic.coaches con id «man-…» e manual: true.
+// L'importazione lo ignora (ptCoachOf e il controllo «nessun allenatore» guardano solo i non manuali) e non cancella nulla di suo.
+let ptManColor = "";
+function renderPtManPalette() {
+  const used = takenColors();
+  coachList().forEach((c) => used.set(c.color, c.name)); // anche i colori mostrati (quelli vecchi sono rimappati)
+  if (!ptManColor || used.has(ptManColor)) ptManColor = COACH_COLORS.find((c) => !used.has(c)) || COACH_COLORS[0];
+  $("pt-man-pal").replaceChildren(...COACH_COLORS.map((c, i) => {
+    const b = el("button", "pt-swatch" + (c === ptManColor ? " on" : ""));
+    b.type = "button";
+    b.style.setProperty("--squad", c);
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(c === ptManColor));
+    const who = used.get(c);
+    b.setAttribute("aria-label", `Colore ${i + 1}` + (who ? ` (già di ${who})` : ""));
+    b.title = who ? `Già usato da ${who}` : "";
+    if (who) { b.classList.add("used"); b.disabled = true; }
+    b.addEventListener("click", () => { ptManColor = c; renderPtManPalette(); });
+    return b;
+  }));
+}
+$("pt-man-open").addEventListener("click", () => {
+  $("pt-man").hidden = false;
+  $("pt-man-open").hidden = true;
+  $("pt-man-name").value = "";
+  ptManColor = "";
+  renderPtManPalette();
+  $("pt-man-name").focus();
+});
+$("pt-man-cancel").addEventListener("click", () => { $("pt-man").hidden = true; $("pt-man-open").hidden = false; });
+$("pt-man-save").addEventListener("click", async () => {
+  const name = $("pt-man-name").value.trim().replace(/\s+/g, " ");
+  if (!name) { $("pt-man-name").focus(); return; }
+  if (coachList().some((c) => c.name.toLowerCase() === name.toLowerCase())) { toast(`${name} è già nella lista`); return; }
+  const id = `man-${Date.now()}`;
+  if (await run(() => setDoc(ptRef, { coaches: { [id]: { name, color: ptManColor, manual: true } } }, { merge: true }))) {
+    $("pt-man").hidden = true;
+    $("pt-man-open").hidden = false;
+    toast(`${name} aggiunto agli allenatori`, 2500);
+  }
+});
+
 /* Importazione delle prenotazioni lette da Playtomic Manager.
  * payload: {from, to, bookings: [{id, start, end, duration, court, sport, owner, players: [nomi in ordine], notes, canceled}]}
  * (start/end in UTC). Sono lezioni le prenotazioni di padel da 60 minuti a nome di un allenatore della lista
@@ -9411,7 +9532,7 @@ function ptLocal(iso) {
 function ptCoachOf(name) {
   const w = ptNorm(name).split(" ").filter(Boolean);
   if (!w.length) return null;
-  return coachList().find((co) => {
+  return coachList().filter((co) => !co.manual).find((co) => { // V42: gli allenatori manuali non esistono per Playtomic
     const cw = ptNorm(co.name).split(" ").filter(Boolean);
     return cw.length && (w.every((x) => cw.includes(x)) || cw.every((x) => w.includes(x)));
   }) || null;
@@ -9448,7 +9569,7 @@ function ptTrainees(bk, coach) {
 async function importPlaytomic(payload) {
   const from = String(payload?.from || ""), to = String(payload?.to || "");
   if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || !Array.isArray(payload.bookings)) throw new Error("dati di Playtomic non validi");
-  if (!coachList().length) throw new Error("nessun allenatore nella lista");
+  if (!coachList().some((c) => !c.manual)) throw new Error("nessun allenatore Playtomic nella lista"); // V42
   const existing = new Map(allTrainings().filter((t) => t.lesson && t.ptBookingId).map((t) => [t.ptBookingId, t]));
   const found = new Set();
   const stats = { lessons: 0, created: 0, updated: 0, removed: 0, unknown: 0 };
@@ -9559,6 +9680,8 @@ let editingTraining = null;
 let trSel = new Set();      // giocatori spuntati
 let trParse = null;         // risultato dell'ultimo messaggio letto (nomi non riconosciuti o dubbi)
 let trGhost = null;         // slot fisso vuoto da cui si è aperta la finestra (per "Salta questa settimana")
+// V42: tipo (squadra / con allenatore), allenatore della sessione, tipo di sessione, allenatori dell'allenamento di squadra
+let trKind = "squad", trCoach1 = "", trCKind = "guidata", trCoachSel = new Set(), trCoachTouched = false, trEndTouched = false;
 const trForm = $("training-form");
 
 // preset: slot fisso vuoto (squadra e orario già scelti, nessuno spuntato)
@@ -9569,6 +9692,13 @@ function openTrainingDialog(date, t = null, preset = null) {
   $("tr-last").hidden = true;
   trSel = new Set(t ? t.players : []);
   trParse = null;
+  // V42: aprendo un allenamento esistente vale il suo tipo
+  const coachSes = isCoachSession(t);
+  trCoach1 = coachSes ? t.coachId : "";
+  trCKind = coachSes ? coachKindOf(t) : "guidata";
+  trCoachSel = new Set(t && !t.lesson && !coachSes && Array.isArray(t.coachIds) ? t.coachIds : []);
+  trCoachTouched = !!(t && !t.lesson && !coachSes && Array.isArray(t.coachIds));
+  trEndTouched = !!((t || preset) && (t || preset).end);
   $("training-title").textContent = t ? "Modifica allenamento" : "Nuovo allenamento";
   $("training-delete").hidden = !t;
   $("training-skip").hidden = !trGhost;
@@ -9576,6 +9706,7 @@ function openTrainingDialog(date, t = null, preset = null) {
   const lesson = !!(t && t.lesson);
   trForm.classList.toggle("is-lesson", lesson);
   $("tr-mode").hidden = lesson;
+  $("tr-kind").hidden = lesson || !!t; // V42: il tipo si sceglie solo per un allenamento nuovo
   $("tr-squad-field").hidden = lesson;
   ["date", "time", "end"].forEach((k) => { trForm.elements[k].disabled = lesson; });
   if (lesson) {
@@ -9631,6 +9762,12 @@ function openTrainingDialog(date, t = null, preset = null) {
   let mode = "squad";
   try { mode = localStorage.getItem("padel-tr-mode") || "squad"; } catch { /* ignora */ }
   setTrainingMode(src ? "squad" : mode);
+  let kind = "squad";
+  try { kind = localStorage.getItem("padel-tr-kind") || "squad"; } catch { /* ignora */ }
+  if (coachSes) kind = "coach"; else if (t || preset || lesson) kind = "squad";
+  trKind = kind === "coach" ? "coach" : "squad";
+  if (trKind === "squad" && !t) applyCoachProposal();
+  syncTrainingKind();
   renderTrainingParse();
   renderTrainingList();
   updateTrainingSummary();
@@ -9646,6 +9783,7 @@ function updateTrainingSummary() {
   const st = normTime(f.time.value), en = f.end.value.trim() ? normTime(f.end.value) : "";
   if (st) parts.push(en ? `${st}–${en}` : st);
   if (t && t.lesson) { if (t.court) parts.push(t.court); }
+  else if (trKind === "coach") { const co = coachById(trCoach1); parts.push(COACH_KINDS[trCKind].label + (co ? ` · ${co.name}` : "")); } // V42
   else { const sq = squadById(f.squad.value); if (sq) parts.push(sq.name); }
   $("training-sum").textContent = parts.join(" · ");
 }
@@ -9656,12 +9794,127 @@ function setTrainingMode(mode) {
     b.classList.toggle("on", b.dataset.mode === mode);
     b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
   });
-  $("tr-msg").hidden = mode !== "msg";
+  $("tr-msg").hidden = mode !== "msg" || trKind === "coach"; // V42
 }
 document.querySelectorAll("#tr-mode [data-mode]").forEach((b) => b.addEventListener("click", () => {
   setTrainingMode(b.dataset.mode);
   if (b.dataset.mode === "msg") $("tr-text").focus();
 }));
+
+/* V42: tipo di allenamento (squadra / con allenatore), allenatori, fine automatica a +90' */
+function syncTrainingKind() {
+  const coach = trKind === "coach";
+  const lesson = !!(editingTraining && editingTraining.lesson);
+  document.querySelectorAll("#tr-kind [data-kind]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.kind === trKind);
+    b.setAttribute("aria-pressed", String(b.dataset.kind === trKind));
+  });
+  trForm.classList.toggle("is-coach", coach);
+  if (!coach && !trEndTouched && !editingTraining) trForm.elements.end.value = ""; // la fine automatica vale solo con l'allenatore
+  $("tr-mode").hidden = lesson || coach;
+  const mode = document.querySelector("#tr-mode [data-mode].on")?.dataset.mode || "squad";
+  $("tr-msg").hidden = coach || mode !== "msg";
+  $("tr-squad-field").hidden = lesson || coach;
+  $("tr-date-row").classList.toggle("single", coach);
+  $("tr-coach1").hidden = lesson || !coach;
+  $("tr-coachN").hidden = lesson || coach;
+  $("tr-last").closest(".fd-pills").hidden = coach;
+  autoEnd();
+  renderTrCoaches();
+  updateTrainingSummary();
+}
+document.querySelectorAll("#tr-kind [data-kind]").forEach((b) => b.addEventListener("click", () => {
+  trKind = b.dataset.kind;
+  try { localStorage.setItem("padel-tr-kind", trKind); } catch { /* ignora */ }
+  if (trKind === "squad" && !trCoachTouched && !editingTraining) applyCoachProposal();
+  syncTrainingKind();
+  renderTrainingList();
+}));
+document.querySelectorAll("#tr-ckind [data-ck]").forEach((b) => b.addEventListener("click", () => { trCKind = b.dataset.ck; renderTrCoaches(); updateTrainingSummary(); }));
+// pastiglia di un allenatore: pallino del suo colore e nome
+function coachPill(co, on, role) {
+  const b = el("button", "pl-pill tr-copill" + (on ? " on" : ""));
+  b.type = "button";
+  b.style.setProperty("--co", co.color);
+  b.setAttribute("role", role);
+  b.setAttribute(role === "radio" ? "aria-checked" : "aria-pressed", String(on));
+  b.append(el("span", "tr-codot"), el("span", "tr-coname", co.name));
+  return b;
+}
+function renderTrCoaches() {
+  const coaches = coachList();
+  // sessione con allenatore: una sola scelta
+  const b1 = $("tr-co1");
+  const adds = () => { const a = el("button", "pl-pill tr-coadd"); a.type = "button"; a.append(icon("add"), document.createTextNode("Allenatore")); a.title = "Aggiungi un allenatore alla lista"; a.addEventListener("click", () => openPtDialog()); return a; };
+  b1.replaceChildren(...coaches.map((co) => {
+    const b = coachPill(co, co.id === trCoach1, "radio");
+    b.addEventListener("click", () => { trCoach1 = co.id; renderTrCoaches(); updateTrainingSummary(); });
+    return b;
+  }), adds());
+  document.querySelectorAll("#tr-ckind [data-ck]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.ck === trCKind);
+    b.setAttribute("aria-checked", String(b.dataset.ck === trCKind));
+  });
+  // allenamento di squadra: più allenatori
+  const bn = $("tr-coN");
+  bn.replaceChildren(...coaches.map((co) => {
+    const b = coachPill(co, trCoachSel.has(co.id), "checkbox");
+    b.removeAttribute("role");
+    b.addEventListener("click", () => {
+      if (trCoachSel.has(co.id)) trCoachSel.delete(co.id); else trCoachSel.add(co.id);
+      trCoachTouched = true;
+      renderTrCoaches();
+    });
+    return b;
+  }), adds());
+  renderCoachCounter();
+}
+// «1 ogni 4 allievi: 2 servono, 1 scelto»: in --warn-text se ne mancano
+function renderCoachCounter() {
+  const c = $("tr-coN-cnt");
+  if (!c) return;
+  const need = coachesNeeded(trSel.size), have = [...trCoachSel].filter((id) => coachById(id)).length;
+  c.textContent = `1 ogni 4 allievi: ${need} ${need === 1 ? "serve" : "servono"}, ${have} ${have === 1 ? "scelto" : "scelti"}`;
+  c.classList.toggle("short", have < need);
+}
+// proposta: gli allenatori dell'ultimo allenamento salvato della squadra (mai sopra a una scelta già fatta a mano)
+function applyCoachProposal() {
+  const sqId = trForm.elements.squad.value;
+  if (!sqId || trCoachTouched) { if (!sqId && !trCoachTouched) trCoachSel = new Set(); return; }
+  const prev = allTrainings().filter((x) => x.squadId === sqId && !x.lesson && Array.isArray(x.coachIds) && x.coachIds.some((id) => coachById(id)) && x.id !== editingTraining?.id)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+  const dt = trForm.elements.date.value;
+  const last = prev.find((x) => !dt || x.date <= dt) || prev[0]; // l'ultimo prima del giorno scelto, altrimenti il più recente
+  trCoachSel = new Set(last ? last.coachIds.filter((id) => coachById(id)) : []);
+}
+// Fine = inizio + 90' finché non la si tocca
+function autoEnd() {
+  if (trKind !== "coach" || trEndTouched) return;
+  const st = normTime(trForm.elements.time.value);
+  if (!st) { trForm.elements.end.value = ""; return; }
+  const m = Math.min(toMin(st) + 90, 23 * 60 + 59);
+  trForm.elements.end.value = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+}
+trForm.elements.time.addEventListener("input", () => { autoEnd(); updateTrainingSummary(); });
+trForm.elements.end.addEventListener("input", () => { trEndTouched = true; });
+// avvisi morbidi: lo stesso allenatore in un altro allenamento, sessione o lezione che si sovrappone
+function coachConflicts(date, time, end, ids, selfId) {
+  const a0 = toMin(time), a1 = end ? toMin(end) : a0 + 90;
+  const out = [];
+  const sur = (id) => (coachById(id)?.name || "").split(/\s+/).slice(-1)[0];
+  allTrainings().forEach((x) => {
+    if (x.date !== date || x.id === selfId) return;
+    const b0 = toMin(x.time), b1 = x.end ? toMin(x.end) : b0 + 90;
+    if (!(a0 < b1 && b0 < a1)) return;
+    const xs = new Set([...(x.coachId ? [x.coachId] : []), ...(Array.isArray(x.coachIds) ? x.coachIds : [])]);
+    ids.filter((id) => xs.has(id)).forEach((id) => {
+      out.push(x.lesson ? `${sur(id)} ha già una lezione alle ${x.time}`
+        : isCoachSession(x) ? `${sur(id)} è già ${coachKindOf(x) === "guidata" ? "in una partita guidata" : "in un allenamento"} alle ${x.time}`
+          : `${sur(id)} ha già l'allenamento ${squadById(x.squadId)?.name || ""} alle ${x.time}`.replace("  ", " "));
+    });
+  });
+  return [...new Set(out)];
+}
 
 function fillSquadSelect() {
   const sel = trForm.elements.squad;
@@ -9669,7 +9922,7 @@ function fillSquadSelect() {
   sel.replaceChildren(new Option("Nessuna squadra", ""), ...squadList().map((sq) => new Option(sq.name, sq.id)));
   sel.value = squadById(cur) ? cur : "";
 }
-trForm.elements.squad.addEventListener("change", () => renderTrainingList());
+trForm.elements.squad.addEventListener("change", () => { if (!trCoachTouched && !editingTraining) applyCoachProposal(); renderTrCoaches(); renderTrainingList(); }); // V42
 $("tr-search").addEventListener("input", () => renderTrainingList());
 
 // quante volte un giocatore si è allenato con una squadra (per mettere in alto i più presenti)
@@ -9683,7 +9936,7 @@ function trainCountWith(pid, squadId) {
 
 function renderTrainingList() {
   const list = $("tr-list");
-  const sq = squadById(trForm.elements.squad.value);
+  const sq = trKind === "coach" ? null : squadById(trForm.elements.squad.value); // V42: con l'allenatore i giocatori non si filtrano per squadra
   const q = normText($("tr-search").value.trim());
   let arr;
   if (q) {
@@ -9743,9 +9996,10 @@ function renderTrainingList() {
     return r;
   });
   if (!rows.length) {
-    rows.push(el("p", "hint", q ? "Nessun giocatore trovato." : sq ? `${sq.name} non ha ancora componenti: aggiungili dalla scheda Giocatori › Squadre, o cerca qui sopra.`
+    rows.push(el("p", "hint", q ? "Nessun giocatore trovato." : trKind === "coach" ? "Cerca un giocatore per nome: puoi scegliere chiunque." : sq ? `${sq.name} non ha ancora componenti: aggiungili dalla scheda Giocatori › Squadre, o cerca qui sopra.`
       : "Scegli una squadra per vedere i suoi giocatori, oppure cerca qui sopra (anche chi non è in una squadra)."));
   }
+  if (trKind === "coach" && !q && rows.length && !rows[rows.length - 1].classList.contains("hint")) rows.push(el("p", "hint", "Cerca un giocatore per nome per aggiungerne altri.")); // V42
   list.classList.toggle("pl-group", arr.length > 0);
   list.replaceChildren(...rows);
   updateTrainingCount();
@@ -9798,7 +10052,8 @@ $("training-skip").addEventListener("click", async () => {
 });
 function updateTrainingCount() {
   const n = trSel.size;
-  $("tr-count").textContent = n ? `${n} ${n === 1 ? "scelto" : "scelti"}` : "";
+  $("tr-count").textContent = n ? `${n} ${n === 1 ? "scelto" : "scelti"}${trKind === "coach" && n < 4 ? " su 4" : ""}` : (trKind === "coach" ? "0 su 4" : "");
+  renderCoachCounter();
 }
 
 // Messaggio letto: nomi non riconosciuti o con più giocatori possibili
@@ -9872,7 +10127,7 @@ function readTrainingMessage() {
     if (!r.end && hit.slot.end) trForm.elements.end.value = hit.slot.end;
   }
   const squadId = trForm.elements.squad.value;
-  const same = time && allTrainings().find((t) => t.date === date && t.time === time && t.id !== editingTraining?.id &&
+  const same = time && allTrainings().find((t) => t.date === date && t.time === time && t.id !== editingTraining?.id && !t.coachId && // V42
     (squadId ? t.squadId === squadId : true));
   if (same && !editingTraining) {
     editingTraining = same;
@@ -9884,6 +10139,8 @@ function readTrainingMessage() {
     toast("C'era già questo allenamento: i giocatori del messaggio si aggiungono a quelli già presenti", 4000);
   }
   trParse = r;
+  if (!trCoachTouched && !editingTraining) applyCoachProposal(); // V42
+  renderTrCoaches();
   $("tr-search").value = "";
   renderTrainingParse();
   renderTrainingList();
@@ -9906,11 +10163,13 @@ trForm.addEventListener("submit", async (e) => {
   if (!date) { toast("Scegli il giorno dell'allenamento"); return; }
   if (!time) { f.time.classList.add("invalid"); toast("Orario non valido: scrivilo come 19:30"); return; }
   if (end === null || (end && toMin(end) <= toMin(time))) { f.end.classList.add("invalid"); toast("Orario di fine non valido: deve essere dopo l'inizio"); return; }
-  const hit = f.squad.value ? slotFor(date, time, f.squad.value) : null;
+  const coachKind = trKind === "coach"; // V42
+  if (coachKind && !coachById(trCoach1)) { toast("Scegli l'allenatore"); return; }
+  const hit = !coachKind && f.squad.value ? slotFor(date, time, f.squad.value) : null;
   // V35: nessun giocatore = nessun avviso. Nuovo (o orario fisso tratteggiato): non c'è niente da salvare.
   // Allenamento di un orario fisso della squadra: si toglie e torna tratteggiato come gli altri (con «Annulla»).
   // Allenamento senza orario fisso: resta, vuoto.
-  if (!trSel.size) {
+  if (!trSel.size && !coachKind) {
     const t0 = editingTraining;
     if (!t0) { $("training-dialog").close(); return; }
     if (t0.slotId || hit) {
@@ -9922,12 +10181,17 @@ trForm.addEventListener("submit", async (e) => {
     }
   }
   const data = {
-    kind: "training", date, time, end: end || "", squadId: f.squad.value || "", slotId: hit ? hit.slot.id : "",
+    kind: "training", date, time, end: end || "", squadId: coachKind ? "" : f.squad.value || "", slotId: hit ? hit.slot.id : "",
     players: [...trSel], updatedAt: serverTimestamp(),
   };
+  // V42: sessione con allenatore (90' se la fine è vuota) oppure allenatori dell'allenamento di squadra (anche nessuno)
+  if (coachKind) {
+    if (!data.end) { const m = Math.min(toMin(time) + 90, 23 * 60 + 59); data.end = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; }
+    data.coachId = trCoach1; data.coachKind = trCKind;
+  } else data.coachIds = [...trCoachSel].filter((id) => coachById(id));
   let t = editingTraining;
-  // nuovo ma uguale a uno già esistente (stessa squadra, giorno e ora): si aggiungono i giocatori a quello
-  const dup = !t && allTrainings().find((x) => x.date === date && x.time === time && x.squadId === data.squadId);
+  // nuovo ma uguale a uno già esistente (stessa squadra, giorno e ora): si aggiungono i giocatori a quello (V42: mai con sessioni o lezioni con allenatore)
+  const dup = !t && !coachKind && allTrainings().find((x) => x.date === date && x.time === time && x.squadId === data.squadId && !x.coachId);
   if (dup) {
     data.players = [...new Set([...dup.players, ...trSel])];
     t = dup;
@@ -9936,7 +10200,10 @@ trForm.addEventListener("submit", async (e) => {
     : addDoc(collection(db, "matches"), { ...data, contacted: [], createdAt: serverTimestamp(), createdBy: auth.currentUser.email }));
   if (!ok) return;
   $("training-dialog").close();
-  if (!t && !weekDates().includes(date)) toast(`Allenamento creato per ${dayLabel(date).toLowerCase()} alle ${time}`, 4000);
+  // V42: avviso morbido (non blocca): stesso allenatore già impegnato in quell'ora
+  const warns = coachConflicts(date, time, data.end, coachKind ? [trCoach1] : data.coachIds, t ? t.id : "");
+  if (warns.length) toast(warns.join(" · "), 6000);
+  else if (!t && !weekDates().includes(date)) toast(`Allenamento creato per ${dayLabel(date).toLowerCase()} alle ${time}`, 4000);
 });
 ["time", "end"].forEach((k) => trForm.elements[k].addEventListener("input", () => trForm.elements[k].classList.remove("invalid")));
 trForm.elements.date.addEventListener("change", () => renderTrainingList());
@@ -10726,9 +10993,9 @@ function agRest(date, matches, past) {
       l1.append(el("span", "ag-rr-ty", lessonLabel(t)), el("span", "ag-rr-sub", [...ps.map(shortName), ...lessonUnknown(t)].join(", ") || (co ? co.name : "Playtomic")));
       b.title = `${timeRange(t)} · ${lessonLabel(t)}${co ? " · " + co.name : ""}\nClic per vedere o sistemare chi si allena`;
     } else {
-      const sq = squadById(t.squadId);
-      l1.append(el("span", "ag-rr-ty", "Allenamento"));
-      const sub = [sq ? sq.name : "", t.ghost ? "scegli chi si allena" : (ps.map(shortName).join(", ") || "nessuno")].filter(Boolean).join(" · ");
+      const lk = trLook(t), sq = lk.sq; // V42
+      l1.append(el("span", "ag-rr-ty", isCoachSession(t) ? lk.kind : "Allenamento"));
+      const sub = [isCoachSession(t) ? (lk.co ? lk.co.name : "") : sq ? sq.name : "", t.ghost ? "scegli chi si allena" : (ps.map(shortName).join(", ") || "nessuno")].filter(Boolean).join(" · ");
       l1.append(el("span", "ag-rr-sub", sub));
       b.title = t.ghost ? "Allenamento fisso: clic per scegliere chi si allena" : "Clic per modificare l'allenamento";
     }

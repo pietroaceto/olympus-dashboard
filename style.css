@@ -4523,3 +4523,74 @@ button.pk-act.is-off.pk-yes, button.pk-act.is-off.pk-no { background: var(--surf
   @keyframes pc-flash-h { 0%, 35% { color: var(--primary); } 100% { color: inherit; } }
   @keyframes pc-flash-s { 0%, 35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 38%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 }
+
+/* V42: allenamento con allenatore (sessione da 90') e allenatori negli allenamenti di squadra */
+/* finestra: pastiglie degli allenatori (pallino colorato + nome), 44px di tocco; selezionata = tinta e bordo del suo colore */
+.tr-cobox { margin: 6px 0 4px; }
+.tr-cobox .fd-grp { padding-top: 4px; }
+.tr-co-cnt { margin-left: auto; font-size: .8125rem; font-weight: 600; color: var(--on-surface-var); font-variant-numeric: tabular-nums; text-align: right; }
+.tr-co-cnt.short { color: var(--warn-text); }
+.tr-copills { margin-bottom: 8px; }
+dialog.form-dialog button.pl-pill.tr-copill { padding: 0 14px 0 10px; }
+button.pl-pill.tr-copill .tr-codot { width: 14px; height: 14px; border-radius: 50%; background: var(--co); flex: none; margin-right: 6px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 18%, transparent); }
+button.pl-pill.tr-copill .tr-coname { white-space: nowrap; }
+button.pl-pill.tr-copill.on::before { background: color-mix(in srgb, var(--co) 16%, var(--surface)); border-color: var(--co); border-width: 2px; }
+button.pl-pill.tr-copill.on:hover::before { background: color-mix(in srgb, var(--co) 22%, var(--surface)); }
+button.pl-pill.tr-copill.on .tr-codot { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--co); }
+button.pl-pill.tr-coadd { color: var(--primary); }
+#tr-date-row.single { grid-template-columns: 1fr; }
+
+/* fascia: allenatori di squadra = cerchietti con le iniziali (affiancati); il «+1» tratteggiato = ne manca uno */
+.trb-coaches { flex: none; display: inline-flex; align-items: center; padding-left: 6px; }
+.trb-co { flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 22px; height: 22px; margin-left: 3px; padding: 0 2px;
+  border-radius: 11px; font-size: .75rem; font-weight: 700; letter-spacing: 0; line-height: 1;
+  background: color-mix(in srgb, var(--co) 18%, var(--surface));
+  box-shadow: 0 0 0 1.5px var(--surface), inset 0 0 0 1.5px var(--co);
+  color: color-mix(in oklab, var(--co) 70%, #000); }
+.trb-co.miss { background: var(--surface); color: var(--warn-text); box-shadow: none; border: 1.5px dashed var(--warn-text); padding: 0 1px; font-variant-numeric: tabular-nums; }
+.trb-coaches > .trb-co:first-child { margin-left: 0; }
+.tr-band.pc .trb-coaches { padding-left: 2px; }
+.tr-band.pc .trb-co { min-width: 20px; height: 20px; border-radius: 10px; }
+:root[data-theme="dark"] .trb-co { background: color-mix(in srgb, var(--co) 26%, var(--surface)); color: color-mix(in oklab, var(--co) 50%, #fff); }
+:root[data-theme="dark"] .trb-co.miss { background: var(--surface); color: var(--warn-text); }
+/* sessione con allenatore: il nome (tipo · allenatore) è già nella riga, la fascia non cambia forma */
+.tr-band.coach .trb-sq { color: var(--on-surface); font-weight: 500; }
+.tr-band.coach .trb-n.inc { color: var(--warn-text); }
+
+/* «Da completare»: l'icona dell'allenatore mancante accanto a «6/8»; solo allenatore mancante = testo breve */
+.oq-trmiss, .tlq-trmiss { font-size: 20px; width: 20px; margin: 0 4px 0 0; vertical-align: -4px; color: var(--warn-text); }
+.tlq-trmiss { font-size: 16px; width: 16px; vertical-align: -3px; margin-right: 2px; }
+.oq-trcount.oq-trcoach { font-size: .875rem; font-weight: 600; text-align: right; white-space: normal; max-width: 7.5em; line-height: 1.2; }
+
+/* elenco allenatori: «Aggiungi allenatore» (non su Playtomic) */
+.pt-man-open { margin: 6px 0 0; height: 44px; gap: 6px; padding-left: 6px; }
+.pt-man { margin: 10px 0 4px; padding: 12px 14px; border-radius: var(--r-lg, 14px); background: var(--surface-1); display: flex; flex-direction: column; gap: 8px; }
+.pt-man label { display: flex; flex-direction: column; gap: 4px; font-size: .8125rem; font-weight: 600; color: var(--on-surface-var); }
+.pt-man label input { height: 44px; font-weight: 400; }
+.pt-man-lbl { font-size: .8125rem; font-weight: 600; color: var(--on-surface-var); }
+.pt-man .pt-palette { grid-template-columns: repeat(auto-fill, 44px); gap: 0; padding: 0; margin: 0; }
+.pt-man button.pt-swatch { width: 44px; height: 44px; background: transparent; box-shadow: none; border-radius: 50%; }
+.pt-man button.pt-swatch::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: var(--squad); }
+.pt-man button.pt-swatch.on::before { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--squad); }
+.pt-man button.pt-swatch.used::after { top: 8px; bottom: 8px; }
+.pt-man-act { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
+.pt-man-act button { height: 44px; }
+/* V42: «Squadra / Con allenatore» = scelta segmentata (un solo blocco a due metà), così non si confonde con «Dalla squadra / Da messaggio» */
+dialog.form-dialog #tr-kind.fd-pills.pl-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 2px 0 10px; padding: 3px; border-radius: 26px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--outline-var); }
+dialog.form-dialog #tr-kind button.pl-pill { justify-content: center; height: 44px; padding: 0 8px; border-radius: 22px; }
+dialog.form-dialog #tr-kind button.pl-pill::before { inset: 0; border-radius: 22px; background: transparent; border: 0; }
+dialog.form-dialog #tr-kind button.pl-pill.on::before { background: color-mix(in srgb, var(--primary) 20%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--primary); }
+dialog.form-dialog #tr-kind button.pl-pill:hover::before { background: var(--surface-3); }
+dialog.form-dialog #tr-kind button.pl-pill.on:hover::before { background: color-mix(in srgb, var(--primary) 26%, var(--surface)); }
+.trb-co.miss { margin-left: 4px; }
+/* PC: riga 3 con gli allenatori (squadra) o «Tipo · Allenatore» (sessione con allenatore); la riga 1 non lo contiene più */
+.trb-r3 { display: flex; align-items: center; gap: 4px; min-height: 24px; padding-left: 0; font-size: .75rem; color: var(--on-surface-var); overflow: hidden; white-space: nowrap; min-width: 0; }
+.trb-r3 .trb-coaches { padding-left: 0; }
+.trb-r3 > .trb-co { margin-left: 0; flex: none; }
+.trb-r3 .trb-ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--on-surface); }
+.trb-r3 .trb-ct.miss { flex: none; color: var(--warn-text); font-weight: 600; }
+.tr-band.pc.coach .trb-sq { display: none; }
+@container (min-width: 340px) { .tr-band.pc .trb-r3 { padding-left: 26px; } }
+.tlq-tr .tlq-trsq { max-width: 170px; } /* V42: «Partita guidata · Rossi» */
+dialog.form-dialog #tr-kind.fd-pills.pl-pills { max-width: 440px; }
