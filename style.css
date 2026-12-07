@@ -1481,7 +1481,7 @@ select:not([multiple]) { -webkit-appearance: none; appearance: none; padding-rig
 .pt-help { margin: 0 0 12px; font-size: .8125rem; line-height: 1.45; }
 .pt-coaches { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .pt-coach { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 4px 4px 10px; border-radius: var(--r-md);
-  background: var(--surface-1); border-left: 4px solid var(--squad); }
+  background: var(--surface-1); } /* V43: niente barra laterale, il colore è nel pallino */
 button.pt-color { width: 24px; height: 24px; padding: 0; border-radius: 50%; background: var(--squad); flex: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, #fff 35%, transparent); }
 .pt-palette { display: grid; grid-template-columns: repeat(10, 28px); gap: 8px; padding: 8px 10px 10px; margin-top: -2px; }
 button.pt-swatch { width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--squad); position: relative; }
