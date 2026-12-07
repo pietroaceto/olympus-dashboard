@@ -135,6 +135,7 @@
           <div id="ctx" class="ctx">
             <div id="ctx-head" class="ctx-head"></div>
             <div id="ctx-body" class="ctx-body"></div>
+            <section id="injury-review" class="level-review injury-review" hidden aria-label="Ancora infortunati?"></section><!-- V39 -->
             <section id="level-review" class="level-review" hidden aria-label="Livelli da rivedere"></section>
             <section id="callback" class="level-review callback" hidden aria-label="Da richiamare"></section>
           </div>
@@ -262,6 +263,14 @@
               <input type="checkbox" name="adatta" role="switch" class="ps-switch">
             </label>
           </div>
+
+          <h3 class="fs-sub">Situazione</h3><!-- V39 -->
+          <div class="fs-group ps-sit" id="ps-sit">
+            <input type="hidden" name="situazione" value="">
+            <div class="fs-row ps-sit-pick"><div class="ps-sitseg" id="ps-sitseg" role="group" aria-label="Situazione"></div></div>
+            <div id="ps-sit-body"></div>
+          </div>
+          <p class="ps-hint" id="ps-sit-hint" hidden></p>
 
           <h3 class="fs-sub">Quando gioca</h3>
           <div class="fs-group">
@@ -586,6 +595,11 @@
         <div class="fs-row"><span class="fs-lbl" id="fs-l-lunch">A pranzo</span><!-- V37b -->
           <div class="seg fp-seg" data-filter="lunch" role="group" aria-labelledby="fs-l-lunch">
             <button type="button" data-v="">Tutti</button><button type="button" data-v="1">13–15</button>
+          </div>
+        </div>
+        <div class="fs-row fs-sit-row"><span class="fs-lbl" id="fs-l-sit">Situazione</span><!-- V39 -->
+          <div class="seg fp-seg" data-filter="sit" role="group" aria-labelledby="fs-l-sit">
+            <button type="button" data-v="">Tutti</button><button type="button" data-v="ok">Disponibili</button><button type="button" data-v="away" title="Fuori sede, assenti o infortunati oggi">Fuori o fermi</button>
           </div>
         </div>
       </div>

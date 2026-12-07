@@ -239,6 +239,7 @@ const state = {
   filterSide: "",              // "" | "S" | "D" (chi gioca da entrambi i lati va bene per tutti e due)
   freeDate: "",                // PLAYERS v7: "" | "YYYY-MM-DD" = solo chi è libero quel giorno
   filterIdle: "",              // "" | giorni minimi dall'ultima partita (14, 28)
+  filterSit: "",               // V39: "" | "ok" (nessuna situazione attiva oggi) | "away" (fuori sede, assenti, infortunati)
   filterLunch: "",             // V37b: "" | "1" = solo chi è libero a pranzo (13–15)
   sortBy: "",                  // "" nome | lv-desc | lv-asc | games | last-old | last-new
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
@@ -798,7 +799,7 @@ filterSheet.querySelectorAll(".fs-pick").forEach((row) => row.addEventListener("
   if (cur) { cur.focus({ preventScroll: true }); cur.scrollIntoView({ block: "nearest" }); } else $("fs-back").focus({ preventScroll: true });
 }));
 // Sesso, lato, "non gioca da": scelte a pulsanti
-const SEG_KEYS = { sex: "filterSex", side: "filterSide", idle: "filterIdle", lunch: "filterLunch" }; // V37b: + «A pranzo»
+const SEG_KEYS = { sex: "filterSex", side: "filterSide", idle: "filterIdle", lunch: "filterLunch", sit: "filterSit" }; // V37b: + «A pranzo»
 filterSheet.querySelectorAll(".fp-seg").forEach((g) => g.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-v]");
   if (!b) return;
@@ -806,13 +807,13 @@ filterSheet.querySelectorAll(".fp-seg").forEach((g) => g.addEventListener("click
   renderPlayers();
 }));
 $("filter-reset").addEventListener("click", () => {
-  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.filterLunch = state.sortBy = state.filterSquad = state.freeDate = "";
+  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.filterLunch = state.filterSit = state.sortBy = state.filterSquad = state.freeDate = "";
   $("filter-day").value = $("filter-min").value = $("filter-max").value = $("filter-sort").value = "";
   renderPlayers();
 });
 // quanti filtri sono attivi (il numero sull'icona: si vede anche a pannello chiuso)
 function activeFilterCount() {
-  return [state.filterDay, state.filterMin || state.filterMax, state.filterSide, state.filterIdle, state.filterLunch, state.filterSquad].filter((v) => v !== "").length; // PLAYERS v6b: sesso e «liberi oggi» sono nelle pastiglie, non contano sul pulsante
+  return [state.filterDay, state.filterMin || state.filterMax, state.filterSide, state.filterIdle, state.filterLunch, state.filterSit, state.filterSquad].filter((v) => v !== "").length; // PLAYERS v6b: sesso e «liberi oggi» sono nelle pastiglie, non contano sul pulsante
 }
 function renderFilterState() {
   filterSheet.querySelectorAll(".fp-seg").forEach((g) => {
@@ -1388,6 +1389,7 @@ const topOf = (o, nMax = 3) => Object.entries(o || {}).sort((a, b) => b[1] - a[1
  * preferito di chi c'è già. Cambia solo l'ordine: chi entra lo decide la compatibilità. */
 function recommendFor(m, p, weekLoad = 0) {
   if (habitFit(m, p) === "no") return null;
+  if (awayOn(p, m.date)) return null; // V39: assente / infortunato / fuori sede non si consiglia
   let score = 0;
   const why = [];
   const lv = matchLevel(m);
@@ -1427,6 +1429,7 @@ const REC_MAX = 3, REC_MIN_SCORE = 3;
  * questa settimana non ancora. Chi è già in partita quel giorno o è indisponibile è già fuori. */
 const DAY_REC_MAX = 5, DAY_REC_MIN = 2;
 function recommendForDay(date, p, weekLoad = 0) {
+  if (awayOn(p, date)) return { score: -99, why: [] }; // V39
   let score = 0;
   const why = [];
   const day = dayIdx(date);
@@ -1912,6 +1915,9 @@ async function dropOnMatch(d, m, team = null) {
   if (ok && tr) {
     const p = state.players.get(pid);
     toast(`Attenzione: ${p ? p.nome : "il giocatore"} si allena quel giorno alle ${tr.time}${squadById(tr.squadId) ? ` (${squadById(tr.squadId).name})` : ""}`, 5000);
+  } else if (ok && awayOn(state.players.get(pid), m.date)) { // V39: aggiunto a mano, ma è fuori sede / assente / infortunato quel giorno: avviso morbido, niente blocco
+    const p = state.players.get(pid);
+    toast(`Attenzione: ${p.nome} ${p.cognome} — ${awayOn(p, m.date).txt.replace(/^./, (c) => c.toLowerCase())}`, 5000);
   } else if (cur && cur.status === "available") {
     if (!winsFit(availWindows(cur), toMin(m.time))) { // V37: dentro la fascia o dentro il pranzo
       toast("Attenzione: la partita è fuori dalla fascia oraria indicata dal giocatore");
@@ -2189,7 +2195,7 @@ function seatDots(m, cls = "") {
 const oqHold = new Set(); // "idPartita:idGiocatore" in conferma «Contattato · in attesa»
 function queueRecs(m, max = 3) {
   const ct = new Set(m.contacted || []);
-  const cands = [...state.players.values()].filter((p) => eligibleFor(m, p) && (!ct.has(p.id) || oqHold.has(`${m.id}:${p.id}`)));
+  const cands = [...state.players.values()].filter((p) => eligibleFor(m, p) && !awayOn(p, m.date) && (!ct.has(p.id) || oqHold.has(`${m.id}:${p.id}`))); // V39
   const recs = topRecs(m, cands);
   const ids = [...recs.keys()];
   const rank = (p) => (oqHold.has(`${m.id}:${p.id}`) ? -1 : 0) + (recs.has(p.id) ? ids.indexOf(p.id) : 10) + (getAvail(m.date, p.id)?.status === "available" ? 0 : habitFit(m, p) === "yes" ? 3 : habitFit(m, p) === "no" ? 6 : 4.5);
@@ -2404,7 +2410,8 @@ function renderOpenList() {
   const nb = $("nav-open-badge");
   const dfd = dfData();
   const trs = openTrainings(today); // V38: allenamenti incompleti di oggi / domani (lunedì se domani è domenica)
-  const badgeN = open.filter((m) => urgencyOf(m.date) <= 1).length + trs.length + dfd.mineAssigned; // V38
+  const inj = injuryReview(); // V39: «Ancora infortunati?» conta come i promemoria miei
+  const badgeN = open.filter((m) => urgencyOf(m.date) <= 1).length + trs.length + dfd.mineAssigned + inj.length; // V38
   nb.hidden = !badgeN;
   nb.textContent = String(badgeN);
   nb.setAttribute("aria-label", `${badgeN} da completare`);
@@ -2425,7 +2432,8 @@ function renderOpenList() {
   if (open.length) sumBits.push(`${open.length} partit${open.length === 1 ? "a" : "e"}`, `${free} post${free === 1 ? "o libero" : "i liberi"}`);
   if (trs.length) sumBits.push(`${trs.length} allenament${trs.length === 1 ? "o" : "i"}`); // V38
   if (dfd.count) sumBits.push(`${dfd.count} promemoria`);
-  const allClear = !open.length && !trs.length && !dfd.totalOpen; // V38
+  if (inj.length) sumBits.push(`${inj.length} infortunat${inj.length === 1 ? "o" : "i"} da ricontrollare`); // V39
+  const allClear = !open.length && !trs.length && !dfd.totalOpen && !inj.length; // V38
   head.append(el("p", "oq-sum", sumBits.length ? sumBits.join(" · ") : "Tutto organizzato"));
   parts.push(head);
   if (allClear) {
@@ -2450,8 +2458,19 @@ function renderOpenList() {
     return dfM.sec;
   };
   // REDESIGN v4: ordine di urgenza: Oggi, Domani, Da fare, Questa settimana, Più avanti
-  const order = [0, 1, "df", 2, 3];
+  const order = [0, 1, "inj", "df", 2, 3];
   order.forEach((g) => {
+    if (g === "inj") { // V39
+      if (!inj.length) return;
+      const grp = el("section", "oq-group oq-inj");
+      const h = el("div", "oq-ghead");
+      h.append(el("h3", "", "Ancora infortunati?"), el("span", "oq-gbadge", String(inj.length)));
+      const box = el("div", "oq-list oq-inj-list");
+      inj.forEach((p) => box.append(injuryRow(p)));
+      grp.append(h, box);
+      parts.push(grp);
+      return;
+    }
     if (g === "df") { parts.push(dfGroup()); return; }
     const list = open.filter((m) => urgencyOf(m.date) === g);
     const tl = trs.filter((t) => urgencyOf(t.date) === g); // V38
@@ -4010,6 +4029,7 @@ function initialOf(p) {
 }
 // PLAYERS v7: libero in una data = segnato disponibile per quella data (e non in allenamento), oppure senza risposta e giorno abituale
 function freeOn(p, date) {
+  if (awayOn(p, date)) return false; // V39
   const a = getAvail(date, p.id);
   if (a) return a.status === "available" && !a.training;
   return !!habitFor(p, date);
@@ -4218,7 +4238,7 @@ function renderPlayers() {
   // Il livello NON filtra in automatico: si usano i filtri manuali (il banner propone media ±1).
   const lv = sel ? matchLevel(sel) : null;
   const need = sel ? neededSide(sel) : null; // lato che manca alla partita
-  if (sel) arr = arr.filter((p) => eligibleFor(sel, p) || ctDeclined(sel, p.id)); // V27: chi ha detto no resta in elenco (con «ha detto no») finché è tra i contattati
+  if (sel) arr = arr.filter((p) => (eligibleFor(sel, p) && !awayOn(p, sel.date)) || ctDeclined(sel, p.id)); // V39: fuori sede / assenti / infortunati non sono compatibili; // V27: chi ha detto no resta in elenco (con «ha detto no») finché è tra i contattati
   // vista espansa di un giorno al PC: fuori chi gioca già quel giorno e chi ha detto di non esserci
   const day = !sel && state.focusDay && !isMobile() ? state.focusDay : null;
   if (day) {
@@ -4236,6 +4256,7 @@ function renderPlayers() {
     const minDays = Number(state.filterIdle);
     arr = arr.filter((p) => { const h = playerHistory(p.id); return h && h.last && daysFrom(h.last, todayStr) >= minDays; });
   }
+  if (state.filterSit) arr = arr.filter((p) => sitActive(p) === (state.filterSit === "away")); // V39
   if (state.freeDate) arr = arr.filter((p) => freeOn(p, state.freeDate)); // PLAYERS v7
   // V37b: «A pranzo» = libero 13–15: con «liberi» in una data o con un giorno abituale, in quel giorno; altrimenti ha almeno un giorno a pranzo
   if (state.filterLunch) arr = arr.filter((p) => (state.freeDate ? freeAtLunch(p, state.freeDate) : state.filterDay !== "" ? freeAtLunch(p, weekDates()[Number(state.filterDay)]) : lunchAnyDay(p)));
@@ -4326,6 +4347,7 @@ function renderPlayers() {
   const busy = sel || (state.focusDay && !isMobile()) || (state.panelDay && !isMobile() && !state.focusDay); // V25: con l'agenda aperta niente «Livelli da rivedere»
   renderLevelReview(busy);
   renderCallback(busy);
+  renderInjuryReview(busy); // V39
 
   const load = new Map();
   state.matches.forEach((m) => m.players.forEach((id) => load.set(id, (load.get(id) || 0) + 1)));
@@ -4407,6 +4429,57 @@ function renderPlayers() {
   }
   list.scrollTop = top;
   renderAZ(alpha && isMobile()); // PLAYERS v6
+}
+
+/* V39: «Ancora infortunati?»: riquadro calcolato (nessuna voce scritta in todos). Una riga per ogni infortunato con ricontrolla scaduto:
+ * «È guarito» → Normale (con Annulla); «Ancora» → menu 7 · 14 · 30 giorni che sposta ricontrolla a oggi + N. */
+const SIT_RECHECK = [7, 14, 30];
+async function writeSituazione(p, val) { return run(() => updateDoc(doc(db, "players", p.id), { situazione: val || deleteField() })); }
+async function injuryHealed(p) {
+  const prev = p.situazione ? JSON.parse(JSON.stringify(p.situazione)) : null;
+  if (!(await writeSituazione(p, null))) return;
+  undoToast(`${fullName(p)} è guarito: torna tra i consigliabili`, async () => { await writeSituazione(p, prev); });
+}
+async function injuryStill(p, n) {
+  const prev = p.situazione ? JSON.parse(JSON.stringify(p.situazione)) : null;
+  const next = { ...prev, ricontrolla: fmt(addDays(parse(todayStr), n)) };
+  if (!(await writeSituazione(p, next))) return;
+  undoToast(`${fullName(p)}: te lo richiedo tra ${n} giorni`, async () => { await writeSituazione(p, prev); });
+}
+function injuryRow(p) {
+  const row = el("div", `lv-row inj-row sex-${p.sesso}`);
+  const main = el("div", "lv-main");
+  const nm = el("button", "lv-name", `${p.cognome} ${p.nome}`);
+  nm.type = "button"; nm.title = "Apri il profilo";
+  nm.addEventListener("click", () => openPlayerDialog(p.id));
+  main.append(nm);
+  const r = awayRaw(p, todayStr);
+  const why = el("div", "lv-why", (r ? r.txt : "Infortunato").replace(/^Infortunato/, "infortunato"));
+  const acts = el("div", "lv-acts");
+  const ok = el("button", "tonal small", "È guarito");
+  ok.type = "button"; ok.title = `${fullName(p)} è guarito: torna tra i consigliabili`;
+  ok.addEventListener("click", () => injuryHealed(p));
+  const still = el("button", "ghost small", "Ancora");
+  still.type = "button"; still.title = "È ancora infortunato: te lo richiedo più avanti";
+  still.addEventListener("click", () => openMenu(still, SIT_RECHECK.map((n) => ({ icon: "event_repeat", label: `Ancora ${n} giorni`, onClick: () => injuryStill(p, n) })), { align: "right" }));
+  acts.append(ok, still);
+  row.append(main, acts, why);
+  return row;
+}
+function renderInjuryReview(busy) {
+  const box = $("injury-review");
+  const items = busy || isMobile() ? [] : injuryReview(); // al telefono sta nella scheda Da fare
+  box.hidden = !items.length;
+  if (!items.length) { box.replaceChildren(); return; }
+  const key = "injury-review";
+  box.classList.toggle("collapsed", !isOpen(key, true));
+  const head = el("div", "level-review-head col-head");
+  head.append(chevBtn(box, key, true, "Apri/chiudi «Ancora infortunati?»"), icon("healing"), el("span", "", `Ancora infortunati? (${items.length})`));
+  head.title = "Infortunati per cui è scaduto il «Ricontrolla tra»: chiedi se lo sono ancora";
+  head.addEventListener("click", () => toggleOpen(box, key, true));
+  const body = el("div", "col-body");
+  items.forEach((p) => body.append(injuryRow(p)));
+  box.replaceChildren(head, body);
 }
 
 // "Livelli da rivedere": proposte dai risultati, si applicano o si ignorano con un clic
@@ -4668,6 +4741,9 @@ function playerCard(p, sel, nMatches, aff = 0, rec = null, { noWa = false } = {}
   const main = el("div", "pr-main");
   const top = el("div", "pr-top");
   top.append(el("span", "pcard-name", `${p.cognome} ${p.nome}`));
+  const tag = sitTag(p); // V39: «Fuori sede», «Infortunato», «Assente fino al 15», «C'è fino al 6 gen»
+  let tagEl = null;
+  if (tag) { tagEl = el("span", `pr-sit sit-${tag.tipo}`); tagEl.append(icon(tag.ic), document.createTextNode(tag.txt)); tagEl.title = tag.txt; }
   const favWith = sel ? sel.players.filter((x) => isFav(p.id, x)) : [];
   if (favWith.length) top.append(Object.assign(icon("favorite", "fav"), { title: `Compagno preferito di ${favWith.map((x) => fullName(state.players.get(x))).join(", ")}` }));
   else if (aff >= AFFINITY_SHOW) top.append(Object.assign(icon("thumb_up", "aff good"), { title: "Consigliato: ha giocato partite equilibrate con chi è già in partita" }));
@@ -4689,7 +4765,9 @@ function playerCard(p, sel, nMatches, aff = 0, rec = null, { noWa = false } = {}
   }
   bits.forEach((b, i) => { if (i || lettersEl) meta.append(el("span", "pr-sep", "·")); meta.append(b); });
   if (p.note) { if (meta.childNodes.length) meta.append(el("span", "pr-sep", "·")); meta.append(Object.assign(el("span", "pr-note", p.note), { title: p.note })); }
-  main.append(top, meta);
+  main.append(top);
+  if (tagEl) { const tl = el("div", "pr-sitline"); tl.append(tagEl); main.append(tl); } // V39: sotto il nome, su una riga sua: nei nomi lunghi non lo taglia
+  main.append(meta);
   if (rec) { const r = el("div", "pcard-rec"); r.append(icon("star"), document.createTextNode(rec.length ? capFirst(rec.join(" · ")) : "Adatto a questa partita")); main.append(r); c.title = r.textContent; }
   c.append(av, main);
   // PLAYERS v6b / V26: sfondo dello scorrimento (telefono) + gruppo di azioni rapide (PC, al passaggio del mouse o col fuoco)
@@ -4778,6 +4856,7 @@ function openPlayerDialogCore(pid = null, prefill = null, onCreated = null) {
     f.elements.cognome.value = prefill.cognome || "";
   }
   renderAvailRows(p);
+  sitLoad(p); // V39: sezione «Situazione»
   $("player-dialog").classList.remove("sv"); // STATS v11: modalità scheda, non vista statistiche
   $("player-dialog").setAttribute("aria-labelledby", "player-dialog-title");
   psFavMode = false; $("ps-sub-fav").hidden = true;
@@ -5050,6 +5129,8 @@ function skdDayState(p, date) {
   if (a && a.training) return { k: "no", txt: "no", tip: `${skdDayTxt(date)} · ${availLabel(a)}` };
   if (a && a.status === "unavailable") return { k: "no", txt: "no", tip: `${skdDayTxt(date)} · Indisponibile` };
   if (a && a.status === "available") { const ws = availWindows(a); return { k: "yes", txt: skdWins(ws) || "sì", tip: `${skdDayTxt(date)} · Disponibile ${skdWinsTip(ws)}`.trim() }; }
+  const aw = awayOn(p, date); // V39: fuori sede / assente / infortunato: nessun «di solito»
+  if (aw) return { k: "none", txt: "—", tip: `${skdDayTxt(date)} · ${aw.txt}` };
   const hw = hasHabit(p) ? habitWindows(p, date) : [];
   if (hw.length) return { k: "habit", txt: skdWins(hw) || "di solito", tip: `${skdDayTxt(date)} · Di solito disponibile ${skdWinsTip(hw)}`.trim() };
   return { k: "none", txt: "—", tip: `${skdDayTxt(date)} · ${availLabel(null, p, date)}` };
@@ -5082,7 +5163,7 @@ function skdOpenMatches(p) {
   const dates = weekDates(), tomorrow = fmt(addDays(parse(todayStr), 1));
   const fitRank = (m) => ({ yes: 0, unknown: 1, no: 2 })[habitFit(m, p)];
   const diff = (m) => { const l = matchLevel(m); return l === null || !hasLevel(p) ? 99 : Math.abs(l - Number(p.livello)); };
-  return allMatches().filter((m) => skdIsMatch(m) && dates.includes(m.date) && m.date >= todayStr && m.players.length < 4 && eligibleFor(m, p))
+  return allMatches().filter((m) => skdIsMatch(m) && dates.includes(m.date) && m.date >= todayStr && m.players.length < 4 && eligibleFor(m, p) && !awayOn(p, m.date))
     .sort((a, b) => (a.date <= tomorrow ? 0 : 1) - (b.date <= tomorrow ? 0 : 1) || fitRank(a) - fitRank(b) || diff(a) - diff(b) || a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 }
 function skdMatchRow(p, m) {
@@ -5564,6 +5645,141 @@ function psRenderAll(p) {
   psSyncTel();
 }
 
+/* ---- V39: sezione «Situazione» della scheda: Normale · Assente · Infortunato · Fuori sede ----
+ * Lo stato vive in `sit`; il campo nascosto name="situazione" ne tiene una copia JSON, così il controllo «modifiche non salvate» la vede.
+ * Normale = nessun campo `situazione` sul giocatore (deleteField). giorni/orari/pranzo non si toccano. */
+const SIT_TYPES = [["", "Normale"], ["assente", "Assente"], ["infortunato", "Infortunato"], ["fuori", "Fuori sede"]];
+let sit = { tipo: "", dal: "", al: "", ric: null, ricontrolla: "", presenze: [] };
+const sitBase = () => (sit.dal && sit.dal > todayStr ? sit.dal : todayStr); // «ricontrolla» conta da oggi, o dall'inizio se è ancora futuro
+function sitLoad(p) {
+  const s = p && p.situazione;
+  sit = { tipo: (s && s.tipo) || "", dal: (s && s.dal) || "", al: (s && s.al) || "", ric: null, ricontrolla: (s && s.ricontrolla) || "",
+    presenze: ((s && s.presenze) || []).map((r) => ({ dal: r.dal || "", al: r.al || "" })) };
+  if (sit.tipo === "infortunato" && sit.ricontrolla) { const n = daysFrom(sitBase(), sit.ricontrolla); sit.ric = SIT_RECHECK.includes(n) ? n : null; }
+  sitRender();
+}
+// il valore da salvare (null = Normale), senza controlli
+function sitValue() {
+  if (sit.tipo === "assente") return { tipo: "assente", dal: sit.dal, al: sit.al };
+  if (sit.tipo === "infortunato") {
+    const dal = sit.dal || todayStr;
+    return { tipo: "infortunato", dal, ricontrolla: sit.ric ? fmt(addDays(parse(sitBase()), sit.ric)) : sit.ricontrolla || fmt(addDays(parse(todayStr), 14)) };
+  }
+  if (sit.tipo === "fuori") return { tipo: "fuori", presenze: sit.presenze.filter((r) => r.dal || r.al).map((r) => ({ dal: r.dal, al: r.al })) };
+  return null;
+}
+const sitSync = () => { const f = $("player-form").elements.situazione; if (f) f.value = JSON.stringify(sitValue() || ""); };
+// con messaggio e {ok:false} se qualcosa non va
+function sitValidate() {
+  const bad = (m) => { toast(m); return { ok: false }; };
+  if (sit.tipo === "assente") {
+    if (!sit.dal || !sit.al) return bad("Assente: scrivi da quando a quando");
+    if (sit.al < sit.dal) return bad("Assente: la fine deve essere dopo l'inizio");
+  }
+  if (sit.tipo === "fuori") {
+    for (const r of sit.presenze) {
+      if ((r.dal || r.al) && !(r.dal && r.al)) return bad("Fuori sede: completa le date del periodo in cui c'è");
+      if (r.dal && r.al && r.al < r.dal) return bad("Fuori sede: la fine del periodo deve essere dopo l'inizio");
+    }
+  }
+  return { ok: true, value: sitValue() };
+}
+function sitDateField(label, value, onChange, min = "") {
+  const row = el("label", "fs-row ps-field");
+  const inp = Object.assign(el("input"), { type: "date", value: value || "" });
+  if (min) inp.min = min;
+  inp.addEventListener("input", () => onChange(inp.value));
+  row.append(el("span", "fs-lbl", label), inp);
+  return row;
+}
+function sitRender() {
+  const seg = $("ps-sitseg");
+  seg.replaceChildren(...SIT_TYPES.map(([v, lab]) => {
+    const b = el("button", "ps-sitbtn" + (sit.tipo === v ? " on" : ""), lab);
+    b.type = "button"; b.dataset.v = v;
+    b.setAttribute("aria-pressed", String(sit.tipo === v));
+    b.addEventListener("click", () => {
+      if (sit.tipo === v) return;
+      sit.tipo = v;
+      if (v === "assente" && !sit.dal) sit.dal = todayStr;
+      if (v === "infortunato") { if (!sit.dal) sit.dal = todayStr; if (!sit.ric && !sit.ricontrolla) sit.ric = 14; }
+      sitRender();
+    });
+    return b;
+  }));
+  const body = $("ps-sit-body"), hint = $("ps-sit-hint");
+  const rows = [];
+  const upd = () => { sitSync(); sitHint(); };
+  if (sit.tipo === "assente") {
+    rows.push(sitDateField("Dal", sit.dal, (v) => { sit.dal = v; upd(); }), sitDateField("Al", sit.al, (v) => { sit.al = v; upd(); }, sit.dal));
+  } else if (sit.tipo === "infortunato") {
+    rows.push(sitDateField("Da", sit.dal, (v) => { sit.dal = v; upd(); }));
+    const r = el("div", "fs-row ps-sit-ric");
+    r.append(el("span", "fs-lbl", "Ricontrolla tra"));
+    const pills = el("div", "ps-sitpills"); pills.setAttribute("role", "group"); pills.setAttribute("aria-label", "Ricontrolla tra");
+    SIT_RECHECK.forEach((n) => {
+      const b = el("button", "ps-sitpill" + (sit.ric === n ? " on" : ""), `${n} giorni`);
+      b.type = "button"; b.setAttribute("aria-pressed", String(sit.ric === n));
+      b.addEventListener("click", () => { sit.ric = n; sit.ricontrolla = ""; sitRender(); });
+      pills.append(b);
+    });
+    r.append(pills);
+    rows.push(r);
+  } else if (sit.tipo === "fuori") {
+    const head = el("div", "fs-row ps-sit-head");
+    head.append(el("span", "fs-lbl", "Periodi in cui c'è"));
+    rows.push(head);
+    if (!sit.presenze.length) { const e = el("div", "fs-row ps-none"); e.append(el("span", "fs-lbl", "Nessun periodo in programma")); rows.push(e); }
+    sit.presenze.forEach((per, i) => {
+      const r = el("div", "fs-row ps-per");
+      const mk = (key, label) => {
+        const inp = Object.assign(el("input"), { type: "date", value: per[key] || "" });
+        inp.setAttribute("aria-label", `${label} (periodo ${i + 1})`);
+        inp.addEventListener("input", () => { per[key] = inp.value; upd(); });
+        return inp;
+      };
+      r.append(el("span", "ps-per-l", "dal"), mk("dal", "C'è dal"), el("span", "ps-per-l", "al"), mk("al", "C'è fino al"),
+        iconBtn("close", "Togli questo periodo", () => { sit.presenze.splice(i, 1); sitRender(); }, "sm"));
+      rows.push(r);
+    });
+    const add = el("button", "fs-row fs-pick ps-sit-add");
+    add.type = "button";
+    add.append(icon("add"), el("span", "fs-lbl", "Aggiungi periodo"));
+    add.addEventListener("click", () => { sit.presenze.push({ dal: "", al: "" }); sitRender(); const ins = $("ps-sit-body").querySelectorAll(".ps-per"); ins[ins.length - 1].querySelector("input").focus(); });
+    rows.push(add);
+    const back = el("button", "fs-row fs-pick ps-sit-back");
+    back.type = "button";
+    back.append(icon("undo"), el("span", "fs-lbl", "È tornato"), el("span", "fs-val", "Torna Normale"));
+    back.addEventListener("click", sitBack);
+    rows.push(back);
+  }
+  body.replaceChildren(...rows);
+  $("ps-sit").classList.toggle("is-normal", !sit.tipo);
+  sitSync(); sitHint();
+}
+function sitHint() {
+  const h = $("ps-sit-hint");
+  const t = { assente: "Nei giorni dell'assenza non viene consigliato. Dopo la data di fine torna normale da solo.",
+    infortunato: `Non viene consigliato finché non lo segni guarito.${sit.tipo === "infortunato" ? ` Te lo richiedo il ${sitDM(sitValue().ricontrolla)}, nei promemoria.` : ""}`,
+    fuori: "Negli altri giorni non viene consigliato. Una disponibilità segnata per un giorno vale sempre." }[sit.tipo] || "";
+  h.textContent = t; h.hidden = !t;
+}
+// «È tornato»: torna Normale subito (si salva senza passare da «Salva»), con Annulla
+async function sitBack() {
+  const p = editingPlayerId ? state.players.get(editingPlayerId) : null;
+  const prevDoc = p && p.situazione ? JSON.parse(JSON.stringify(p.situazione)) : null, prevForm = sitValue();
+  const was = colDirty();
+  if (prevDoc && !(await writeSituazione(p, null))) return;
+  sitLoad(null);
+  if (!was) colSnap = colSnapshot();
+  const name = p ? p.nome : "Il giocatore";
+  undoToast(`${name} è tornato: valgono di nuovo i suoi giorni abituali`, async () => {
+    if (prevDoc) await writeSituazione(p, prevDoc);
+    sitLoad({ situazione: prevForm });
+    if (!was) colSnap = colSnapshot();
+  });
+}
+
 $("player-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
@@ -5582,6 +5798,9 @@ $("player-form").addEventListener("submit", async (e) => {
   const habit = readAvailRows();
   if (!habit) return; // orari non validi: messaggio già mostrato
   Object.assign(data, habit);
+  const sitR = sitValidate(); // V39
+  if (!sitR.ok) return;
+  if (sitR.value) data.situazione = sitR.value; else if (editingPlayerId) data.situazione = deleteField();
   if (data.telefono && !waNumber(data.telefono)) { toast("Numero di telefono non valido"); return; }
   if (!data.nome || !data.cognome) return;
 
@@ -5696,6 +5915,7 @@ function fsumText() {
   if (state.filterDay !== "") bits.push(DAY_NAMES[Number(state.filterDay)]);
   if (state.filterMin !== "" || state.filterMax !== "") bits.push(state.filterMin !== "" && state.filterMax !== "" ? `Liv. ${state.filterMin}–${state.filterMax}` : state.filterMin !== "" ? `Liv. da ${state.filterMin}` : `Liv. fino a ${state.filterMax}`);
   if (state.filterLunch) bits.push("A pranzo"); // V37b
+  if (state.filterSit) bits.push(state.filterSit === "ok" ? "Disponibili" : "Fuori o fermi"); // V39
   if (state.filterIdle) bits.push(`Fermi ${state.filterIdle === "14" ? "2" : "4"}+ sett.`);
   const sq = state.filterSquad && squadById(state.filterSquad);
   if (sq) bits.push(sq.name);
@@ -7664,6 +7884,62 @@ function habitFit(m, p) {
   return ws.length && winsFit(ws, toMin(m.time)) ? "yes" : "no";
 }
 
+/* V39: «Situazione» del giocatore: player.situazione = {tipo: "assente" | "infortunato" | "fuori", dal, al, ricontrolla, presenze: [{dal, al}]}.
+ * Assente il campo = Normale. giorni/orari/pranzo non si toccano mai. awayRaw dice cosa vale per quella data; awayOn aggiunge la regola
+ * «una disponibilità segnata per quella data vince sempre». Restituisce null (consigliabile come sempre) oppure {tipo, txt}. */
+const sitDM = (d) => fmtDayMonth.format(parse(d)).replace(".", "");
+// V39: «al 15» / «all'8» / «all'11» (e «dal»/«dall'»)
+const sitPrep = (pre, txt) => (/^(8|11)\b/.test(txt) ? `${pre.slice(0, -1)}ll'${txt}` : `${pre} ${txt}`);
+const SIT_FAR = "9999-12-31";
+function awayRaw(p, date) {
+  const s = p && p.situazione;
+  if (!s || !s.tipo || !date) return null;
+  if (s.tipo === "assente") {
+    if (!s.dal || date < s.dal || date > (s.al || SIT_FAR)) return null; // dopo «al» torna normale da solo, senza scritture
+    return { tipo: "assente", txt: s.al ? `Assente fino ${sitPrep("al", sitDM(s.al))}` : "Assente" };
+  }
+  if (s.tipo === "infortunato") {
+    if (s.dal && date < s.dal) return null;
+    const n = s.dal ? daysFrom(s.dal, date < todayStr ? date : todayStr) : 0; // i giorni contano fino a oggi, non fino alla data della partita
+    return { tipo: "infortunato", txt: n >= 1 ? `Infortunato da ${n} ${n === 1 ? "giorno" : "giorni"}` : s.dal > todayStr ? `Infortunato dal ${sitDM(s.dal)}` : "Infortunato da oggi" };
+  }
+  if (s.tipo === "fuori") {
+    const pr = (s.presenze || []).filter((r) => r && r.dal).sort((a, b) => a.dal.localeCompare(b.dal));
+    if (pr.some((r) => r.dal <= date && date <= (r.al || SIT_FAR))) return null; // dentro una presenza valgono gli abituali
+    const next = pr.find((r) => r.dal > date);
+    return { tipo: "fuori", txt: next ? `Fuori sede · c'è ${sitPrep("dal", sitDM(next.dal))}` : "Fuori sede · nessun periodo", noPeriods: !next };
+  }
+  return null;
+}
+function awayOn(p, date) {
+  const a = date && p ? getAvail(date, p.id) : null;
+  if (a && a.status === "available" && !a.training) return null; // la disponibilità segnata per quel giorno vince sempre
+  return awayRaw(p, date);
+}
+// V39: etichetta breve nell'elenco Giocatori, solo se attiva oggi (fuori sede: sempre, con «C'è fino al…» dentro una presenza)
+function sitTag(p) {
+  const s = p.situazione;
+  if (!s || !s.tipo) return null;
+  const r = awayRaw(p, todayStr);
+  const day = (d) => (d.slice(0, 7) === todayStr.slice(0, 7) ? String(parse(d).getDate()) : sitDM(d));
+  if (r) {
+    if (r.tipo === "assente") return { tipo: "assente", ic: "event_busy", txt: s.al ? `Assente fino ${sitPrep("al", day(s.al))}` : "Assente" };
+    if (r.tipo === "infortunato") return { tipo: "infortunato", ic: "healing", txt: "Infortunato" };
+    return { tipo: "fuori", ic: "flight", txt: r.noPeriods ? "Fuori sede · nessun periodo" : "Fuori sede" };
+  }
+  if (s.tipo === "fuori") { // dentro una presenza
+    const cur = (s.presenze || []).find((x) => x && x.dal && x.dal <= todayStr && todayStr <= (x.al || SIT_FAR));
+    return { tipo: "fuori-qui", ic: "flight_land", txt: cur && cur.al ? `C'è fino ${sitPrep("al", day(cur.al))}` : "C'è" };
+  }
+  return null;
+}
+const sitActive = (p) => !!awayRaw(p, todayStr);
+// V39: infortunati da richiedere (ricontrolla scaduto o oggi), per il promemoria «Ancora infortunati?»
+function injuryReview() {
+  return [...state.players.values()].filter((p) => p.situazione && p.situazione.tipo === "infortunato" && p.situazione.ricontrolla && p.situazione.ricontrolla <= todayStr)
+    .sort((a, b) => byName(a, b));
+}
+
 // V37: testo di una fascia: «18–22», «dalle 17», «fino alle 21»; vuota (tutto il giorno) → ""
 const shortTime = (t) => (t.endsWith(":00") ? String(Number(t.slice(0, 2))) : `${Number(t.slice(0, 2))}.${t.slice(3)}`);
 const winText = (w) => (!w.from && !w.to ? "" : w.from && w.to ? `${shortTime(w.from)}–${shortTime(w.to)}` : w.from ? `dalle ${shortTime(w.from)}` : `fino alle ${shortTime(w.to)}`);
@@ -8085,6 +8361,7 @@ function pickerCandidates() {
   if (pkFilters.lunch && m && pkTouchesLunch(m)) arr = arr.filter((p) => pkLunchFree(p, m));
   // prima chi di solito è disponibile, poi i più affini e chi ha già risposto
   const fitRank = (p) => {
+    if (awayOn(p, date)) return 3; // V39: in fondo
     if (m) return habitFit(m, p) === "no" ? 2 : habitFit(m, p) === "yes" ? 0 : 1;
     return habitFor(p, date) ? 0 : hasHabit(p) ? 2 : 1;
   };
@@ -8154,6 +8431,8 @@ function pkBox(c, m) {
 // testo di stato di una riga: «Disponibile 18–21», «Nessuna risposta», «Di solito libero»…
 function pkStatus(a, p, date, m = null) {
   const hh = (x) => x.replace(/:00$/, "");
+  const aw = awayOn(p, date); // V39: il motivo al posto dello stato, attenuato come «Di solito non disponibile»
+  if (aw && !(a && a.status === "unavailable")) return { cls: "st-habit-no st-away", t: aw.txt };
   // V37b: partita a pranzo e «tutto il giorno» senza pranzo: lo si dice
   const noLunch = (ws) => m && ws.some((w) => !w.from && !w.to) && !winsFit(ws, toMin(m.time)) && pkTouchesLunch(m);
   if (a && a.status === "available" && !a.training && noLunch(availWindows(a))) return { cls: "pk-st-n", t: "Disponibile, non a pranzo" };
@@ -8227,6 +8506,7 @@ function renderPicker() {
   ordered.forEach((p) => {
     const a = getAvail(date, p.id);
     const k = recs.has(p.id) ? "rec" : a && a.status === "available" && !a.training ? "av"
+      : awayOn(p, date) ? "other" // V39
       : !a && (m ? habitFit(m, p) === "yes" : !!habitFor(p, date)) ? "habit" : "other";
     groups.find((g) => g[0] === k)[2].push(p);
   });
@@ -8322,7 +8602,8 @@ async function pickPlayer(p) {
   else ok = await dropOnZone(d, c.date, c.status);
   if (!ok) return false; // il motivo è già stato mostrato
   const where = c.kind === "match" ? (c.team ? `alla coppia ${c.team}` : "alla partita") : c.kind === "contacted" ? "ai contattati" : c.status === "available" ? "ai disponibili" : "agli indisponibili";
-  toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} ${where}`, 2500);
+  const aw = m && c.kind === "match" ? awayOn(p, m.date) : null; // V39: aggiunto a mano pur essendo fuori sede / assente / infortunato: lo si dice, senza bloccare
+  toast(`${p.nome} ${p.cognome} ${p.sesso === "F" ? "aggiunta" : "aggiunto"} ${where}` + (aw ? `. Attenzione: ${aw.txt.replace(/^./, (x) => x.toLowerCase())}` : ""), aw ? 5000 : 2500);
   // partita (o coppia scelta) completa: il pannello si chiude da solo
   // (conto sui dati di prima più questo giocatore: l'aggiornamento dal database può arrivare dopo)
   if (c.kind === "match" && m) {
@@ -9713,7 +9994,7 @@ const agWhyTime = (a) => winsText(availWindows(a), ""); // V37: anche il pranzo 
 function agRanked(m, withContacted = false) {
   const skip = new Set([...m.players, ...(withContacted ? [] : m.contacted || [])]);
   const lv = matchLevel(m);
-  return [...state.players.values()].filter((p) => !skip.has(p.id) && eligibleFor(m, p)).map((p) => {
+  return [...state.players.values()].filter((p) => !skip.has(p.id) && eligibleFor(m, p) && !awayOn(p, m.date)).map((p) => { // V39
     const a = getAvail(m.date, p.id);
     const explicit = !!a && a.status === "available";
     const hf = explicit ? "yes" : habitFit(m, p);

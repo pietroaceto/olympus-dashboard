@@ -4315,3 +4315,50 @@ button.ps-day:focus-visible { outline: 2px solid var(--primary); outline-offset:
   background: color-mix(in srgb, var(--squad, var(--info)) 20%, var(--surface)); border-color: color-mix(in srgb, var(--squad, var(--info)) 60%, transparent); }
 :root[data-theme="dark"] button.tlq-pill.tlq-tr:hover { background: color-mix(in srgb, var(--squad, var(--info)) 28%, var(--surface)); }
 :root[data-theme="dark"] .tlq-tr .tlq-tric { color: color-mix(in oklab, var(--squad, var(--info)) 50%, #fff); }
+
+/* V39: Situazione del giocatore (Normale · Assente · Infortunato · Fuori sede) */
+.ps-sit-pick { padding: 8px 10px; min-height: 0; }
+.ps-sitseg { display: grid; grid-template-columns: repeat(4, auto); gap: 2px; width: 100%; padding: 2px; border-radius: 12px; background: var(--surface-2); }
+.ps-sitbtn { height: 40px; min-width: 0; padding: 0 4px; border-radius: 10px; background: transparent; color: var(--on-surface-var); font-size: .8125rem; font-weight: 500; letter-spacing: 0; white-space: nowrap; }
+.ps-sitbtn.on { background: var(--surface); color: var(--on-surface); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .14), 0 1px 1px rgba(0, 0, 0, .06); }
+:root[data-theme="dark"] .ps-sitbtn.on { background: color-mix(in srgb, var(--primary) 16%, var(--surface-3)); box-shadow: none; }
+.ps-sitbtn:focus-visible, .ps-sitpill:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.ps-sit #ps-sit-body .fs-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--outline-var); }
+.ps-sit.is-normal .ps-sit-pick { padding-bottom: 8px; }
+.ps-sit input[type="date"] { min-width: 0; color-scheme: light; }
+:root[data-theme="dark"] .ps-sit input[type="date"] { color-scheme: dark; }
+.ps-sit-ric { flex-wrap: wrap; row-gap: 4px; padding-top: 12px; padding-bottom: 12px; }
+.ps-sit-ric .fs-lbl { flex: 1 0 100%; font-size: 1rem; color: var(--on-surface); }
+.ps-sitpills { display: flex; gap: 8px; width: 100%; }
+.ps-sitpills .ps-sitpill { flex: 1 1 0; }
+.ps-sitpill { height: 44px; min-width: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid var(--outline-var); background: transparent; color: var(--on-surface-var); font-size: .875rem; font-weight: 500; }
+.ps-sitpill.on { background: var(--primary); border-color: transparent; color: var(--on-primary); font-weight: 700; }
+.ps-sit-head .fs-lbl { color: var(--on-surface-var); font-size: .875rem; }
+.ps-per { gap: 8px; padding-right: 6px; }
+.ps-per input[type="date"] { flex: 1 1 0; min-width: 0; height: 44px; margin: 0; padding: 0 4px; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: .9375rem; color: var(--on-surface); font-variant-numeric: tabular-nums; }
+.ps-per-l { flex: none; font-size: .875rem; color: var(--on-surface-var); }
+.ps-per .icon-btn { flex: none; width: 44px; height: 44px; }
+.ps-sit-add, .ps-sit-back { min-height: 48px; text-align: left; }
+.ps-sit-add .fs-lbl, .ps-sit-back .fs-lbl { color: var(--primary); font-weight: 600; }
+.ps-sit-add .material-symbols-outlined, .ps-sit-back .material-symbols-outlined { color: var(--primary); }
+.ps-sit-back .fs-val { font-size: .875rem; }
+/* etichetta nell'elenco Giocatori: dopo il nome, con icona */
+.pr-sitline { display: flex; margin: 2px 0 1px; min-width: 0; }
+.pr-sit { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 1px 8px 1px 5px; border-radius: 10px; font-size: .75rem; font-weight: 600; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--surface-3); color: var(--on-surface-var); }
+.pr-sit .material-symbols-outlined { font-size: 14px; margin: 0; flex: none; }
+.pr-sit.sit-infortunato { background: var(--error-container); color: var(--on-error-container); }
+.pr-sit.sit-assente { background: var(--warn-container); color: var(--on-warn-container); }
+.pr-sit.sit-fuori { background: var(--info-container); color: var(--on-info-container); }
+.pr-sit.sit-fuori-qui { background: var(--ok-container); color: var(--on-ok-container, var(--ok)); }
+/* promemoria «Ancora infortunati?» */
+.injury-review .lv-name { font-size: .9375rem; }
+.oq-inj { border: 1px solid var(--outline-var); }
+.oq-inj .oq-ghead { background: var(--error-container); color: var(--on-error-container); }
+.oq-inj .oq-gbadge { background: var(--error); color: var(--on-error); border-color: transparent; }
+.oq-inj-list { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.lv-acts button.ghost.small { background: transparent; box-shadow: inset 0 0 0 1px var(--outline); color: var(--on-surface); }
+.oq-inj-list .lv-acts button.small { height: 44px; padding: 0 14px; font-size: .875rem; }
+.fs-sit-row { flex-wrap: wrap; row-gap: 6px; padding-top: 10px; padding-bottom: 10px; }
+.fs-sit-row .fs-lbl { flex: 1 0 100%; }
+.fs-sit-row .seg { flex: 1 1 100%; width: 100%; }
+.fs-sit-row .seg button { min-width: 0; padding: 0 8px; }
