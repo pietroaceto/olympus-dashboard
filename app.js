@@ -6747,7 +6747,7 @@ let mmKeep = new Set();      // giocatori che il messaggio toglierebbe ma si è 
 function parseMatchMessage(text) {
   const raw = String(text).replace(/[​-‏⁠-⁤﻿­]/g, "").replace(/\r/g, "");
   const monthNames = Object.keys(MONTHS_RE).join("|");
-  const headRe = new RegExp(`\\b([01]?\\d|2[0-3])[:.][0-5]\\d\\b|\\b(oggi|domani|dopodomani|ore)\\b|\\b(lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\\b|\\b\\d{1,2}\\s+(${monthNames})\\b|\\b\\d{1,2}\\/\\d{1,2}\\b`);
+  const headRe = new RegExp(`\\b([01]?\\d|2[0-3])[:.][0-5]\\d\\b|\\b(oggi|domani|dopodomani|ore|stasera|stamattina|stamani|stanotte|domattina|prossim[oa])\\b|\\b(questa\\s+(sera|mattina)|questo\\s+pomeriggio)\\b|\\b(tra|fra)\\s+(\\d{1,2}|un|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)\\s+giorn[oi]\\b|\\b(lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\\b|\\b\\d{1,2}\\s+(${monthNames})\\b|\\b\\d{1,2}\\/\\d{1,2}\\b`);
   let type = null;
   const head = [], groups = [[]];
   raw.split("\n").forEach((line) => {
@@ -10578,7 +10578,9 @@ function parseTrainingMessage(text, squadId = "") {
   const today = parse(todayStr);
   const isHeader = (l) => {
     const n = normText(l);
-    return /allenament/.test(n) || /\b(oggi|domani|dopodomani)\b/.test(n) || /\b([01]?\d|2[0-3])[:.][0-5]\d\b/.test(n) ||
+    return /allenament/.test(n) || /\b(oggi|domani|dopodomani)\b/.test(n) ||
+      /\b(stasera|stamattina|stamani|stanotte|domattina|prossim[oa])\b|\b(questa\s+(sera|mattina)|questo\s+pomeriggio)\b|\b(tra|fra)\s+(\d{1,2}|un|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)\s+giorn[oi]\b/.test(n) || // V47
+      /\b([01]?\d|2[0-3])[:.][0-5]\d\b/.test(n) ||
       Object.keys(WD_RE).some((w) => w.length > 3 && new RegExp(`\\b${w}\\b`).test(n)) || /\b\d{1,2}\/\d{1,2}\b/.test(n);
   };
   const headLines = [], nameLines = [];
@@ -10614,13 +10616,22 @@ function parseTrainingMessage(text, squadId = "") {
     if (daysFrom(fmt(x), todayStr) > 60) x = new Date(y + 1, mo - 1, d); // "3 gennaio" scritto a dicembre
     return x;
   };
+  // V47: «tra 2 giorni», «fra tre giorni» (numeri in lettere da uno a dieci)
+  const NUMW = { un: 1, uno: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10 };
+  const traM = head.match(/\b(?:tra|fra)\s+(\d{1,2}|un|uno|due|tre|quattro|cinque|sei|sette|otto|nove|dieci)\s+giorn[oi]\b/);
+  const prossimo = /\bprossim[oa]\b/.test(head);
   if (/\bdopodomani\b/.test(head)) date = addDays(today, 2);
-  else if (/\bdomani\b/.test(head)) date = addDays(today, 1);
-  else if (/\boggi\b/.test(head)) date = today;
+  else if (/\b(domani|domattina)\b/.test(head)) date = addDays(today, 1);
+  else if (/\b(oggi|stasera|stamattina|stamani|stanotte)\b|\bquest[ao]\s+(sera|mattina|pomeriggio)\b/.test(head)) date = today;
+  else if (traM) date = addDays(today, NUMW[traM[1]] || Number(traM[1]));
   else if (dm) date = pickYear(Number(dm[1]), MONTHS_RE[dm[2]]);
   else if (num) date = num[3] ? new Date(Number(num[3].length === 2 ? "20" + num[3] : num[3]), Number(num[2]) - 1, Number(num[1])) : pickYear(Number(num[1]), Number(num[2]));
   else if (wd !== null) {
     const dn = head.match(/\b(\d{1,2})\b/);
+    if (prossimo && !dn) { // V47: «sabato prossimo» = quel giorno della settimana (lun–dom) successiva a quella di oggi
+      const nx = addDays(weekStartOf(today), 7);
+      for (let k = 0; k < 7 && !date; k++) { const x = addDays(nx, k); if ((x.getDay() + 6) % 7 === wd) date = x; }
+    } else
     for (let k = -7; k <= 60 && !date; k++) {
       const x = addDays(today, k);
       if ((x.getDay() + 6) % 7 === wd && (dn ? x.getDate() === Number(dn[1]) : k >= 0)) date = x;
@@ -10628,7 +10639,7 @@ function parseTrainingMessage(text, squadId = "") {
   }
   if (date && !isNaN(date)) out.date = fmt(date);
   // (con le lettere accentate \b non funziona: si controlla a mano che prima e dopo non ci siano lettere)
-  cut(new RegExp(`(?<!\\p{L})(allenamento|allenamenti|allen|all|ore|alle|dalle|del|di|il|oggi|domani|dopodomani|lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica|lun|mar|mer|gio|ven|sab|dom|${monthNames})(?!\\p{L})`, "giu"));
+  cut(new RegExp(`(?<!\\p{L})(allenamento|allenamenti|allen|all|ore|alle|dalle|del|di|il|oggi|domani|dopodomani|stasera|stamattina|stamani|stanotte|domattina|questa|questo|sera|mattina|pomeriggio|prossimo|prossima|settimana|della|tra|fra|giorni|giorno|uno|un|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica|lun|mar|mer|gio|ven|sab|dom|${monthNames})(?!\\p{L})`, "giu"));
   cut(/\b\d{1,2}(\/\d{1,2}(\/\d{2,4})?)?\b/g);
   const label = rest.replace(/[,;:.!·•|–—-]+/g, " ").replace(/\s+/g, " ").trim();
 
