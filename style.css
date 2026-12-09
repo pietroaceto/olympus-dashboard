@@ -4773,3 +4773,94 @@ dialog.form-dialog label.imp-chk, .imp-chk { flex: none; display: grid; place-it
 #imp-act2 .text-btn .material-symbols-outlined { margin-left: -4px; }
 dialog.import-dialog button.primary:disabled { background: var(--surface-3); color: var(--on-surface-var); box-shadow: none; cursor: not-allowed; }
 dialog.import-dialog button.primary:disabled::after { display: none; }
+
+/* ==================================================================
+ *  V49: «Da collegare» — voce nei Promemoria, elenco (PC: colonna destra, telefono: foglio), memoria Playtomic nella scheda
+ * ================================================================== */
+.df-row.df-link .df-names { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.df-row.df-link .df-text { min-width: 0; }
+.dl-head { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; flex: none; }
+.dl-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 1.375rem; font-weight: 600; letter-spacing: -.01em; }
+.dl-head h2 .muted { font-weight: 500; font-variant-numeric: tabular-nums; }
+.dl-head h2:focus { outline: none; }
+.dl-head .icon-btn { width: 44px; height: 44px; flex: none; margin-right: -8px; }
+.dl-body { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 0; }
+.dl-body > * { flex: none; }
+.dl-h { margin: 0 0 6px; padding: 0 4px; font-size: .8125rem; font-weight: 600; color: var(--on-surface-var); }
+.dl-h .muted { font-variant-numeric: tabular-nums; }
+.dl-list { background: var(--surface); border: 1px solid var(--outline-var); border-radius: var(--r-md); overflow: hidden; }
+.dl-item, .dl-srow { padding: 12px 12px 8px; border-top: 1px solid var(--outline-var); }
+.dl-list > :first-child { border-top: 0; }
+.dl-name { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.dl-when { display: block; margin-top: 2px; font-size: .8125rem; line-height: 1.35; color: var(--on-surface-var); font-variant-numeric: tabular-nums; }
+.dl-past { opacity: .72; font-style: italic; }
+.dl-q { margin: 10px 0 4px; font-size: .8125rem; font-weight: 600; color: var(--on-surface-var); }
+.dl-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+button.dl-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 0 14px; border-radius: 22px; border: 1px solid var(--outline-var);
+  background: var(--surface-1); color: var(--on-surface); font-size: .9375rem; font-weight: 500; letter-spacing: 0; text-align: left; }
+button.dl-pill:hover { background: var(--secondary-container); }
+button.dl-pill:disabled { opacity: .55; }
+button.dl-pill:focus-visible, button.dl-act:focus-visible, button.dl-skip-h:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.dl-pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.dl-find { background: transparent; color: var(--primary); }
+button.dl-find .material-symbols-outlined { font-size: 20px; margin: 0; }
+.dl-search { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 8px 0 0; padding: 0 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--outline); }
+.dl-search:focus-within { border-color: var(--primary); }
+.dl-search .material-symbols-outlined { margin: 0; font-size: 20px; color: var(--on-surface-var); }
+.dl-search input { flex: 1; min-width: 0; height: 42px; border: 0; background: transparent; padding: 0; font-size: 1rem; box-shadow: none; }
+.dl-res { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dl-res:empty { display: none; }
+.dl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0 0; }
+button.dl-act { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 16px; font-size: .875rem; font-weight: 600; letter-spacing: 0; border-radius: 22px; }
+button.dl-act .material-symbols-outlined { font-size: 20px; margin: 0; }
+button.dl-act.text-btn { color: var(--on-surface-var); padding: 0 12px; font-weight: 500; }
+button.dl-act.text-btn:hover { color: var(--on-surface); background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+.dl-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 4px 0 0; font-size: .875rem; color: var(--on-surface); cursor: pointer; }
+.dl-check input { flex: none; width: 20px; height: 20px; margin: 0; }
+.dl-ask { margin-top: 6px; padding: 4px 8px 4px 10px; border-radius: var(--r-sm); background: var(--surface-2); }
+.dl-ask .dl-acts { margin-top: 0; }
+.dl-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 32px 16px; text-align: center; color: var(--on-surface-var); font-size: .9375rem; }
+.dl-empty .material-symbols-outlined { font-size: 36px; color: var(--primary); }
+.dl-empty strong { color: var(--on-surface); font-size: 1.0625rem; }
+.dl-skip { margin-top: 0; }
+button.dl-skip-h { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 8px 0 4px; border-radius: var(--r-sm); background: transparent;
+  color: var(--on-surface-var); font-size: .875rem; font-weight: 600; letter-spacing: 0; }
+button.dl-skip-h:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+button.dl-skip-h .material-symbols-outlined { margin: 0; font-size: 24px; }
+.dl-srow { display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 12px; }
+.dl-srow .dl-top { flex: 1; min-width: 0; }
+.dl-srow .dl-name { font-size: .9375rem; font-weight: 500; }
+.dl-srow .dl-act { flex: none; color: var(--primary); }
+dialog.dl-dialog { width: min(480px, 94vw); max-width: 480px; padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); }
+dialog.dl-dialog[open] { display: flex; flex-direction: column; height: min(720px, 92vh); }
+dialog.dl-dialog .dl-body { flex: 1 1 auto; }
+@media (max-width: 760px) { dialog.dl-dialog { width: 100%; max-width: 100%; } dialog.dl-dialog[open] { height: 92vh; } .col-link { display: none !important; } }
+@media (min-width: 761px) {
+  .col-link { display: flex; flex-direction: column; min-height: 0; height: 100%; padding: 10px 10px 8px 14px; background: var(--surface-2); border: 1px solid var(--outline-var); border-radius: 22px; overflow: hidden; }
+  .col-link[hidden] { display: none !important; }
+  .col-link .dl-body { flex: 1 1 0; }
+  .col-link .dl-head h2 { font-size: 1.125rem; }
+  .col-link .dl-head .icon-btn { width: 36px; height: 36px; }
+  .side-col.m-link { height: calc(100vh - 96px); overflow: hidden; }
+  .side-col.m-link > #players-panel { display: none; }
+  .side-col.m-edit > #col-link { display: none; }
+  .col-link .dl-name { font-size: 1rem; }
+  .col-link .dl-item, .col-link .dl-srow { padding: 10px 10px 6px; }
+  .col-link button.dl-pill { min-height: 34px; padding: 0 12px; font-size: .875rem; }
+  .col-link .dl-check { min-height: 36px; }
+  .col-link button.dl-act { height: 36px; padding: 0 12px; }
+  .col-link .dl-search, .col-link .dl-search input { min-height: 36px; height: auto; }
+  .col-link .dl-search input { height: 34px; }
+  .col-link button.dl-skip-h { min-height: 36px; }
+  .col-link .dl-head .icon-btn { margin-right: -2px; }
+}
+.ps-alias { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 4px 0; font-size: .8125rem; color: var(--on-surface-var); }
+.ps-alias[hidden] { display: none; }
+.ps-alias-list { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+button.ps-alias-chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 12px; border-radius: 16px; border: 1px solid var(--outline-var); background: var(--surface-1);
+  color: var(--on-surface); font-size: .8125rem; font-weight: 500; letter-spacing: 0; }
+button.ps-alias-chip .material-symbols-outlined { font-size: 18px; margin: 0; }
+button.ps-alias-chip:hover { background: var(--secondary-container); }
+button.ps-alias-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (max-width: 760px) { button.ps-alias-chip { height: 44px; padding: 0 10px 0 14px; } .ps-alias { gap: 2px 8px; } }
+.dl-body { padding-right: 6px; margin-right: -6px; } /* V49: la barra di scorrimento sta nel margine, non sopra il bordo dei riquadri */

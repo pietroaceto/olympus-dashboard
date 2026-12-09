@@ -113,6 +113,11 @@
       <div id="side-col" class="side-col">
         <!-- SIDEBAR v12: al PC la scheda giocatore (modifica/nuovo) occupa tutta la colonna; il foglio viene spostato qui -->
         <section id="col-card" class="col-card" role="region" aria-label="Modifica giocatore" hidden></section>
+        <!-- V49: elenco «Da collegare» (PC): prende il posto del contenuto della colonna, finché non si chiude -->
+        <section id="col-link" class="col-link" role="region" aria-labelledby="cl-title" hidden>
+          <div class="dl-head"><h2 id="cl-title" tabindex="-1">Da collegare<span class="muted"></span></h2><button type="button" class="icon-btn" id="cl-close" aria-label="Chiudi l'elenco Da collegare" title="Chiudi (Esc)"><span class="material-symbols-outlined">close</span></button></div>
+          <div id="cl-body" class="dl-body"></div>
+        </section>
         <aside id="players-panel" class="panel surface">
           <!-- SIDEBAR v12: riquadro statistiche e pannello filtri in cima alla colonna (solo PC) -->
           <section id="col-stats" class="col-box col-stats" role="region" aria-labelledby="cs-name" hidden>
@@ -291,6 +296,7 @@
             <label class="fs-row ps-field"><span class="fs-lbl">Nickname</span><input name="nickname" maxlength="30" autocomplete="off" placeholder="Facoltativo"></label>
           </div>
           <p class="ps-hint">Il nickname sostituisce il nome nei messaggi WhatsApp.</p>
+          <div id="ps-alias" class="ps-alias" hidden><span class="ps-alias-l">Su Playtomic anche:</span><span id="ps-alias-list" class="ps-alias-list"></span></div><!-- V49 -->
 
           <div id="ps-squads-sec" hidden>
             <h3 class="fs-sub">Squadre</h3>
@@ -813,6 +819,12 @@
   <dialog id="guest-dialog" class="guest-dialog" aria-labelledby="gd-title">
     <div class="gd-head"><h2 id="gd-title"></h2><p id="gd-sub" class="muted"></p></div>
     <div id="gd-body" class="gd-body"></div>
+  </dialog>
+
+  <!-- V49: «Da collegare» al telefono: foglio a tutta altezza -->
+  <dialog id="dl-dialog" class="dl-dialog" aria-labelledby="dl-title">
+    <div class="dl-head"><h2 id="dl-title" tabindex="-1">Da collegare<span class="muted"></span></h2><button type="button" class="icon-btn" id="dl-close" aria-label="Chiudi" title="Chiudi"><span class="material-symbols-outlined">close</span></button></div>
+    <div id="dl-body-m" class="dl-body"></div>
   </dialog>
 
   <div id="menu" class="menu" popover></div>

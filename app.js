@@ -262,7 +262,7 @@ const state = {
   loaded: {},                  // {notes, todos, collab, notifs}: dati già arrivati da Firestore
   dragging: null,              // {pid, from:{kind:'panel'|'avail'|'match'|'contacted', ...}}
   squads: {},                  // notes/teams: id -> {name, color, members:[ids]} (squadre degli allenamenti)
-  pt: { coaches: {}, sync: null }, // notes/playtomic: allenatori delle lezioni e ultima importazione
+  pt: { coaches: {}, sync: null, aliases: {}, ignored: {} }, // notes/playtomic: allenatori delle lezioni e ultima importazione
   filterSquad: "",             // elenco giocatori: solo i componenti di questa squadra
   weekTr: [],                  // allenamenti della settimana mostrata (documenti "matches" con kind: "training")
   upTr: [],                    // allenamenti da oggi in poi
@@ -672,8 +672,9 @@ function subscribeMisc() {
     }, onErr),
     onSnapshot(ptRef, (snap) => {
       const x = snap.exists() ? snap.data() : {};
-      state.pt = { coaches: x.coaches || {}, sync: x.sync || null };
+      state.pt = { coaches: x.coaches || {}, sync: x.sync || null, aliases: x.aliases || {}, ignored: x.ignored || {} }; // V49: aliases {ptNorm(nome): pid}, ignored {guestKey: true}
       renderSnap();
+      if (typeof psAliasRender === "function") psAliasRender(); // V49
       if ($("pt-dialog").open) renderPtDialog();
       if ($("training-dialog").open) renderTrCoaches(); // V42
     }, onErr),
@@ -2487,6 +2488,7 @@ function render() {
   renderPlayers();
   renderDayStrip(dates);
   renderOpenList();
+  if (dlWhere) dlRefresh(); // V49
   if ($("picker").open) renderPicker();
   maybeLongPressHint(); // V29
   if (csId) csRefresh(); // V14: il riquadro statistiche segue partite e disponibilità (ogni snapshot rifà render)
@@ -5274,6 +5276,7 @@ function openPlayerDialogCore(pid = null, prefill = null, onCreated = null) {
   renderPlayerSquads();
   psShowPage(null, false);
   psRenderAll(p);
+  psAliasRender(); // V49
   $("ps-page-main").querySelector(".ps-body").scrollTop = 0;
   if (!$("player-dialog").open) { if (colEditing) $("player-dialog").show(); else $("player-dialog").showModal(); } // SIDEBAR v12
   if (colEditing) $("player-dialog-title").focus({ preventScroll: true });
@@ -7591,14 +7594,9 @@ function dfData() {
   const forMe = (t) => !ass(t).length || ass(t).includes(me);
   const keep = (t) => state.dfScope === "all" || forMe(t);
   const isOpen = (t) => !t.done || dfJust.has(t.id);
-  const autos = [];
-  allTrainings().filter((t) => t.lesson && t.date >= todayStr)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
-    .forEach((t) => lessonUnknown(t).forEach((nm) => autos.push({ kind: "auto", t, nm })));
-  // V40: ospiti delle partite da oggi in poi (spariscono dopo la data, o se si collegano / si tolgono / si «lasciano ospiti»)
-  allMatches().filter((m) => m.date >= todayStr && !isTraining(m))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
-    .forEach((m) => guestsOf(m).filter((nm) => !(m.guestsOk || []).includes(nm)).forEach((nm) => autos.push({ kind: "auto", guest: true, t: m, nm })));
+  // V49: una sola voce «Da collegare · N» (N = nomi diversi, allievi e ospiti, eventi da 30 giorni fa in poi) al posto di una riga per nome per evento
+  const dl = dlData();
+  const autos = dl.count ? [{ kind: "link", dl }] : [];
   const open = state.todos.filter((t) => isOpen(t) && keep(t));
   const mineT = open.filter((t) => ass(t).includes(me)).map((t) => ({ kind: "todo", t }));
   const restT = open.filter((t) => !ass(t).includes(me)).map((t) => ({ kind: "todo", t }));
@@ -7607,7 +7605,7 @@ function dfData() {
   const list = [...[...mineT, ...restT].sort(byUrg), ...autos]; // V23: prima per urgenza, a parità miei, altri, ordine attuale (sort stabile)
   return {
     list,
-    count: list.filter((r) => r.kind === "auto" || !dfJust.has(r.t.id)).length,
+    count: list.filter((r) => r.kind === "link" || !dfJust.has(r.t.id)).length,
     done: state.todos.filter((t) => t.done && !dfJust.has(t.id) && keep(t)),
     totalOpen: autos.length + state.todos.filter((t) => !t.done).length,
     mineAssigned: state.todos.filter((t) => !t.done && ass(t).includes(me)).length,
@@ -7710,35 +7708,17 @@ function dfStartEdit(li, t, pc = true) {
   if (!pc) setTimeout(() => { if (li.isConnected) li.scrollIntoView({ block: "center", behavior: "smooth" }); }, 120); // V24: la riga sopra la tastiera
 }
 function dfRow(r, pc) {
-  if (r.kind === "auto" && r.guest) { // V40: «Ospite da collegare: Mario Rossi» · Partita sab 12 · 18:00; «Lascia ospite» = resta com'è
-    const row = el("div", "df-row auto guest");
-    const open = el("button", "df-guest-open");
-    open.type = "button";
-    const lead = el("span", "df-lead");
-    lead.append(icon("person_search"));
-    const txt = el("span", "df-text");
-    txt.append(el("span", "df-main", `Ospite da collegare: ${r.nm}`), el("span", "df-sub", `Partita ${guestWhen(r.t).toLowerCase()}`));
-    open.append(lead, txt);
-    open.title = `Collega «${r.nm}» a un giocatore o crealo`;
-    open.addEventListener("click", () => openGuestLink(r.t, r.nm));
-    const keep = el("button", "df-guest-keep", "Lascia ospite");
-    keep.type = "button";
-    keep.title = `Va bene così: «${r.nm}» resta ospite e il promemoria sparisce`;
-    keep.addEventListener("click", () => keepGuest(r.t, r.nm));
-    row.append(open, keep);
-    return row;
-  }
-  if (r.kind === "auto") {
-    const b = el("button", "df-row auto");
+  if (r.kind === "link") { // V49: «Da collegare · 7» con i primi nomi sotto
+    const b = el("button", "df-row auto df-link");
     b.type = "button";
     const lead = el("span", "df-lead");
     lead.append(icon("person_search"));
     const txt = el("span", "df-text");
-    const d = parse(r.t.date);
-    txt.append(el("span", "df-main", `Allievo da collegare: ${r.nm}`), el("span", "df-sub", `Lezione ${relDay(r.t.date)?.toLowerCase() || fmtWeekday.format(d).replace(".", "")} · ${r.t.time}`));
+    const names = [...r.dl.allievi, ...r.dl.ospiti].map((g) => g.name);
+    txt.append(el("span", "df-main", `Da collegare · ${r.dl.count}`), el("span", "df-sub df-names", names.join(", ")));
     b.append(lead, txt, icon("chevron_right"));
-    b.title = `Crea «${r.nm}» come nuovo giocatore e mettilo nella lezione`;
-    b.addEventListener("click", () => newPlayerForLessonName(r.t, r.nm));
+    b.title = "Allievi e ospiti che non sono ancora giocatori: collegali o creali";
+    b.addEventListener("click", () => dlOpen());
     return b;
   }
   const t = r.t;
@@ -7821,17 +7801,20 @@ function dfFill(headBox, listBox, d, pc, sec) {
   headBox.replaceChildren(chevBtn(sec, pc ? "todo-pc" : "todo-m", true, "Apri/chiudi i promemoria"), h, seg);
   const rows = [];
   const LIMIT = 4;
-  const more = !pc && d.list.length > LIMIT;
-  const shown = !more || dfShowAll ? d.list : d.list.slice(0, LIMIT);
+  const linkRow = d.list.find((r) => r.kind === "link"); // V49: «Da collegare» sta sempre in vista, fuori dal limite delle righe
+  const items = d.list.filter((r) => r.kind !== "link");
+  const more = !pc && items.length > LIMIT;
+  const shown = !more || dfShowAll ? items : items.slice(0, LIMIT);
   shown.forEach((r) => rows.push(dfRow(r, pc)));
   if (!d.list.length) rows.push(el("div", "df-empty", state.dfScope === "mine" ? "Niente assegnato a te." : "Niente da fare."));
   if (more && !dfShowAll) {
     const b = el("button", "df-more");
     b.type = "button";
-    b.append(el("span", "", `Vedi tutte (${d.list.length})`), icon("expand_more"));
+    b.append(el("span", "", `Vedi tutte (${items.length})`), icon("expand_more"));
     b.addEventListener("click", () => { dfShowAll = true; renderTodoGroups(); });
     rows.push(b);
   }
+  if (linkRow) rows.push(dfRow(linkRow, pc)); // V49
   if ((pc || dfShowAll) && d.done.length) {
     const sep = el("div", "df-sep");
     const clr = el("button", "df-clear", "Svuota");
@@ -9603,6 +9586,342 @@ function openGuestLink(m, nm) {
 }
 $("guest-dialog").addEventListener("click", (e) => { if (e.target === $("guest-dialog")) $("guest-dialog").close(); });
 
+/* ------------------------------------------------------------------ *
+ *  V49: «Da collegare» — allievi (lezioni) e ospiti (partite) che non sono giocatori, in un unico elenco per nome.
+ *  Finestra: eventi da 30 giorni fa in poi. Collegare/creare vale per tutti gli eventi di quel nome.
+ *  Dati: lezioni ptOk (nomi «non collegare»), notes/playtomic → aliases {ptNorm(nome): pid} e ignored {guestKey: true}.
+ * ------------------------------------------------------------------ */
+const DL_DAYS = 30;
+const dlUi = { skipOpen: false, remember: new Set(), forever: new Set(), search: new Map(), open: new Set(), ask: null, focusKey: null };
+let dlWhere = null;   // "pc" | "m" | null
+let dlSideWas = false; // la colonna era nascosta prima di aprire l'elenco
+const dlDist = (date) => Math.abs(Math.round((parse(date) - parse(todayStr)) / 864e5));
+function dlData() {
+  const from = fmt(addDays(parse(todayStr), -DL_DAYS));
+  const ign = state.pt.ignored || {};
+  const seen = new Set(), games = [];
+  [...state.past, ...allMatches()].forEach((m) => { if (!m || isTraining(m) || m.date < from || seen.has(m.id)) return; seen.add(m.id); games.push(m); });
+  const lessons = allTrainings().filter((t) => t.lesson && t.date >= from);
+  const open = new Map(), skip = new Map();
+  const add = (map, kind, nm, ev) => {
+    const key = guestKey(nm);
+    if (!key) return;
+    const id = `${kind}:${key}`;
+    let g = map.get(id);
+    if (!g) { g = { kind, key, id, name: nm, evs: [], forever: !!ign[key] }; map.set(id, g); }
+    g.evs.push({ ev, nm });
+  };
+  lessons.forEach((t) => lessonUnknown(t).forEach((nm) => add(ign[guestKey(nm)] || (t.ptOk || []).includes(nm) ? skip : open, "lesson", nm, t)));
+  games.forEach((m) => guestsOf(m).forEach((nm) => add(ign[guestKey(nm)] || (m.guestsOk || []).includes(nm) ? skip : open, "guest", nm, m)));
+  const fin = (list) => list.map((g) => {
+    g.evs.sort((a, b) => a.ev.date.localeCompare(b.ev.date) || a.ev.time.localeCompare(b.ev.time));
+    g.dist = Math.min(...g.evs.map((e) => dlDist(e.ev.date)));
+    g.name = g.evs.find((e) => dlDist(e.ev.date) === g.dist).nm;
+    return g;
+  }).sort((a, b) => a.dist - b.dist || a.name.localeCompare(b.name, "it"));
+  const all = [...open.values()];
+  const skipped = fin([...skip.values()]);
+  Object.keys(ign).forEach((k) => { if (ign[k] && !skipped.some((g) => g.key === k)) skipped.push({ kind: "any", key: k, id: `any:${k}`, name: capWords(k), evs: [], forever: true, dist: 9999 }); });
+  const allievi = fin(all.filter((g) => g.kind === "lesson")), ospiti = fin(all.filter((g) => g.kind === "guest"));
+  return { allievi, ospiti, skipped, count: allievi.length + ospiti.length };
+}
+function dlWhen(g) {
+  const n = g.evs.length;
+  const unit = g.kind === "lesson" ? (n === 1 ? "lezione" : "lezioni") : (n === 1 ? "partita" : "partite");
+  const box = el("span", "dl-when");
+  box.append(document.createTextNode(`${n} ${unit}`));
+  if (n > 4) { box.append(document.createTextNode(` · dal ${fmtDayMonth.format(parse(g.evs[0].ev.date))}`)); return box; }
+  g.evs.forEach((e) => {
+    const d = parse(e.ev.date);
+    const past = e.ev.date < todayStr;
+    box.append(document.createTextNode(" · "), el("span", past ? "dl-past" : "", `${fmtWeekday.format(d).replace(".", "")} ${d.getDate()}${past ? " passata" : ""}`));
+  });
+  return box;
+}
+const dlWords = (s) => ptNorm(s).split(" ").filter(Boolean).length;
+const dlPlural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// collega il nome (tutti i suoi eventi) al giocatore pid
+async function dlLink(g0, pid) {
+  const cur = dlData();
+  const g = [...cur.allievi, ...cur.ospiti].find((x) => x.id === g0.id) || g0;
+  for (let i = 0; i < 40 && !state.players.get(pid); i++) await new Promise((r) => setTimeout(r, 50)); // giocatore appena creato: aspetta che arrivi dallo snapshot
+  const b = writeBatch(db), undo = [];
+  let nL = 0, nM = 0, past = 0;
+  const skipped = [];
+  g.evs.forEach(({ ev, nm }) => {
+    const has = ev.players.includes(pid);
+    if (g.kind === "lesson") {
+      b.update(matchRef(ev.id), { ...(has ? {} : { players: arrayUnion(pid) }), ptUnknown: arrayRemove(nm), updatedAt: serverTimestamp() });
+      undo.push({ id: ev.id, nm, added: !has, lesson: true });
+      nL++;
+    } else {
+      if (!has) {
+        const j = checkJoin(pid, { ...ev, guests: guestsOf(ev).filter((x) => x !== nm) }); // il posto dell'ospite si libera: conta come prima
+        if (!j.ok) { skipped.push({ ev, reason: j.reason }); return; }
+      }
+      b.update(matchRef(ev.id), { ...(has ? {} : { players: arrayUnion(pid) }), guests: arrayRemove(nm), guestsOk: arrayRemove(nm), updatedAt: serverTimestamp() });
+      undo.push({ id: ev.id, nm, added: !has, lesson: false });
+      nM++;
+    }
+    if (ev.date < todayStr) past++;
+  });
+  if (!nL && !nM) { toast(`Non posso collegare ${g.name}: ${skipped[0]?.reason || "nessun evento"}`.slice(0, 160), 6000); return false; }
+  // memoria Playtomic: nome con almeno 2 parole = automatico; 1 parola solo con «Ricorda per le prossime lezioni»
+  const aliasKeys = [];
+  if (g.kind === "lesson" && (dlWords(g.name) >= 2 || dlUi.remember.has(g.id))) {
+    [...new Set(g.evs.map((e) => ptNorm(e.nm)))].forEach((k) => { if (k && state.pt.aliases?.[k] !== pid) aliasKeys.push({ k, prev: state.pt.aliases?.[k] || null }); });
+    aliasKeys.forEach(({ k }) => b.update(ptRef, { [`aliases.${k}`]: pid }));
+  }
+  if (!(await run(() => b.commit()))) return false;
+  dlUi.remember.delete(g.id); dlUi.open.delete(g.id); dlUi.search.delete(g.id);
+  dlRefresh(true);
+  const parts = [];
+  if (nL) parts.push(dlPlural(nL, "lezione", "lezioni"));
+  if (nM) parts.push(dlPlural(nM, "partita", "partite"));
+  let msg = `${g.name} collegato a ${parts.join(" e ")}`;
+  if (past) msg += ` (${past} ${past === 1 ? "passata" : "passate"})`;
+  if (skipped.length) msg += ` · ${dlPlural(skipped.length, "partita lasciata", "partite lasciate")} da collegare: ${skipped[0].reason}`;
+  undoToast(msg, async () => {
+    const u = writeBatch(db);
+    undo.forEach((x) => u.update(matchRef(x.id), { ...(x.added ? { players: arrayRemove(pid) } : {}), [x.lesson ? "ptUnknown" : "guests"]: arrayUnion(x.nm) }));
+    aliasKeys.forEach(({ k, prev }) => u.update(ptRef, { [`aliases.${k}`]: prev || deleteField() }));
+    await u.commit();
+  });
+  return true;
+}
+function dlCreate(g) {
+  const w = capWords(g.name.trim().replace(/\s+/g, " ")).split(" ");
+  const prefill = { nome: w[0] || "", cognome: w.slice(1).join(" ") };
+  openPlayerDialog(null, prefill, async (pid) => { await dlLink(g, pid); });
+  const f = $("player-form");
+  (prefill.cognome ? f.elements.sesso : f.elements.cognome).focus();
+}
+// «Non collegare»: il nome esce dall'elenco per tutti i suoi eventi (partite: guestsOk, lezioni: ptOk); con «forever» anche per i prossimi (ignored)
+async function dlIgnore(g, forever) {
+  const b = writeBatch(db);
+  g.evs.forEach(({ ev, nm }) => b.update(matchRef(ev.id), { [g.kind === "lesson" ? "ptOk" : "guestsOk"]: arrayUnion(nm) }));
+  const had = !!state.pt.ignored?.[g.key];
+  if (forever && !had) b.update(ptRef, { [`ignored.${g.key}`]: true });
+  if (!(await run(() => b.commit()))) return;
+  dlUi.ask = null; dlUi.forever.delete(g.id); dlUi.open.delete(g.id);
+  dlRefresh(true);
+  undoToast(`${g.name} non da collegare${forever ? ": non te lo chiedo più" : ""}`, async () => {
+    const u = writeBatch(db);
+    g.evs.forEach(({ ev, nm }) => u.update(matchRef(ev.id), { [g.kind === "lesson" ? "ptOk" : "guestsOk"]: arrayRemove(nm) }));
+    if (forever && !had) u.update(ptRef, { [`ignored.${g.key}`]: deleteField() });
+    await u.commit();
+  });
+}
+async function dlRestore(g) {
+  const b = writeBatch(db);
+  g.evs.forEach(({ ev, nm }) => b.update(matchRef(ev.id), { [ev.kind === "training" ? "ptOk" : "guestsOk"]: arrayRemove(nm) }));
+  if (state.pt.ignored?.[g.key]) b.update(ptRef, { [`ignored.${g.key}`]: deleteField() });
+  if (!(await run(() => b.commit()))) return;
+  toast(`${g.name} è di nuovo in elenco`, 3000);
+}
+function dlPickRow(g, p) {
+  const b = el("button", `dl-pill sex-${p.sesso}`);
+  b.type = "button";
+  b.append(el("span", "dl-pn", fullName(p)), el("span", "chip-level", fmtLevel(p.livello)));
+  b.title = `«${g.name}» è ${fullName(p)}`;
+  b.addEventListener("click", () => { b.disabled = true; dlLink(g, p.id).then((ok) => { if (!ok) b.disabled = false; }); });
+  return b;
+}
+function dlItem(g) {
+  const it = el("div", "dl-item");
+  it.dataset.key = g.id;
+  const top = el("div", "dl-top");
+  top.append(el("div", "dl-name", g.name), dlWhen(g));
+  it.append(top);
+  if (g.kind === "lesson" && dlWords(g.name) < 2) { // nome di una parola: la memoria Playtomic solo se lo chiedi
+    const lb = el("label", "dl-check");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = dlUi.remember.has(g.id);
+    cb.addEventListener("change", () => { cb.checked ? dlUi.remember.add(g.id) : dlUi.remember.delete(g.id); });
+    lb.append(cb, el("span", "", "Ricorda per le prossime lezioni"));
+    it.append(lb);
+  }
+  const sug = ptSuggest(g.name, { players: [] }).slice(0, 3);
+  it.append(el("div", "dl-q", sug.length ? "È uno di questi?" : "Nessun giocatore simile"));
+  const pills = el("div", "dl-pills");
+  sug.forEach((p) => pills.append(dlPickRow(g, p)));
+  const find = el("button", "dl-pill dl-find");
+  find.type = "button";
+  find.setAttribute("aria-expanded", String(dlUi.open.has(g.id)));
+  find.append(icon("search"), el("span", "", "Cerca…"));
+  find.addEventListener("click", () => { dlUi.open.has(g.id) ? dlUi.open.delete(g.id) : (dlUi.open.add(g.id), dlUi.focusKey = g.id); dlRefresh(true); });
+  pills.append(find);
+  it.append(pills);
+  if (dlUi.open.has(g.id)) {
+    const sr = el("label", "dl-search");
+    const inp = el("input");
+    inp.type = "search"; inp.placeholder = "Nome o cognome del giocatore"; inp.autocomplete = "off"; inp.setAttribute("aria-label", `Cerca il giocatore per ${g.name}`);
+    inp.value = dlUi.search.get(g.id) || "";
+    sr.append(icon("search"), inp);
+    const res = el("div", "dl-res");
+    const fill = () => {
+      const q = ptNorm(inp.value);
+      const hits = q.length < 2 ? [] : [...state.players.values()].filter((p) => ptNorm(`${p.nome} ${p.cognome}`).includes(q) || ptNorm(`${p.cognome} ${p.nome}`).includes(q)).sort(byName).slice(0, 5);
+      res.replaceChildren(...hits.map((p) => dlPickRow(g, p)));
+    };
+    inp.addEventListener("input", () => { dlUi.search.set(g.id, inp.value); fill(); });
+    fill();
+    it.append(sr, res);
+  }
+  if (dlUi.ask === g.id) { // mini conferma sulla riga: la scelta «non chiedermelo più» si fa qui
+    const ask = el("div", "dl-ask");
+    const lb = el("label", "dl-check");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = dlUi.forever.has(g.id);
+    cb.addEventListener("change", () => { cb.checked ? dlUi.forever.add(g.id) : dlUi.forever.delete(g.id); });
+    lb.append(cb, el("span", "", "Non chiedermelo più per questo nome"));
+    const row = el("div", "dl-acts");
+    const ok = el("button", "dl-act tonal", "Non collegare");
+    ok.type = "button";
+    ok.addEventListener("click", () => { ok.disabled = true; dlIgnore(g, cb.checked); });
+    const no = el("button", "dl-act text-btn", "Annulla");
+    no.type = "button";
+    no.addEventListener("click", () => { dlUi.ask = null; dlRefresh(true); });
+    row.append(ok, no);
+    ask.append(lb, row);
+    it.append(ask);
+  } else {
+    const acts = el("div", "dl-acts");
+    const mk = el("button", "dl-act tonal");
+    mk.type = "button";
+    mk.append(icon("person_add"), el("span", "", "Crea giocatore"));
+    mk.title = `Crea «${g.name}» come nuovo giocatore e mettilo in tutti i suoi eventi`;
+    mk.addEventListener("click", () => dlCreate(g));
+    const no = el("button", "dl-act text-btn", "Non collegare");
+    no.type = "button";
+    no.title = `«${g.name}» non è un giocatore: toglilo dall'elenco`;
+    no.addEventListener("click", () => { dlUi.ask = g.id; dlRefresh(true); });
+    acts.append(mk, no);
+    it.append(acts);
+  }
+  return it;
+}
+function dlBuild() {
+  const d = dlData();
+  const out = [];
+  if (!d.count) {
+    const e = el("div", "dl-empty");
+    e.append(icon("task_alt"), el("strong", "", "Tutto collegato"), el("span", "", "Nessun allievo o ospite da sistemare."));
+    out.push(e);
+  }
+  [["Allievi", d.allievi, "lezioni"], ["Ospiti", d.ospiti, "partite"]].forEach(([title, list]) => {
+    if (!list.length) return;
+    const sec = el("section", "dl-sec");
+    const h = el("h3", "dl-h", title);
+    h.append(el("span", "muted", ` ${list.length}`));
+    const box = el("div", "dl-list");
+    list.forEach((g) => box.append(dlItem(g)));
+    sec.append(h, box);
+    out.push(sec);
+  });
+  if (d.skipped.length) {
+    const sec = el("section", "dl-sec dl-skip");
+    const hb = el("button", "dl-skip-h");
+    hb.type = "button";
+    hb.setAttribute("aria-expanded", String(dlUi.skipOpen));
+    hb.append(el("span", "", `Non collegati (${d.skipped.length})`), icon(dlUi.skipOpen ? "expand_less" : "expand_more"));
+    hb.addEventListener("click", () => { dlUi.skipOpen = !dlUi.skipOpen; dlRefresh(true); });
+    sec.append(hb);
+    if (dlUi.skipOpen) {
+      const box = el("div", "dl-list");
+      d.skipped.forEach((g) => {
+        const row = el("div", "dl-srow");
+        const tx = el("div", "dl-top");
+        tx.append(el("div", "dl-name", g.name));
+        const sub = el("span", "dl-when");
+        sub.append(document.createTextNode([g.evs.length ? dlWhen(g).textContent : "", g.forever ? "non chiedermelo più" : ""].filter(Boolean).join(" · ") || "nessun evento"));
+        tx.append(sub);
+        const rb = el("button", "dl-act text-btn", "Ripristina");
+        rb.type = "button";
+        rb.setAttribute("aria-label", `Ripristina ${g.name}`);
+        rb.addEventListener("click", () => { rb.disabled = true; dlRestore(g); });
+        row.append(tx, rb);
+        box.append(row);
+      });
+      sec.append(box);
+    }
+    out.push(sec);
+  }
+  return out;
+}
+function dlRefresh(force = false) {
+  const box = dlWhere === "pc" ? $("cl-body") : dlWhere === "m" ? $("dl-body-m") : null;
+  if (!box) return;
+  const ae = document.activeElement;
+  if (!force && box.contains(ae) && ae.matches("input")) return; // si sta scrivendo: non ridisegnare sotto le dita
+  const sc = box.scrollTop;
+  box.replaceChildren(...dlBuild());
+  box.scrollTop = sc;
+  const n = dlData().count;
+  document.querySelectorAll(".dl-head h2 .muted").forEach((x) => { x.textContent = n ? ` ${n}` : ""; });
+  if (dlUi.focusKey) { box.querySelector(`.dl-item[data-key="${dlUi.focusKey}"] input[type=search]`)?.focus(); dlUi.focusKey = null; }
+}
+function dlOpen() {
+  if (dlWhere) return;
+  if (isMobile()) {
+    dlWhere = "m";
+    $("dl-dialog").showModal();
+  } else {
+    if (colEditing) { toast("Chiudi prima la scheda del giocatore"); return; }
+    if (filterSheet.open && filterSheet.classList.contains("incol")) closeFilterSheet();
+    if (csOpen()) csClose({ focus: false });
+    dlSideWas = document.body.classList.contains("side-hidden");
+    if (dlSideWas) setSideHidden(false);
+    dlWhere = "pc";
+    $("side-col").scrollTop = 0;
+    $("col-link").hidden = false;
+    $("side-col").classList.add("m-link");
+    colFlash($("col-link"));
+  }
+  dlRefresh(true);
+  (dlWhere === "pc" ? $("cl-title") : $("dl-title")).focus({ preventScroll: true });
+}
+function dlClose() {
+  if (dlWhere === "m") { dlWhere = null; if ($("dl-dialog").open) $("dl-dialog").close(); }
+  else if (dlWhere === "pc") {
+    dlWhere = null;
+    $("col-link").hidden = true;
+    $("side-col").classList.remove("m-link");
+    if (dlSideWas) setSideHidden(true);
+    colSetMode();
+    $("side-col").scrollTop = colScroll;
+  }
+  dlUi.ask = null;
+}
+$("dl-dialog").addEventListener("close", () => { if (dlWhere === "m") { dlWhere = null; dlUi.ask = null; } });
+$("dl-dialog").addEventListener("click", (e) => { if (e.target === $("dl-dialog")) dlClose(); });
+$("dl-close").addEventListener("click", dlClose);
+$("cl-close").addEventListener("click", dlClose);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || dlWhere !== "pc" || colEditing || colBlocked() || e.defaultPrevented) return;
+  e.preventDefault(); dlClose();
+});
+mobileMQ.addEventListener("change", () => { if (dlWhere) dlClose(); });
+
+// scheda giocatore: «Su Playtomic anche: Giuli ×» (gli abbinamenti salvati, si tolgono con ×)
+function psAliasRender() {
+  const box = $("ps-alias");
+  if (!box) return;
+  const pid = editingPlayerId;
+  const list = pid ? Object.entries(state.pt.aliases || {}).filter(([, v]) => v === pid) : [];
+  box.hidden = !list.length;
+  const wrap = $("ps-alias-list");
+  wrap.replaceChildren(...list.map(([k]) => {
+    const b = el("button", "ps-alias-chip");
+    b.type = "button";
+    b.title = `Togli l'abbinamento: «${capWords(k)}» non sarà più riconosciuto da solo`;
+    b.setAttribute("aria-label", `Togli l'abbinamento ${capWords(k)}`);
+    b.append(el("span", "", capWords(k)), icon("close"));
+    b.addEventListener("click", async () => {
+      if (await run(() => updateDoc(ptRef, { [`aliases.${k}`]: deleteField() }))) undoToast(`«${capWords(k)}» non è più abbinato`, async () => { await updateDoc(ptRef, { [`aliases.${k}`]: pid }); });
+    });
+    return b;
+  }));
+}
+
 // Lezione nella vista del giorno: una riga (orario, allenatore, tipo, allievi).
 // Serve a sapere chi si allena e non va chiamato: niente colori forti, le partite restano in primo piano
 function lessonCard(t) {
@@ -9876,6 +10195,8 @@ function ptTrainees(bk, coach) {
   [...parts, ...extra].forEach((n) => { const k = ptNorm(n); if (k && !seen.has(k)) { seen.add(k); names.push(n); } });
   const ids = [], unknown = [];
   names.forEach((n) => {
+    const al = state.pt.aliases?.[ptNorm(n)]; // V49: abbinamento ricordato («Giuli» = Giulia Brunelli): prima di ogni altra ricerca, se il giocatore c'è ancora
+    if (al && state.players.has(al)) { if (!ids.includes(al)) ids.push(al); return; }
     const r = parseTrainingMessage(n);
     if (r.matched.length === 1 && !r.ambiguous.length && !r.unknown.length) { if (!ids.includes(r.matched[0])) ids.push(r.matched[0]); }
     else unknown.push(n);
