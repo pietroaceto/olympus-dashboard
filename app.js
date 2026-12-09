@@ -8550,6 +8550,8 @@ function openAccountMenu(anchor) {
     { icon: dark ? "light_mode" : "dark_mode", label: dark ? "Tema chiaro" : "Tema scuro", onClick: () => $("theme-btn").click() },
     { icon: "group", label: "Collaboratori", onClick: () => $("collab-btn").click() },
     { icon: "sports_tennis", label: "Allenatori", onClick: () => openPtDialog() },
+    { icon: "upload", label: "Importa giocatori", onClick: () => openImportDialog() }, // V48
+    { icon: "download", label: "Scarica giocatori", onClick: () => downloadPlayers() }, // V48
     { icon: "chat", label: "Come aprire WhatsApp", onClick: () => openWaModeMenu(anchor) },
     { icon: "cleaning_services", label: "Pulizia dati vecchi", onClick: () => $("cleanup").click() },
     { icon: "logout", label: "Esci", onClick: () => signOut(auth) },
@@ -11510,3 +11512,473 @@ document.addEventListener("keydown", (e) => {
 });
 // passando da PC a telefono con l'agenda aperta: si chiude (il telefono ha la sua vista del giorno)
 mobileMQ.addEventListener("change", () => { if (state.focusDay) { state.focusDay = null; if (dayDialog.open) dayDialog.close(); render(); } });
+
+/* ------------------------------------------------------------------ *
+ *  V48: «Importa giocatori» da un foglio di calcolo (e «Scarica giocatori»)
+ *  Passo 1: si incolla il testo (o si sceglie un .csv). Passo 2: anteprima con nuovi / da aggiornare / uguali / errori / da decidere.
+ *  Aggiornare non cancella: le celle vuote non toccano nulla. Il sesso di chi è già in partite non cambia (come nella scheda).
+ * ------------------------------------------------------------------ */
+const IMP_TITLES = ["Nome", "Cognome", "Sesso", "Livello", "Lato", "Telefono", "Soprannome", "Squadra", "Note"];
+const IMP_FIELDS = ["nome", "cognome", "sesso", "livello", "lato", "telefono", "soprannome", "squadra", "note"];
+const IMP_HEAD = {
+  nome: ["nome"], cognome: ["cognome"], full: ["nome e cognome", "nome cognome", "giocatore", "nominativo"],
+  sesso: ["sesso", "m/f", "mf", "genere"], livello: ["livello", "level", "lv", "liv"], lato: ["lato", "posizione", "mano"],
+  telefono: ["telefono", "cellulare", "tel", "cell"], soprannome: ["soprannome", "nickname"], squadra: ["squadra", "squadre"], note: ["note"],
+};
+let impRows = [], impNewSq = new Map(), impFilter = null, impOpenSame = false, impBusy = false;
+
+// separatore: tab (copia da foglio), altrimenti «;» o «,» (CSV)
+function impSep(text) {
+  if (text.includes("\t")) return "\t";
+  const first = text.split(/\r?\n/).find((l) => l.trim()) || "";
+  let sc = 0, cc = 0, q = false;
+  for (const ch of first) { if (ch === '"') q = !q; else if (!q) { if (ch === ";") sc++; else if (ch === ",") cc++; } }
+  return sc > 0 && sc >= cc ? ";" : cc > 0 ? "," : ";";
+}
+// → [{line, cells}] con virgolette CSV (anche su più righe), righe vuote saltate; line = numero di riga del foglio
+function impParse(text, sep) {
+  const rows = [], s = text.replace(/^﻿/, "");
+  let row = [], cell = "", q = false, line = 1, start = 1;
+  const endCell = () => { row.push(cell); cell = ""; };
+  const endRow = () => { endCell(); if (row.some((c) => c.trim())) rows.push({ line: start, cells: row.map((c) => c.trim()) }); row = []; };
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) {
+      if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else { if (ch === "\n") line++; cell += ch; }
+    } else if (ch === '"' && !cell.trim()) q = true;
+    else if (ch === sep) endCell();
+    else if (ch === "\r") { /* niente */ }
+    else if (ch === "\n") { endRow(); line++; start = line; }
+    else cell += ch;
+  }
+  endRow();
+  return rows;
+}
+function impHeaders(cells) {
+  const map = {}, ignored = [];
+  cells.forEach((c, i) => {
+    const n = normText(c);
+    const f = Object.keys(IMP_HEAD).find((k) => IMP_HEAD[k].includes(n));
+    if (f && !(f in map)) map[f] = i; else if (c) ignored.push(c);
+  });
+  return { map, ignored, ok: "nome" in map || "cognome" in map || "full" in map };
+}
+// «ROSSI» / «de luca» → «Rossi» / «De Luca»; se è già misto resta com'è
+function impName(s) {
+  s = String(s || "").replace(/\s+/g, " ").trim();
+  if (!s || !/\p{L}/u.test(s)) return s;
+  return s === s.toLowerCase() || s === s.toUpperCase() ? capWords(s) : s;
+}
+const impNum = (x) => String(x).replace(".", ",");
+const impKey = (n, c) => ptNorm(`${n} ${c}`).split(" ").filter(Boolean).sort().join(" ");
+const impSide = (l, ad) => (l === "D" ? "DX" : l === "S" ? "SX" : l === "X" ? "DX/SX" : "") + (ad && (l === "D" || l === "S") ? " adattabile" : "");
+const IMP_LATO = { D: ["d", "dx", "destra"], S: ["s", "sx", "sinistra"], X: ["x", "entrambi", "entrambe", "indifferente", "dx/sx", "tutti e due"],
+  D2: ["destra adattabile", "dx adattabile", "destra si adatta", "dx si adatta", "d+", "dx+"], S2: ["sinistra adattabile", "sx adattabile", "sinistra si adatta", "sx si adatta", "s+", "sx+"] };
+const impLatoTxt = (l, ad) => (l === "D" ? (ad ? "Destra adattabile" : "Destra") : l === "S" ? (ad ? "Sinistra adattabile" : "Sinistra") : l === "X" ? "Entrambi" : ""); // V48: come nel CSV
+const impSex = (s) => (s === "M" ? "Uomo" : s === "F" ? "Donna" : "");
+
+// una riga del foglio → valori normalizzati; undefined = cella vuota (non tocca nulla)
+function impRow(line, g) {
+  const it = { line, nome: "", cognome: "", sesso: "", livello: undefined, lato: undefined, adatta: undefined, telefono: "", nickname: "", note: "", squads: [], cellErr: [], warns: [], on: true };
+  if (g.full) { const w = impName(g.full).split(" "); it.nome = w[0] || ""; it.cognome = w.slice(1).join(" "); }
+  else { it.nome = impName(g.nome); it.cognome = impName(g.cognome); }
+  const sx = normText(g.sesso);
+  if (sx) {
+    if (["m", "u", "uomo", "maschio", "maschile", "male"].includes(sx)) it.sesso = "M";
+    else if (["f", "d", "donna", "femmina", "femminile", "female"].includes(sx)) it.sesso = "F";
+    else it.cellErr.push(`Sesso «${g.sesso}» non riconosciuto (M o F)`);
+  }
+  const lv = String(g.livello || "").trim();
+  if (lv) {
+    const v = Number(lv.replace(",", "."));
+    if (!isFinite(v)) it.cellErr.push(`Livello «${lv}» non è un numero: livello non importato`);
+    else if (v < 0 || v > 7) it.cellErr.push(`Livello «${lv}» fuori scala (0–7): livello non importato`);
+    else {
+      const r = Math.round(v * 2) / 2;
+      it.livello = r;
+      if (r !== v) it.warns.push(`Livello ${impNum(v)} → ${impNum(r)} (a mezzi punti)`);
+    }
+  }
+  const lt = normText(g.lato).replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
+  if (lt) {
+    const k = Object.keys(IMP_LATO).find((x) => IMP_LATO[x].includes(lt));
+    if (k) { it.lato = k[0]; it.adatta = k.length > 1; } // D / S / X, e «adattabile» con D2 / S2
+    else it.warns.push(`Lato «${g.lato}» non riconosciuto: lato non importato`);
+  }
+  const tel = String(g.telefono || "").trim();
+  if (tel) { if (tel.replace(/\D/g, "").length < 9 || !waNumber(tel)) it.warns.push(`Telefono «${tel}» non valido: non importato`); else it.telefono = tel; it.telRaw = tel; }
+  it.nickname = String(g.soprannome || "").replace(/\s+/g, " ").trim();
+  it.note = String(g.note || "").trim();
+  const seen = new Set();
+  String(g.squadra || "").split(/[,/]/).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean).forEach((n) => { const k = normText(n); if (!seen.has(k)) { seen.add(k); it.squads.push(n); } });
+  return it;
+}
+
+// testo → {rows, ignored, noHeader}; abbina ogni riga a chi c'è già
+function impBuild(text) {
+  const raw = impParse(text, impSep(text));
+  if (!raw.length) return { rows: [], ignored: [], noHeader: false };
+  const h = impHeaders(raw[0].cells);
+  let map = h.map, data = raw.slice(1), noHeader = false, ignored = h.ignored;
+  if (!h.ok) { map = Object.fromEntries(IMP_FIELDS.map((f, i) => [f, i])); data = raw; noHeader = true; ignored = []; }
+  const players = [...state.players.values()];
+  const byKey = new Map(), byTel = new Map();
+  players.forEach((p) => {
+    const k = impKey(p.nome, p.cognome);
+    if (!byKey.has(k)) byKey.set(k, p);
+    const w = waNumber(p.telefono);
+    if (w && !byTel.has(w)) byTel.set(w, p);
+  });
+  const sqByName = new Map(squadList().map((s) => [normText(s.name), s]));
+  impNewSq = new Map();
+  const seenKey = new Map(), seenTarget = new Map();
+  const rows = data.map((r) => {
+    const g = {};
+    Object.entries(map).forEach(([f, i]) => { g[f] = r.cells[i] || ""; });
+    const it = impRow(r.line, g);
+    // abbinamento: nome+cognome (anche scambiati) → telefono → nome simile
+    if (!it.nome || !it.cognome) { it.err = it.nome || it.cognome ? `Manca il ${it.nome ? "cognome" : "nome"}` : "Manca il nome"; }
+    else {
+      const key = impKey(it.nome, it.cognome);
+      it.key = key;
+      if (seenKey.has(key)) it.err = `Ripetuto: già alla riga ${seenKey.get(key)}`; else seenKey.set(key, it.line);
+      let p = byKey.get(key), how = "name";
+      if (!p && it.telefono) { p = byTel.get(waNumber(it.telefono)); how = "phone"; }
+      if (p && !it.err) {
+        if (seenTarget.has(p.id)) it.err = `Stesso giocatore della riga ${seenTarget.get(p.id)}`; else seenTarget.set(p.id, it.line);
+      }
+      if (!p && key.length >= 8) {
+        let best = null, bd = 9;
+        players.forEach((q) => { const d = levenshtein(key, impKey(q.nome, q.cognome)); if (d <= 1 && d < bd) { best = q; bd = d; } });
+        if (best) { p = best; how = "similar"; }
+      }
+      if (p) it.target = { p, how };
+    }
+    // squadre: esistenti o da creare
+    it.sq = it.squads.map((n) => {
+      const k = normText(n), ex = sqByName.get(k);
+      if (ex) return { id: ex.id, name: ex.name };
+      if (!impNewSq.has(k)) impNewSq.set(k, { key: k, name: n, on: true });
+      return { key: k, name: impNewSq.get(k).name };
+    });
+    return it;
+  });
+  return { rows, ignored, noHeader };
+}
+
+// risultato di una riga con le scelte attuali: {kind: new|update|same|error|decide, ...}
+function impEval(it) {
+  if (it.err) return { kind: "error", msg: it.err };
+  const sim = it.target && it.target.how === "similar";
+  if (sim && it.choice === undefined) return { kind: "decide", cand: it.target.p };
+  const p = it.target && (!sim || it.choice === "same") ? it.target.p : null;
+  const sqOk = it.sq.filter((s) => s.id || (impNewSq.get(s.key) || {}).on);
+  const warns = [...it.warns], errs = [...it.cellErr];
+  if (!p) {
+    if (!it.sesso) return { kind: "error", msg: errs.find((e) => e.startsWith("Sesso")) || "Manca il sesso: serve per creare il giocatore" };
+    return { kind: "new", sesso: it.sesso, livello: it.livello ?? null, lato: it.lato || "", adatta: !!it.adatta, telefono: it.telefono, nickname: it.nickname, note: it.note, sq: sqOk, warns, errs };
+  }
+  const patch = {}, prev = {}, ch = [];
+  const set = (f, v, txt) => { patch[f] = v; prev[f] = p[f]; ch.push(txt); };
+  if (typeof it.livello === "number") {
+    const old = p.livello === null || p.livello === undefined || p.livello === "" ? null : Number(p.livello);
+    if (old !== it.livello) set("livello", it.livello, old === null ? `livello ${impNum(it.livello)}` : `livello ${impNum(old)} → ${impNum(it.livello)}`);
+  }
+  if (it.lato !== undefined) { // la cella dice com'è: lato e «si adatta» (solo con DX o SX)
+    const old = p.lato || "", oldAd = !!p.adatta && (old === "D" || old === "S");
+    if (it.lato !== old || it.adatta !== oldAd) {
+      patch.lato = it.lato; prev.lato = p.lato; patch.adatta = it.adatta; prev.adatta = p.adatta;
+      ch.push(`lato ${old ? impSide(old, oldAd) + " → " : ""}${impSide(it.lato, it.adatta)}`);
+    }
+  }
+  if (it.telefono && waNumber(p.telefono) !== waNumber(it.telefono)) set("telefono", it.telefono, p.telefono ? "tel. cambiato" : "tel. aggiunto");
+  if (it.nickname && normText(it.nickname) !== normText(p.nickname)) set("nickname", it.nickname, p.nickname ? "soprannome cambiato" : "soprannome aggiunto");
+  if (it.note) {
+    const old = String(p.note || "").trim();
+    if (!old) set("note", it.note, "nota aggiunta");
+    else if (!normText(old).includes(normText(it.note))) set("note", `${old} · ${it.note}`, "nota aggiunta in coda");
+  }
+  if (it.sesso && it.sesso !== p.sesso) {
+    if (state.matches.some((m) => (m.players || []).includes(p.id))) warns.push("Il sesso non cambia: è già in partite");
+    else set("sesso", it.sesso, "sesso");
+  }
+  const sqAdd = sqOk.filter((s) => !s.id || !(state.squads[s.id].members || []).includes(p.id));
+  sqAdd.forEach((s) => ch.push(`squadra ${s.name}`));
+  return { kind: ch.length ? "update" : "same", p, patch, prev, changes: ch, sq: sqAdd, warns, errs, sesso: "sesso" in patch ? patch.sesso : p.sesso, livello: "livello" in patch ? patch.livello : p.livello, lato: "lato" in patch ? patch.lato : p.lato, adatta: "lato" in patch ? patch.adatta : p.adatta, how: it.target.how };
+}
+
+function impAvatar(nome, cognome, sesso) {
+  const a = el("span", `pr-av imp-av sex-${sesso || "x"}`, ((nome || "").charAt(0) + (cognome || "").charAt(0)).toUpperCase() || "?");
+  a.setAttribute("aria-hidden", "true");
+  return a;
+}
+function impRowEl(it, ev) {
+  const wrap = el("div", `imp-row prow k-${ev.kind}` + (it.on === false && (ev.kind === "new" || ev.kind === "update") ? " off" : ""));
+  const inc = ev.kind === "new" || ev.kind === "update";
+  const sexAv = ev.kind === "new" ? ev.sesso : ev.kind === "update" || ev.kind === "same" ? ev.sesso : it.sesso;
+  const nm = ev.p ? `${ev.p.nome} ${ev.p.cognome}` : `${it.nome} ${it.cognome}`.trim() || "Riga senza nome";
+  let head;
+  if (inc) {
+    head = el("label", "imp-chk");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = it.on !== false;
+    cb.setAttribute("aria-label", `Importa ${nm}`);
+    cb.addEventListener("change", () => { it.on = cb.checked; impRender(); });
+    head.append(cb);
+  } else head = el("span", "imp-chk imp-chk-none");
+  const main = el("div", "pr-main");
+  const top = el("div", "pr-top");
+  top.append(el("span", "pcard-name", nm));
+  const lat = ev.kind === "new" || ev.kind === "update" || ev.kind === "same" ? ev.lato : it.lato;
+  const ad = ev.kind === "new" || ev.kind === "update" || ev.kind === "same" ? ev.adatta : it.adatta;
+  const sb = lat ? sideBadge({ lato: lat, adatta: ad }) : null; // lo stesso badge dell'app (⇄ se si adatta)
+  if (sb) top.append(sb);
+  const lev = ev.kind === "new" ? ev.livello : ev.kind === "update" || ev.kind === "same" ? ev.livello : it.livello;
+  if (ev.kind !== "error" && ev.kind !== "decide") top.append(el("span", "chip-level", fmtLevel(lev)));
+  else if (typeof it.livello === "number") top.append(el("span", "chip-level", fmtLevel(it.livello)));
+  if (ev.kind === "error" || ev.kind === "decide" || ev.warns && ev.warns.length || ev.errs && ev.errs.length) top.append(el("span", "imp-line", `riga ${it.line}`));
+  main.append(top);
+  const meta = [];
+  const sx = ev.kind === "new" ? ev.sesso : ev.p ? ev.p.sesso : it.sesso;
+  if (sx) meta.push(impSex(sx));
+  const sqs = (ev.sq || it.sq || []).map((s) => s.name);
+  if (sqs.length) meta.push(sqs.join(", "));
+  if (meta.length) main.append(el("div", "pr-meta imp-meta", meta.join(" · ")));
+  const note = (txt, cls, ic) => { const n = el("div", `imp-note ${cls}`); n.append(icon(ic), el("span", "", txt)); main.append(n); };
+  if (ev.kind === "update") main.append(el("div", "imp-diff", ev.changes.join(" · ")));
+  if (ev.kind === "new") main.append(el("div", "imp-diff imp-new", "Nuovo giocatore"));
+  if (ev.kind === "same" && it.choice === undefined) main.append(el("div", "imp-diff imp-same", "Già come nel foglio"));
+  if (ev.kind === "error") note(ev.msg, "err", "error");
+  (ev.errs || []).forEach((m) => note(m, "err", "error"));
+  (ev.warns || []).forEach((m) => note(m, "warn", "warning"));
+  if (ev.kind === "update" && ev.how === "phone") note(`Stesso telefono di ${ev.p.nome} ${ev.p.cognome}`, "warn", "call");
+  if (!it.err && it.target && it.target.how === "similar") {
+    const c = it.target.p;
+    const q = el("div", "imp-maybe", "");
+    q.append(icon("help"), el("span", "", `Forse è ${c.nome} ${c.cognome}?`));
+    main.append(q);
+    const seg = el("div", "fd-seg imp-seg", "");
+    seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", `Chi è ${it.nome} ${it.cognome}`);
+    [["same", `È lui`], ["other", "È un altro"]].forEach(([v, lab]) => {
+      const l = el("label", "fd-opt");
+      const r = el("input"); r.type = "radio"; r.name = `imp-c${it.line}`; r.value = v; r.checked = it.choice === v;
+      r.addEventListener("change", () => { it.choice = v; it.on = true; impRender(); });
+      l.append(r, el("span", "", lab));
+      seg.append(l);
+    });
+    main.append(seg);
+    if (it.choice === "same") main.append(el("div", "imp-diff", ev.kind === "same" ? "Nessuna differenza da aggiornare" : `Aggiorna ${c.nome} ${c.cognome}`));
+    else if (it.choice === "other") main.append(el("div", "imp-diff imp-new", ev.kind === "error" ? "Non importabile" : "Crea un nuovo giocatore"));
+  }
+  const av = impAvatar(ev.p ? ev.p.nome : it.nome, ev.p ? ev.p.cognome : it.cognome, sexAv || it.sesso);
+  if (ev.kind === "error") { av.textContent = ""; av.append(icon("error")); av.classList.add("imp-av-err"); }
+  wrap.append(head, av, main);
+  return wrap;
+}
+
+const IMP_GROUPS = [["error", "Errori"], ["decide", "Da decidere"], ["new", "Nuovi"], ["update", "Da aggiornare"], ["same", "Uguali"]];
+function impEvals() { return impRows.map((it) => ({ it, ev: impEval(it) })); }
+function impRender() {
+  const all = impEvals();
+  // le righe da decidere già risolte contano come nuove/da aggiornare nei numeri, ma restano nel loro gruppo
+  const unresolved = all.filter((x) => x.ev.kind === "decide");
+  const kindOf = (x) => (x.it.target && x.it.target.how === "similar" && !x.it.err ? "decide" : x.ev.kind);
+  const cnt = { new: 0, update: 0, same: 0, error: 0, decide: unresolved.length };
+  all.forEach((x) => { if (x.ev.kind in cnt && x.ev.kind !== "decide") cnt[x.ev.kind]++; });
+  const sum = $("imp-sum");
+  const lab = { new: (n) => `${n} nuov${n === 1 ? "o" : "i"}`, update: (n) => `${n} da aggiornare`, same: (n) => `${n} ugual${n === 1 ? "e" : "i"}`, error: (n) => `${n} error${n === 1 ? "e" : "i"}`, decide: (n) => `${n} da decidere` };
+  sum.replaceChildren(...["new", "update", "same", "error", "decide"].filter((k) => cnt[k]).map((k) => {
+    const b = el("button", `pl-pill imp-p-${k}` + (impFilter === k ? " on" : ""), lab[k](cnt[k]));
+    b.type = "button"; b.setAttribute("role", "switch"); b.setAttribute("aria-checked", String(impFilter === k));
+    b.addEventListener("click", () => { impFilter = impFilter === k ? null : k; impRender(); });
+    return b;
+  }));
+  const list = $("imp-list"), parts = [];
+  IMP_GROUPS.forEach(([k, title]) => {
+    if (impFilter && impFilter !== k) return;
+    const xs = all.filter((x) => kindOf(x) === k);
+    if (!xs.length) return;
+    const sec = el("section", `imp-grp g-${k}`);
+    const folded = k === "same" && !impOpenSame && impFilter !== "same" && !xs.some((x) => (x.ev.warns || []).length || (x.ev.errs || []).length); // chiuso, salvo avvisi da leggere
+    const hd = el(k === "same" ? "button" : "h3", "imp-gh");
+    if (k === "same") { hd.type = "button"; hd.setAttribute("aria-expanded", String(!folded)); hd.addEventListener("click", () => { impOpenSame = !impOpenSame; impRender(); }); }
+    hd.append(el("span", "imp-gt", title), el("span", "imp-gn", String(xs.length)));
+    if (k === "same") hd.append(icon(folded ? "expand_more" : "expand_less"));
+    sec.append(hd);
+    if (!folded) { const box = el("div", "pl-group imp-box"); xs.forEach((x) => box.append(impRowEl(x.it, x.ev))); sec.append(box); }
+    parts.push(sec);
+  });
+  list.replaceChildren(...parts);
+  // blocco «Squadre nuove»
+  const nsq = $("imp-newsq"), sqs = [];
+  impNewSq.forEach((s) => {
+    const cnn = impRows.filter((it) => !it.err && it.sq.some((q) => q.key === s.key)).length;
+    const l = el("label", "imp-sqrow");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = s.on;
+    cb.addEventListener("change", () => { s.on = cb.checked; impRender(); });
+    l.append(cb, el("span", "imp-sqtxt", `Crea la squadra «${s.name}» (${cnn} giocator${cnn === 1 ? "e" : "i"})`));
+    sqs.push(l);
+  });
+  nsq.replaceChildren(...(sqs.length ? [Object.assign(el("div", "imp-sqhead"), { textContent: "Squadre nuove" }), el("div", "imp-sqbox")] : []));
+  if (sqs.length) nsq.querySelector(".imp-sqbox").append(...sqs);
+  // pulsante e nota in fondo
+  const n = all.filter((x) => (x.ev.kind === "new" || x.ev.kind === "update") && x.it.on !== false).length;
+  const go = $("imp-go");
+  go.textContent = `Importa ${n} giocator${n === 1 ? "e" : "i"}`;
+  go.disabled = !n || impBusy;
+  const foot = $("imp-foot");
+  foot.hidden = !unresolved.length;
+  foot.textContent = unresolved.length ? `${unresolved.length} da decidere: restano fuori finché non scegli «È lui» o «È un altro».` : "";
+}
+
+function impStep(n) {
+  $("imp-step1").hidden = n !== 1; $("imp-step2").hidden = n !== 2;
+  $("imp-act1").hidden = n !== 1; $("imp-act2").hidden = n !== 2;
+  $("import-dialog").classList.toggle("is-step2", n === 2);
+  $("imp-body").scrollTop = 0;
+}
+function openImportDialog() {
+  $("imp-text").value = ""; $("imp-err").hidden = true; $("imp-read").disabled = true;
+  impRows = []; impNewSq = new Map(); impFilter = null; impOpenSame = false; impBusy = false;
+  impStep(1);
+  $("import-dialog").showModal();
+  $("imp-text").focus();
+}
+$("imp-text").addEventListener("input", () => { $("imp-read").disabled = !$("imp-text").value.trim(); $("imp-err").hidden = true; });
+$("imp-file-btn").addEventListener("click", () => $("imp-file").click());
+$("imp-file").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let txt;
+  try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { txt = new TextDecoder("windows-1252").decode(buf); } // CSV di Excel senza UTF-8
+  $("imp-text").value = txt.replace(/^﻿/, "");
+  $("imp-text").dispatchEvent(new Event("input"));
+});
+$("imp-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if ($("imp-step1").hidden) return;
+  const text = $("imp-text").value;
+  if (!text.trim()) return;
+  const r = impBuild(text);
+  if (!r.rows.length) { const er = $("imp-err"); er.textContent = r.noHeader || r.ignored.length || text.trim() ? "Non ho trovato nessuna riga di giocatori sotto i titoli." : "Non c'è niente da leggere."; er.hidden = false; return; }
+  impRows = r.rows; impFilter = null; impOpenSame = false;
+  const info = [];
+  if (r.noHeader) { const d = el("div", "imp-info warn"); d.append(icon("warning"), el("span", "", "Non ho trovato la riga dei titoli: leggo le colonne nell'ordine del modello (Nome, Cognome, Sesso, Livello, Lato, Telefono, Soprannome, Squadra, Note).")); info.push(d); }
+  if (r.ignored.length) { const d = el("div", "imp-info"); d.append(icon("info"), el("span", "", `Colonne ignorate: ${r.ignored.join(", ")}`)); info.push(d); }
+  $("imp-info").replaceChildren(...info);
+  impStep(2);
+  impRender();
+});
+$("imp-back").addEventListener("click", () => { if (!impBusy) impStep(1); });
+$("import-dialog").addEventListener("cancel", (e) => { if (impBusy) e.preventDefault(); });
+
+// CSV: «;» come separatore, BOM UTF-8 (Excel italiano), a capo \r\n
+const impCell = (v) => { v = String(v ?? ""); return /[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+function impCsv(rows) { return "﻿" + [IMP_TITLES, ...rows].map((r) => r.map(impCell).join(";")).join("\r\n") + "\r\n"; }
+function impSave(name, text) {
+  const u = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = u; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
+$("imp-model").addEventListener("click", () => impSave("giocatori-modello.csv", impCsv([
+  ["Mario", "Rossi", "M", "3,5", "Destra adattabile", "3331234567", "Super Mario", "Flli Palomba", ""],
+  ["Giulia", "Bianchi", "F", "2,5", "Sinistra", "3339876543", "", "", "Gioca solo di sera"],
+  ["Paolo", "Verdi", "M", "4", "Entrambi", "", "", "Over 40", ""],
+  ["Anna", "Neri", "F", "3", "Sinistra adattabile", "", "Annina", "", ""],
+  ["Luca", "Gallo", "M", "2", "Destra", "", "", "", ""],
+])));
+function downloadPlayers() {
+  const list = [...state.players.values()].sort(byName);
+  const sq = squadList();
+  impSave(`giocatori-${todayStr}.csv`, impCsv(list.map((p) => [
+    p.nome, p.cognome, p.sesso, p.livello === null || p.livello === undefined || p.livello === "" ? "" : impNum(p.livello),
+    impLatoTxt(p.lato, p.adatta), p.telefono || "", p.nickname || "",
+    sq.filter((s) => s.members.includes(p.id)).map((s) => s.name).join(" / "), p.note || "",
+  ])));
+  toast(`Scaricati ${list.length} giocatori`, 2500);
+}
+
+// salvataggio a blocchi da 400, poi le squadre in una sola transazione; Annulla rimette tutto com'era
+const impChunks = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
+const impPlayerUsed = (id) => [...state.matches, ...state.upcoming, ...state.past].some((m) => (m.players || []).includes(id)) || allTrainings().some((t) => (t.players || []).includes(id));
+$("imp-go").addEventListener("click", async () => {
+  if (impBusy) return;
+  const todo = impEvals().filter((x) => (x.ev.kind === "new" || x.ev.kind === "update") && x.it.on !== false);
+  if (!todo.length) return;
+  impBusy = true; $("imp-go").disabled = true; $("imp-back").disabled = true;
+  const total = todo.length;
+  const ops = [], created = [], updated = [], sqAdds = new Map(), newSqs = [];
+  const taken = new Set(takenColors().keys());
+  const nextColor = () => { const c = SQUAD_COLORS.find((x) => !taken.has(x)) || SQUAD_COLORS[newSqs.length % SQUAD_COLORS.length]; taken.add(c); return c; };
+  const sqIdFor = new Map();
+  todo.forEach(({ it, ev }) => {
+    let pid;
+    if (ev.kind === "new") {
+      it.ref = it.ref || doc(collection(db, "players")); // la stessa sigla se si riprova dopo un errore
+      pid = it.ref.id;
+      const data = { nome: it.nome, cognome: it.cognome, sesso: ev.sesso, livello: ev.livello, telefono: ev.telefono, nickname: ev.nickname, note: ev.note, lato: ev.lato,
+        adatta: false, giorni: [], orari: {}, pranzo: [] };
+      ops.push((b) => b.set(it.ref, { ...data, createdAt: serverTimestamp() }));
+      created.push(pid);
+    } else {
+      pid = ev.p.id;
+      const ref = doc(db, "players", pid), patch = ev.patch, prev = Object.fromEntries(Object.keys(patch).map((k) => [k, ev.prev[k] === undefined ? deleteField() : ev.prev[k]]));
+      ops.push((b) => b.update(ref, patch));
+      updated.push({ ref, prev });
+    }
+    ev.sq.forEach((s) => {
+      if (s.id) { if (!sqAdds.has(s.id)) sqAdds.set(s.id, []); sqAdds.get(s.id).push(pid); }
+      else {
+        let n = sqIdFor.get(s.key);
+        if (!n) { n = { id: `sq${Date.now().toString(36)}${newSqs.length}`, name: s.name, color: nextColor(), members: [] }; sqIdFor.set(s.key, n); newSqs.push(n); }
+        n.members.push(pid);
+      }
+    });
+  });
+  const okAll = await run(async () => {
+    let done = 0;
+    for (const chunk of impChunks(ops, 400)) {
+      const b = writeBatch(db);
+      chunk.forEach((f) => f(b));
+      await b.commit();
+      done += chunk.length;
+      $("imp-go").textContent = `Importazione… ${done}/${ops.length}`;
+    }
+  });
+  if (!okAll) { impBusy = false; $("imp-back").disabled = false; impRender(); return; }
+  if (newSqs.length || sqAdds.size) {
+    const sqOk = await editSquads((teams) => {
+      const x = { ...teams };
+      newSqs.forEach((s) => { x[s.id] = { name: s.name, color: s.color, members: [...s.members], slots: [] }; });
+      sqAdds.forEach((pids, id) => { if (!x[id]) return; x[id] = { ...x[id], members: [...new Set([...(x[id].members || []), ...pids])] }; });
+      return x;
+    });
+    if (!sqOk) { impBusy = false; $("imp-back").disabled = false; impRender(); return; }
+  }
+  impBusy = false; $("imp-back").disabled = false;
+  $("import-dialog").close();
+  const nN = created.length, nU = updated.length;
+  const txtN = `${nN} nuov${nN === 1 ? "o giocatore" : "i giocatori"}`, txtU = `${nU} aggiornat${nU === 1 ? "o" : "i"}`;
+  const msg = nN && nU ? `Importati ${txtN}, ${txtU}` : nN ? `${nN === 1 ? "Importato" : "Importati"} ${txtN}` : `${nU === 1 ? "Aggiornato 1 giocatore" : `Aggiornati ${nU} giocatori`}`;
+  undoToast(msg + (newSqs.length ? ` · ${newSqs.length} squadr${newSqs.length === 1 ? "a creata" : "e create"}` : ""), async () => {
+    const used = created.filter(impPlayerUsed), gone = created.filter((id) => !used.includes(id));
+    const bo = [];
+    updated.forEach((u) => { bo.push((b) => b.update(u.ref, u.prev)); });
+    gone.forEach((id) => bo.push((b) => b.delete(doc(db, "players", id))));
+    for (const chunk of impChunks(bo, 400)) { const b = writeBatch(db); chunk.forEach((f) => f(b)); await b.commit(); }
+    if (newSqs.length || sqAdds.size) {
+      const goneSet = new Set(gone), drop = new Set(newSqs.map((s) => s.id));
+      await editSquads((teams) => {
+        const x = {};
+        Object.entries(teams).forEach(([id, t]) => {
+          if (drop.has(id)) return;
+          x[id] = sqAdds.has(id) || goneSet.size ? { ...t, members: (t.members || []).filter((m) => !(sqAdds.get(id) || []).includes(m) && !goneSet.has(m)) } : t;
+        });
+        return x;
+      });
+    }
+    return used.length ? `Ripristinato. ${used.length === 1 ? "1 nuovo giocatore non è stato eliminato perché è già in una partita" : `${used.length} nuovi giocatori non sono stati eliminati perché già in partite`}` : null;
+  });
+});

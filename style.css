@@ -4707,3 +4707,69 @@ dialog.form-dialog textarea#nb-text.invalid, dialog.form-dialog textarea#nb-text
 
 /* V46: segno allenatore (fascia e lezioni) nel tema scuro: testo più chiaro per restare ≥ 4.5:1 anche con i colori scuri (petrolio, viola) */
 :root[data-theme="dark"] .trb-co:not(.miss), :root[data-theme="dark"] .tl-coach { color: color-mix(in oklab, var(--co, var(--squad, var(--info))) 38%, #fff); }
+
+/* V48: «Importa giocatori» — incolla (passo 1) e anteprima (passo 2) */
+dialog.import-dialog [hidden] { display: none !important; }
+@media (min-width: 761px) {
+  dialog.form-dialog.import-dialog { width: min(720px, 94vw); }
+  dialog.form-dialog.import-dialog.is-step2 { height: min(88vh, 780px); }
+}
+@media (max-width: 760px) {
+  dialog.form-dialog.import-dialog.is-step2 { height: 92vh; height: 92dvh; }
+}
+.imp-lead { margin: 0 0 12px; font-size: .9375rem; line-height: 1.45; color: var(--on-surface-var); }
+dialog.form-dialog textarea#imp-text { height: 230px; min-height: 230px; white-space: pre; overflow: auto; font-size: .875rem; line-height: 1.5; }
+.imp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
+.imp-tools button { height: 44px; }
+.imp-err { margin: 10px 0 0; font-size: .875rem; color: var(--error); }
+#imp-body:has(#imp-step2:not([hidden])) { padding-top: 0; }
+.imp-sum.pl-pills { position: sticky; top: 0; z-index: 3; margin: 0 -2px 6px; padding: 8px 2px 2px; row-gap: 0; background: var(--surface-2); box-shadow: 0 -8px 0 var(--surface-2); }
+button.pl-pill.imp-p-error:not(.on) { color: var(--error); }
+button.pl-pill.imp-p-decide:not(.on) { color: var(--warn-text); }
+.imp-info { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 8px; font-size: .8125rem; line-height: 1.4; color: var(--on-surface-var); }
+.imp-info.warn { color: var(--warn-text); }
+.imp-info .material-symbols-outlined { flex: none; font-size: 18px; margin: 0; }
+.imp-sqhead, .imp-gh { margin: 14px 4px 6px; font-size: .8125rem; font-weight: 700; color: var(--on-surface-var); }
+.imp-sqbox { border: 1px solid var(--outline-var); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+dialog.form-dialog label.imp-sqrow { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; padding: 6px 14px; font-size: .9375rem; font-weight: 500; color: var(--on-surface); cursor: pointer; }
+.imp-sqrow input { flex: none; width: 22px; height: 22px; margin: 0; }
+.imp-sqtxt { min-width: 0; overflow-wrap: anywhere; }
+.imp-grp { margin: 0 0 6px; }
+h3.imp-gh, button.imp-gh { display: flex; align-items: center; gap: 8px; }
+h3.imp-gh { margin: 14px 4px 6px; }
+button.imp-gh { width: 100%; height: 44px; margin: 8px 0 0; padding: 0 4px; border-radius: var(--r-md); background: transparent; justify-content: flex-start; letter-spacing: 0; font-weight: 700; color: var(--on-surface-var); }
+button.imp-gh .material-symbols-outlined { margin: 0 0 0 auto; font-size: 22px; }
+.imp-gn { font-variant-numeric: tabular-nums; font-weight: 600; }
+.g-error .imp-gt { color: var(--error); }
+.g-decide .imp-gt { color: var(--warn-text); }
+.imp-grp .imp-box.pl-group { margin: 0; }
+.imp-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px 10px 4px; min-height: 60px; }
+.imp-row.prow + .prow::before { left: 62px; }
+dialog.form-dialog label.imp-chk, .imp-chk { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -3px 0 -3px 0; cursor: pointer; position: relative; }
+.imp-chk input { width: 22px; height: 22px; margin: 0; }
+.imp-chk-none { width: 10px; }
+.imp-row .pr-av { width: 36px; height: 36px; margin-top: 2px; font-size: .8125rem; }
+.imp-av.sex-M { background: color-mix(in srgb, var(--male) 18%, var(--surface)); color: color-mix(in srgb, var(--male) 55%, var(--on-surface)); }
+.imp-av.sex-F { background: color-mix(in srgb, var(--female) 18%, var(--surface)); color: color-mix(in srgb, var(--female) 55%, var(--on-surface)); }
+.imp-av.sex-x { background: var(--surface-3); color: var(--on-surface); }
+.imp-av.imp-av-err { background: var(--error-container); color: var(--on-error-container); }
+.imp-av .material-symbols-outlined { margin: 0; font-size: 20px; }
+.imp-row .pr-top { flex-wrap: wrap; row-gap: 2px; }
+.imp-row .pr-top .pcard-name { flex: 1 1 auto; min-width: 0; font-size: 1rem; }
+.imp-row.off .pcard-name { color: var(--on-surface-var); font-weight: 500; }
+.imp-line { margin-left: auto; font-size: .75rem; color: var(--on-surface-var); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.imp-row .imp-meta { white-space: normal; font-size: .8125rem; }
+.imp-diff { margin-top: 1px; font-size: .8125rem; line-height: 1.4; color: var(--on-surface); overflow-wrap: anywhere; }
+.imp-diff.imp-new { color: var(--up); }
+.imp-diff.imp-same { color: var(--on-surface-var); }
+.imp-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 3px; font-size: .8125rem; line-height: 1.35; overflow-wrap: anywhere; }
+.imp-note .material-symbols-outlined { flex: none; margin: 1px 0 0; font-size: 16px; }
+.imp-note.warn { color: var(--warn-text); }
+.imp-note.err { color: var(--error); font-weight: 500; }
+.imp-maybe { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: .875rem; font-weight: 600; color: var(--warn-text); }
+.imp-maybe .material-symbols-outlined { flex: none; margin: 0; font-size: 18px; }
+.imp-seg.fd-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; }
+.imp-foot { flex: 1 0 100%; margin: 0 0 2px; font-size: .8125rem; line-height: 1.4; color: var(--warn-text); }
+#imp-act2 .text-btn .material-symbols-outlined { margin-left: -4px; }
+dialog.import-dialog button.primary:disabled { background: var(--surface-3); color: var(--on-surface-var); box-shadow: none; cursor: not-allowed; }
+dialog.import-dialog button.primary:disabled::after { display: none; }

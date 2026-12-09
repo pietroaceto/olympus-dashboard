@@ -721,6 +721,43 @@
     </form>
   </dialog>
 
+  <!-- V48: importa giocatori da un foglio di calcolo -->
+  <dialog id="import-dialog" class="form-dialog import-dialog" aria-labelledby="imp-title">
+    <form id="imp-form" class="fd-form" novalidate>
+      <header class="fd-head"><h2 id="imp-title">Importa giocatori</h2></header>
+      <div class="fd-body" id="imp-body">
+        <section id="imp-step1">
+          <p class="imp-lead">Copia le righe dal foglio (Excel, Google Fogli, Numbers) con la riga dei titoli e incollale qui.</p>
+          <textarea id="imp-text" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Righe copiate dal foglio"
+            placeholder="Nome&#9;Cognome&#9;Sesso&#9;Livello&#10;Mario&#9;Rossi&#9;M&#9;3,5"></textarea>
+          <div class="imp-tools">
+            <button type="button" class="outlined" id="imp-file-btn"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span>Scegli file .csv</button>
+            <button type="button" class="text-btn" id="imp-model"><span class="material-symbols-outlined" aria-hidden="true">download</span>Scarica il modello</button>
+            <input type="file" id="imp-file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>
+          </div>
+          <p id="imp-err" class="imp-err" role="alert" hidden></p>
+        </section>
+        <section id="imp-step2" hidden>
+          <div class="fd-pills pl-pills imp-sum" id="imp-sum" role="group" aria-label="Riepilogo: tocca per filtrare"></div>
+          <div id="imp-info"></div>
+          <div id="imp-newsq"></div>
+          <div id="imp-list"></div>
+        </section>
+      </div>
+      <div class="actions fd-actions" id="imp-act1">
+        <span class="spacer"></span>
+        <button type="button" class="text-btn" data-close>Annulla</button>
+        <button type="submit" class="primary" id="imp-read" disabled>Leggi</button>
+      </div>
+      <div class="actions fd-actions" id="imp-act2" hidden>
+        <p id="imp-foot" class="imp-foot" hidden></p>
+        <button type="button" class="text-btn" id="imp-back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Indietro</button>
+        <span class="spacer"></span>
+        <button type="button" class="primary" id="imp-go" disabled>Importa</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="note-dialog" class="note-dialog">
     <form id="note-form" novalidate>
       <h2>Nota della partita</h2>
