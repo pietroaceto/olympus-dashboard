@@ -3673,7 +3673,7 @@ function matchesStatus(matches) {
   const { total, todo, gone } = matchCounts(matches);
   if (!total) return null;
   const s = el("span", "match-status-line");
-  s.append(document.createTextNode(`${total} partit${total === 1 ? "a" : "e"} · `));
+  s.append(el("span", "st-n", `${total} partit${total === 1 ? "a" : "e"}`), el("span", "st-sep", " · ")); // V46: due pezzi (nel tabellone, se non ci stanno, vanno su due righe)
   if (todo) s.append(el("span", "st-todo", `${todo} da completare`));
   else if (gone) s.append(el("span", "st-gone", `${gone} incomplet${gone === 1 ? "a" : "e"}`));
   else {
@@ -9280,12 +9280,16 @@ function trainingBand(t, pc = false) {
   const r1 = el("div", "trb-r1");
   const n = el("span", "trb-n" + (inc ? " inc" : "")); // V36b
   if (!t.ghost) {
-    n.append(icon("group"), document.createTextNode(inc ? `${ps.length}/${cap}` : String(ps.length)));
+    n.append(document.createTextNode(inc ? `${ps.length}/${cap}` : String(ps.length)));
+    n.setAttribute("aria-hidden", "true"); // V46: senza icona; il «6 su 8 giocatori» è già nell'aria-label della fascia
     n.title = `${ps.length} giocator${ps.length === 1 ? "e" : "i"}${inc ? " su " + cap : ""}`;
   }
   const sqEl = el("span", "trb-sq", lk.name);
   if (coachSes) sqEl.title = lk.full;
-  r1.append(icon(lk.ic, "trb-ic"), el("span", "trb-time", timeRange(t)), sqEl);
+  // V46: al PC la riga 1 è solo orario + conteggio (mai tagliati); icona e nome squadra scendono nella riga «chi» (r3) sopra la griglia dei cognomi
+  const icEl = icon(lk.ic, "trb-ic");
+  if (pc) r1.append(el("span", "trb-time", timeRange(t)));
+  else r1.append(icEl, el("span", "trb-time", timeRange(t)), sqEl);
   // V42: allenatori di squadra = cerchietti colorati con le iniziali; se ne mancano, un cerchietto tratteggiato «+1» in --warn-text.
   // Telefono: in riga 1 dopo il nome. PC (colonne da ~150px, dove l'orario e il conteggio riempiono già la riga 1): riga 3 propria, sotto l'orario.
   let cg = null;
@@ -9309,11 +9313,12 @@ function trainingBand(t, pc = false) {
     r3 = el("div", "trb-r3");
     const dot = el("span", "trb-co", coachInitials(lk.co.name));
     dot.style.setProperty("--co", lk.co.color);
-    r3.append(dot, el("span", "trb-ct", `${lk.co.name.split(/\s+/).slice(-1)[0]} · ${lk.kind}`)); // cognome prima: se manca posto si taglia il tipo (c'è già l'icona)
+    r3.append(icEl, dot, el("span", "trb-ct", `${lk.co.name.split(/\s+/).slice(-1)[0]} · ${lk.kind}`)); // cognome prima: se manca posto si taglia il tipo (c'è già l'icona)
     r3.title = lk.full;
-  } else if (pc && cg) {
+  } else if (pc) { // V46: icona + nome squadra + pallini allenatori; se non ci stanno insieme, i pallini vanno a capo
     r3 = el("div", "trb-r3");
-    r3.append(cg);
+    r3.append(icEl, sqEl);
+    if (cg) r3.append(cg);
     if (cMiss) r3.append(el("span", "trb-ct miss", `manca ${cMiss} all.`));
   }
   r1.append(n);

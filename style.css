@@ -4471,16 +4471,17 @@ button.pl-pill.tr-coadd { color: var(--primary); }
 
 /* fascia: allenatori di squadra = cerchietti con le iniziali (affiancati); il «+1» tratteggiato = ne manca uno */
 .trb-coaches { flex: none; display: inline-flex; align-items: center; padding-left: 6px; }
-.trb-co { flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 22px; height: 22px; margin-left: 3px; padding: 0 2px;
-  border-radius: 11px; font-size: .75rem; font-weight: 700; letter-spacing: 0; line-height: 1;
-  background: color-mix(in srgb, var(--co) 18%, var(--surface));
-  box-shadow: 0 0 0 1.5px var(--surface), inset 0 0 0 1.5px var(--co);
-  color: color-mix(in oklab, var(--co) 70%, #000); }
+.trb-co { flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 22px; height: 22px; margin-left: 3px; padding: 0 3px;
+  border-radius: 11px; font-size: .75rem; font-weight: 700; letter-spacing: .02em; line-height: 1;
+  /* V46: stessa ricetta del segno allenatore delle lezioni (.tl-coach): fondo tenue, solo anello interno sottile, niente anello esterno; testo a 12px (floor) */
+  background: color-mix(in srgb, var(--co) 16%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--co) 45%, transparent);
+  color: color-mix(in oklab, var(--co) 75%, #000); }
 .trb-co.miss { background: var(--surface); color: var(--warn-text); box-shadow: none; border: 1.5px dashed var(--warn-text); padding: 0 1px; font-variant-numeric: tabular-nums; }
 .trb-coaches > .trb-co:first-child { margin-left: 0; }
 .tr-band.pc .trb-coaches { padding-left: 2px; }
 .tr-band.pc .trb-co { min-width: 20px; height: 20px; border-radius: 10px; }
-:root[data-theme="dark"] .trb-co { background: color-mix(in srgb, var(--co) 26%, var(--surface)); color: color-mix(in oklab, var(--co) 50%, #fff); }
+:root[data-theme="dark"] .trb-co { background: color-mix(in srgb, var(--co) 24%, var(--surface)); color: color-mix(in oklab, var(--co) 55%, #fff); }
 :root[data-theme="dark"] .trb-co.miss { background: var(--surface); color: var(--warn-text); }
 /* sessione con allenatore: il nome (tipo · allenatore) è già nella riga, la fascia non cambia forma */
 .tr-band.coach .trb-sq { color: var(--on-surface); font-weight: 500; }
@@ -4659,3 +4660,50 @@ dialog.form-dialog textarea#nb-text.invalid, dialog.form-dialog textarea#nb-text
 .prow.nc .st-why { color: var(--on-surface-var); }
 .prow.nc .pr-av, .prow.nc .chip-level { opacity: .75; }
 .prow.nc .st-why { font-size: .75rem; }
+
+/* V46: fascia allenamento al PC — riga 1 = orario + conteggio sempre interi; icona + nome squadra + pallini nella riga «chi» sotto (a capo se non ci stanno) */
+@media (min-width: 761px) {
+  .tr-band.pc .trb-r1 { justify-content: space-between; }
+  .tr-band.pc .trb-n { margin-left: auto; }
+  .tr-band.pc .trb-r3 { flex-wrap: wrap; column-gap: 4px; row-gap: 0; padding-left: 0; min-height: 22px; overflow: hidden; }
+  .tr-band.pc .trb-r3 > .trb-ic { margin-right: 1px; }
+  .tr-band.pc .trb-r3 .trb-sq { flex: 0 1 auto; max-width: 100%; }
+  .tr-band.pc .trb-r3 .trb-coaches { padding-left: 2px; }
+  @container (min-width: 340px) { .tr-band.pc .trb-r3 { padding-left: 0; } }
+}
+
+/* V46: testata del giorno al PC — le pastiglie vanno a capo e il riassunto («6 partite» / «4 da completare») va su due righe invece di tagliarsi.
+   Le tre righe della testata (nome, pastiglie, riassunto) stanno su una sotto-griglia condivisa: l'altezza di ogni riga è quella della più alta tra i 6 giorni,
+   quindi se in un giorno le pastiglie o il riassunto vanno a capo, in tutti gli altri le righe restano comunque alla stessa quota. */
+@media (min-width: 761px) {
+  .tl-head .tl-meta { flex-wrap: wrap; row-gap: 4px; }
+  .tl-head .tl-status { white-space: normal; text-overflow: clip; overflow: hidden; }
+  .tl-head .tl-status .match-status-line { display: flex; flex-wrap: wrap; white-space: normal; }
+  .tl-head .tl-status .st-sep { display: none; }
+  .tl-head .tl-status .st-n { flex: none; margin-right: 11px; white-space: nowrap; }
+  /* il separatore «·» sta davanti al secondo pezzo, fuori dal suo riquadro: a capo finisce fuori dal bordo (tagliato), sulla stessa riga cade nello spazio tra i due */
+  .tl-head .tl-status .st-n ~ :not(.st-sep) { position: relative; flex: none; white-space: nowrap; }
+  .tl-head .tl-status .st-n ~ :not(.st-sep)::before { content: "\00b7"; position: absolute; left: -7px; top: 0; color: var(--on-surface-var); font-weight: 400; }
+  .tl-heads:not(.compact) .tl-head { container-type: normal; /* il contenimento disattiva la sotto-griglia; le query «tlh» servono solo alla testata compatta */ display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .tl-heads:not(.compact) .tl-head > .tl-meta, .tl-heads:not(.compact) .tl-head > .tl-status { margin-top: 4px; }
+  .tl-heads:not(.compact) .tl-head > .tl-head-top { align-self: start; }
+}
+
+/* V46: piccolezze — niente più sporgenze di 2–6px dal proprio riquadro, aspetto invariato */
+.tl-ct-list .ct-no.tl-no { margin-left: -6px; padding-left: 0; }                      /* «No: Costa S.»: l'icona resta nello stesso punto, ma dentro la partita */
+.tl-slot .tl-unk { margin-left: 0; margin-right: -3px; }                                /* icona «?» delle lezioni con nome sconosciuto: il nome resta dov'era */
+.nb-fold-head { margin-left: -6px; width: calc(100% + 6px); }                          /* «Archivio»: la freccia (con il suo rientro di -6px) sta dentro il bottone, che si allarga di 6px a sinistra */
+.nb-fold-head .material-symbols-outlined { margin-left: 0; }
+
+/* V46: riga giocatore al PC — la riga dei dettagli (giorni · N partite · stato · nota) va a capo invece di sbordare: lo stato («Di solito non disponibile», il motivo V45)
+   scende sotto i giorni. Il «·» è il segno davanti a ogni pezzo (dopo un separatore) e cade nello spazio tra i pezzi; a capo finisce fuori dal bordo e viene tagliato. */
+@media (min-width: 761px) {
+  .prow .pr-meta { flex-wrap: wrap; row-gap: 0; overflow-x: clip; }
+  .prow .pr-meta > .pr-sep { display: none; }
+  .prow .pr-meta > :not(.pr-sep) { position: relative; margin-right: 10px; max-width: 100%; }
+  .prow .pr-meta > .pr-sep + *::before { content: "\00b7"; position: absolute; left: -8px; top: 0; color: var(--on-surface-var); font-style: normal; font-weight: 400; }
+  .prow .pr-meta > :is(.st-available, .st-unavailable, .st-habit-no, .st-habit-yes, .st-why, .st-contacted) { white-space: normal; }
+}
+
+/* V46: segno allenatore (fascia e lezioni) nel tema scuro: testo più chiaro per restare ≥ 4.5:1 anche con i colori scuri (petrolio, viola) */
+:root[data-theme="dark"] .trb-co:not(.miss), :root[data-theme="dark"] .tl-coach { color: color-mix(in oklab, var(--co, var(--squad, var(--info))) 38%, #fff); }
