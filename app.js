@@ -3,7 +3,7 @@ import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-  getFirestore, collection, doc, addDoc, getDocs, deleteDoc, updateDoc, query, where,
+  getFirestore, collection, doc, addDoc, getDocs, getDoc, deleteDoc, updateDoc, query, where,
   onSnapshot, writeBatch, arrayUnion, arrayRemove, serverTimestamp, setDoc, runTransaction, deleteField,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
@@ -7166,6 +7166,68 @@ $("status-form").addEventListener("submit", async (e) => {
  *  Giocatori e note generali non vengono toccati.
  * ------------------------------------------------------------------ */
 const KEEP_DAYS = 30;
+
+/* ------------------------------------------------------------------ *
+ *  V50: archivio leggero degli allenamenti con allenatore (lezioni, sessioni guidate, squadre con allenatori).
+ *  Prima di cancellarli, la Pulizia li copia in forma compatta in notes/allen-AAAA-MM (uno per mese, nessuna collezione nuova):
+ *  { items: { <id>: { date, time, end?, kind, coachIds, size, players, names?, court?, squadId? } }, parts?, updatedAt }.
+ *  Se un mese supera ARCH_MAX byte, il resto va in notes/allen-AAAA-MM-2, -3… e il documento principale tiene il numero di parti.
+ *  Non vengono mai riletti all'avvio: si leggono solo quando si apre il mese di un allenatore.
+ * ------------------------------------------------------------------ */
+const ARCH_MAX = 700000;
+const archRef = (ym, part = 1) => doc(db, "notes", `allen-${ym}${part > 1 ? "-" + part : ""}`);
+// com'è legato un allenamento a un allenatore: lezione, sessione (guidata/allenamento) o squadra con allenatori salvati; null = nessuno
+function coachRel(t) {
+  if (!t || t.kind !== "training") return null;
+  if (t.lesson) return t.coachId ? { kind: "lezione", coachIds: [t.coachId] } : null;
+  if (t.coachId) return { kind: coachKindOf(t), coachIds: [t.coachId] };
+  const ids = Array.isArray(t.coachIds) ? t.coachIds.filter(Boolean) : [];
+  return ids.length ? { kind: "squadra", coachIds: ids } : null;
+}
+function archItem(t) {
+  const r = coachRel(t);
+  if (!r) return null;
+  const pl = t.players || [];
+  const it = { date: t.date, time: t.time, kind: r.kind, coachIds: r.coachIds, size: t.lesson ? Math.max(t.ptSize || 0, (t.ptNames || []).length, pl.length) : pl.length, players: pl };
+  if (t.end) it.end = t.end;
+  const names = t.lesson ? (t.ptUnknown || []).filter(Boolean) : [];
+  if (names.length) it.names = names;
+  if (t.court) it.court = t.court;
+  if (t.squadId) it.squadId = t.squadId;
+  return it;
+}
+// legge (dentro la transazione, prima di qualsiasi scrittura) i documenti dei mesi toccati e decide in quale parte va ogni voce
+async function archPlan(tx, docs) {
+  const byYm = {};
+  docs.forEach((d) => { const it = archItem(d); if (it) (byYm[it.date.slice(0, 7)] ||= {})[d.id] = it; });
+  const plans = [];
+  for (const [ym, items] of Object.entries(byYm)) {
+    const main = await tx.get(archRef(ym));
+    const np = main.exists() ? Math.max(1, main.data().parts || 1) : 1;
+    const parts = [main];
+    for (let p = 2; p <= np; p++) parts.push(await tx.get(archRef(ym, p)));
+    const cur = parts.map((s) => (s.exists() ? s.data().items || {} : {}));
+    const size = cur.map((o) => JSON.stringify(o).length);
+    const add = cur.map(() => ({}));
+    Object.entries(items).forEach(([id, it]) => {
+      let k = cur.findIndex((o) => id in o); // già archiviata: stessa parte (si sovrascrive con gli stessi dati)
+      if (k < 0) {
+        k = cur.length - 1;
+        if (size[k] > ARCH_MAX) { cur.push({}); size.push(0); add.push({}); k = cur.length - 1; }
+        size[k] += JSON.stringify(it).length + id.length + 6;
+      }
+      add[k][id] = it;
+    });
+    plans.push({ ym, add, np: cur.length });
+  }
+  return plans;
+}
+function archApply(tx, plans) {
+  plans.forEach(({ ym, add, np }) => add.forEach((items, i) => {
+    if (!Object.keys(items).length && !(i === 0 && np > 1)) return;
+    tx.set(archRef(ym, i + 1), { items, ...(i === 0 && np > 1 ? { parts: np } : {}), updatedAt: serverTimestamp() }, { merge: true });
+  }));
+}
 $("cleanup").addEventListener("click", async () => {
   const cutoff = fmt(addDays(new Date(), -KEEP_DAYS)); // si tiene da questa data in poi
   const cutoffTxt = parse(cutoff).toLocaleDateString("it-IT");
@@ -7183,7 +7245,8 @@ $("cleanup").addEventListener("click", async () => {
       title: "Pulizia dei dati vecchi",
       text: `Verranno eliminate ${nGames} partit${nGames === 1 ? "a" : "e"}${nTr ? `, ${nTr} allenament${nTr === 1 ? "o" : "i"}` : ""} e ${a.size} disponibilità precedenti al ${cutoffTxt}.\n\n` +
         "Prima viene scaricato un file di backup. Le statistiche dei giocatori restano: le partite vengono riassunte prima di eliminarle. " +
-        "Giocatori, note e cose da fare non vengono toccati.",
+        "Giocatori, note e cose da fare non vengono toccati.\n\n" +
+        "Le lezioni degli allenatori restano consultabili mese per mese nella scheda dell'allenatore.", // V50
       okLabel: "Scarica backup ed elimina", icon: "cleaning_services", danger: true,
     });
     if (!sure) return;
@@ -7210,6 +7273,7 @@ $("cleanup").addEventListener("click", async () => {
       const chunk = m.docs.slice(i, i + 300);
       await runTransaction(db, async (tx) => {
         const hs = await tx.get(historyRef);
+        const plans = await archPlan(tx, chunk.map((d) => ({ id: d.id, ...d.data() }))); // V50: prima tutte le letture
         const x = hs.exists() ? hs.data() : {};
         const players = x.players || {};
         const training = x.training || {};
@@ -7221,9 +7285,11 @@ $("cleanup").addEventListener("click", async () => {
         Object.entries(add).forEach(([pid, v]) => { players[pid] = mergeHist(players[pid], v); });
         Object.entries(addTr).forEach(([pid, v]) => { training[pid] = mergeTrain(training[pid], v); });
         tx.set(historyRef, { ...x, players, training, updatedAt: serverTimestamp() });
+        archApply(tx, plans); // V50: archivio leggero delle lezioni, nella stessa transazione che cancella
         chunk.forEach((d) => tx.delete(d.ref));
       });
     }
+    moArch.clear(); // V50: l'archivio letto in precedenza non è più completo
     // 3) disponibilità vecchie (limite Firestore: 500 operazioni per batch)
     const refs = a.docs.map((d) => d.ref);
     for (let i = 0; i < refs.length; i += 400) {
@@ -9284,11 +9350,12 @@ function trainingBand(t, pc = false) {
       const co = coachById(id);
       const dot = el("span", "trb-co", coachInitials(co.name));
       dot.style.setProperty("--co", co.color);
+      coachTap(dot, co); // V50
       cg.append(dot);
     });
     if (cMiss) cg.append(el("span", "trb-co miss", `+${cMiss}`));
     cg.title = (cIds.length ? `Allenatori: ${coachNames(cIds).join(", ")}` : "Nessun allenatore") + (cMiss ? ` · manca ${cMiss}` : "");
-    cg.setAttribute("role", "img");
+    cg.setAttribute("role", "group"); // V50: i pallini sono tocchi, non un'immagine
     cg.setAttribute("aria-label", cg.title);
     if (!pc) r1.append(cg);
   }
@@ -9298,6 +9365,7 @@ function trainingBand(t, pc = false) {
     r3 = el("div", "trb-r3");
     const dot = el("span", "trb-co", coachInitials(lk.co.name));
     dot.style.setProperty("--co", lk.co.color);
+    coachTap(dot, lk.co); // V50
     r3.append(icEl, dot, el("span", "trb-ct", `${lk.co.name.split(/\s+/).slice(-1)[0]} · ${lk.kind}`)); // cognome prima: se manca posto si taglia il tipo (c'è già l'icona)
     r3.title = lk.full;
   } else if (pc) { // V46: icona + nome squadra + pallini allenatori; se non ci stanno insieme, i pallini vanno a capo
@@ -9594,6 +9662,7 @@ $("guest-dialog").addEventListener("click", (e) => { if (e.target === $("guest-d
 const DL_DAYS = 30;
 const dlUi = { skipOpen: false, remember: new Set(), forever: new Set(), search: new Map(), open: new Set(), ask: null, focusKey: null };
 let dlWhere = null;   // "pc" | "m" | null
+let dlMode = "link";  // V50: cosa mostra il pannello: "link" (Da collegare) | "month" (il mese di un allenatore)
 let dlSideWas = false; // la colonna era nascosta prima di aprire l'elenco
 const dlDist = (date) => Math.abs(Math.round((parse(date) - parse(todayStr)) / 864e5));
 function dlData() {
@@ -9847,20 +9916,47 @@ function dlBuild() {
   }
   return out;
 }
+// V50: la testata (titolo, etichette del ×) segue il contenuto del pannello
+function dlSetHead() {
+  [$("cl-title"), $("dl-title")].forEach((h) => {
+    if (dlMode === "month") {
+      const co = coachById(mo.coachId);
+      const dot = el("span", "mo-dot");
+      dot.style.setProperty("--squad", co ? co.color : "var(--on-surface-var)");
+      h.replaceChildren(dot, el("span", "mo-name", co ? co.name : "Allenatore"));
+    } else h.replaceChildren(document.createTextNode("Da collegare"), el("span", "muted"));
+  });
+  const lbl = dlMode === "month" ? "Chiudi il mese dell'allenatore" : "Chiudi l'elenco Da collegare";
+  $("cl-close").setAttribute("aria-label", lbl);
+  $("dl-close").setAttribute("aria-label", "Chiudi");
+}
 function dlRefresh(force = false) {
   const box = dlWhere === "pc" ? $("cl-body") : dlWhere === "m" ? $("dl-body-m") : null;
   if (!box) return;
   const ae = document.activeElement;
   if (!force && box.contains(ae) && ae.matches("input")) return; // si sta scrivendo: non ridisegnare sotto le dita
   const sc = box.scrollTop;
+  if (dlMode === "month") { box.replaceChildren(...moBuild()); box.scrollTop = sc; return; } // V50
   box.replaceChildren(...dlBuild());
   box.scrollTop = sc;
   const n = dlData().count;
   document.querySelectorAll(".dl-head h2 .muted").forEach((x) => { x.textContent = n ? ` ${n}` : ""; });
   if (dlUi.focusKey) { box.querySelector(`.dl-item[data-key="${dlUi.focusKey}"] input[type=search]`)?.focus(); dlUi.focusKey = null; }
 }
-function dlOpen() {
-  if (dlWhere) return;
+function dlOpen(mode = "link", coachId = null) {
+  // V50: lo stesso pannello (colonna di destra al PC, foglio al telefono) serve «Da collegare» e il mese dell'allenatore
+  if (mode === "month") {
+    if (!dlWhere || mo.coachId !== coachId) mo.coachId = coachId;
+    if (!dlWhere) mo.ym = todayStr.slice(0, 7);
+  }
+  if (dlWhere) { // già aperto: si cambia solo il contenuto
+    dlMode = mode;
+    dlSetHead();
+    dlRefresh(true);
+    if (mode === "month") moEnsure();
+    (dlWhere === "pc" ? $("cl-title") : $("dl-title")).focus({ preventScroll: true });
+    return;
+  }
   if (isMobile()) {
     dlWhere = "m";
     $("dl-dialog").showModal();
@@ -9871,12 +9967,16 @@ function dlOpen() {
     dlSideWas = document.body.classList.contains("side-hidden");
     if (dlSideWas) setSideHidden(false);
     dlWhere = "pc";
+    colSaveScroll(); // V50: si ricorda dov'era la colonna, per ripristinarla alla chiusura
     $("side-col").scrollTop = 0;
     $("col-link").hidden = false;
     $("side-col").classList.add("m-link");
     colFlash($("col-link"));
   }
+  dlMode = mode;
+  dlSetHead();
   dlRefresh(true);
+  if (mode === "month") moEnsure();
   (dlWhere === "pc" ? $("cl-title") : $("dl-title")).focus({ preventScroll: true });
 }
 function dlClose() {
@@ -9890,8 +9990,9 @@ function dlClose() {
     $("side-col").scrollTop = colScroll;
   }
   dlUi.ask = null;
+  dlMode = "link";
 }
-$("dl-dialog").addEventListener("close", () => { if (dlWhere === "m") { dlWhere = null; dlUi.ask = null; } });
+$("dl-dialog").addEventListener("close", () => { if (dlWhere === "m") { dlWhere = null; dlUi.ask = null; dlMode = "link"; } });
 $("dl-dialog").addEventListener("click", (e) => { if (e.target === $("dl-dialog")) dlClose(); });
 $("dl-close").addEventListener("click", dlClose);
 $("cl-close").addEventListener("click", dlClose);
@@ -9900,6 +10001,211 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault(); dlClose();
 });
 mobileMQ.addEventListener("change", () => { if (dlWhere) dlClose(); });
+
+
+/* ------------------------------------------------------------------ *
+ *  V50: il mese dell'allenatore — lezioni, sessioni e allenamenti di squadra di un mese, con riepilogo, elenco per giorno e CSV.
+ *  Stesso pannello di «Da collegare» (dlOpen("month", coachId)). Fonti: gli allenamenti già caricati (state.past/upcoming)
+ *  e, solo per i mesi con giorni più vecchi di KEEP_DAYS, l'archivio notes/allen-AAAA-MM letto con getDoc a richiesta (una volta per sessione).
+ * ------------------------------------------------------------------ */
+const mo = { coachId: null, ym: "" };
+const moArch = new Map(); // "AAAA-MM" -> { st: "loading"|"ok"|"err", items: {id: item} }
+const fmtMonthYear = new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric" });
+const fmtMonthOnly = new Intl.DateTimeFormat("it-IT", { month: "long" });
+const moYmAdd = (ym, n) => { const [y, m] = ym.split("-").map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+const moMaxYm = () => moYmAdd(todayStr.slice(0, 7), 1);
+const moMinutes = (it) => { if (!it.end) return 60; const [a, b] = [it.time, it.end].map((x) => { const [h, m] = x.split(":").map(Number); return h * 60 + m; }); return Math.max(0, b - a); };
+// pallino/iniziali dell'allenatore toccabile: apre il suo mese senza far scattare la riga/fascia che lo contiene
+function coachTap(node, co) {
+  if (!co) return node;
+  node.classList.add("co-tap");
+  node.setAttribute("role", "button");
+  node.tabIndex = 0;
+  node.setAttribute("aria-label", `Lezioni del mese di ${co.name}`);
+  node.title = `Lezioni del mese di ${co.name}`;
+  const go = (e) => { e.stopPropagation(); e.preventDefault(); dlOpen("month", co.id); };
+  node.addEventListener("click", go);
+  node.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); go(e); } });
+  return node;
+}
+const moNeedsArch = (ym) => `${ym}-01` < fmt(addDays(parse(todayStr), -KEEP_DAYS));
+// i giorni più vecchi di KEEP_DAYS stanno solo nell'archivio: un getDoc per mese (e per le eventuali parti -2, -3…), poi si tiene in memoria
+async function moEnsure() {
+  const ym = mo.ym;
+  if (!moNeedsArch(ym)) return;
+  const c = moArch.get(ym);
+  if (c && (c.st === "ok" || c.st === "loading")) return;
+  const slot = { st: "loading", items: {} };
+  moArch.set(ym, slot);
+  if (dlWhere && dlMode === "month") dlRefresh(true);
+  const ok = await run(async () => {
+    const main = await getDoc(archRef(ym));
+    const items = {};
+    if (main.exists()) {
+      Object.assign(items, main.data().items || {});
+      for (let p = 2; p <= (main.data().parts || 1); p++) { const s = await getDoc(archRef(ym, p)); if (s.exists()) Object.assign(items, s.data().items || {}); }
+    }
+    slot.items = items;
+  });
+  if (moArch.get(ym) !== slot) return; // nel frattempo la Pulizia ha svuotato la memoria
+  slot.st = ok ? "ok" : "err";
+  if (dlWhere && dlMode === "month") dlRefresh(true);
+}
+// voci del mese (di tutti gli allenatori), senza doppioni: quelle vive hanno la priorità sull'archivio
+function moEntries(ym) {
+  const out = [], seen = new Set();
+  allTrainings().forEach((t) => {
+    if (t.date.slice(0, 7) !== ym || t.ghost) return;
+    const it = archItem(t);
+    if (!it) return;
+    seen.add(t.id);
+    out.push({ id: t.id, ...it, t });
+  });
+  Object.entries(moArch.get(ym)?.items || {}).forEach(([id, it]) => { if (!seen.has(id)) out.push({ id, ...it, t: null }); });
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+}
+const moMine = (ym) => moEntries(ym).filter((e) => (e.coachIds || []).includes(mo.coachId));
+function moWho(e) { // cognomi degli allievi e nomi non collegati
+  const ps = (e.players || []).map((id) => state.players.get(id)).filter(Boolean).sort(byName).map((p) => p.cognome);
+  return { ps, un: e.names || [] };
+}
+function moType(e) {
+  if (e.kind === "lezione") return lessonLabel({ ptSize: e.size, players: e.players || [], ptNames: [] }, true);
+  if (e.kind === "guidata" || e.kind === "allenamento") return COACH_KINDS[e.kind].label;
+  const sq = squadById(e.squadId);
+  return sq ? sq.name : "Allenamento di squadra";
+}
+const moTypeLong = (e) => (e.kind === "lezione" ? lessonLabel({ ptSize: e.size, players: e.players || [], ptNames: [] }) : e.kind === "squadra" ? `Allenamento ${squadById(e.squadId)?.name || "di squadra"}`.trim() : COACH_KINDS[e.kind].label);
+const moHours = (min) => { const h = min / 60; return `${Number.isInteger(h) ? h : h.toFixed(1).replace(".", ",")} ${h === 1 ? "ora" : "ore"}`; };
+const moN = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function moNav() {
+  const nav = el("div", "mo-nav");
+  const prev = iconBtn("chevron_left", "Mese prima", () => { mo.ym = moYmAdd(mo.ym, -1); dlRefresh(true); moEnsure(); $("cl-body").scrollTop = 0; $("dl-body-m").scrollTop = 0; });
+  const next = iconBtn("chevron_right", "Mese dopo", () => { mo.ym = moYmAdd(mo.ym, 1); dlRefresh(true); moEnsure(); $("cl-body").scrollTop = 0; $("dl-body-m").scrollTop = 0; });
+  next.disabled = mo.ym >= moMaxYm();
+  const lab = el("div", "mo-month", capFirst(fmtMonthYear.format(parse(`${mo.ym}-01`))));
+  lab.setAttribute("aria-live", "polite");
+  const now = el("button", "mo-now", "Questo mese");
+  now.type = "button";
+  now.hidden = mo.ym === todayStr.slice(0, 7);
+  now.addEventListener("click", () => { mo.ym = todayStr.slice(0, 7); dlRefresh(true); moEnsure(); });
+  nav.append(prev, lab, next, now);
+  return nav;
+}
+function moSummary(list) {
+  const box = el("div", "mo-sum");
+  const les = list.filter((e) => e.kind === "lezione"), ses = list.filter((e) => e.kind === "guidata" || e.kind === "allenamento"), sq = list.filter((e) => e.kind === "squadra");
+  const row = (parts) => { const r = el("p", "mo-line"); parts.forEach((x, i) => { if (i) r.append(el("span", "mo-sep", "·")); r.append(typeof x === "string" ? el("span", "", x) : x); }); return r; };
+  const strong = (t) => el("strong", "", t);
+  if (les.length) {
+    box.append(row([strong(moN(les.length, "lezione", "lezioni")), moHours(les.reduce((a, e) => a + moMinutes(e), 0))]));
+    const by = { 1: 0, 2: 0, 3: 0, x: 0 };
+    les.forEach((e) => { by[e.size >= 1 && e.size <= 3 ? e.size : "x"]++; });
+    const ch = [by[1] && `${by[1]} individual${by[1] === 1 ? "e" : "i"}`, by[2] && `${by[2]} dopp${by[2] === 1 ? "ia" : "ie"}`, by[3] && `${by[3]} tripl${by[3] === 1 ? "a" : "e"}`, by.x && `${by.x} di gruppo`].filter(Boolean);
+    if (ch.length) box.append(row(ch));
+    const done = les.filter((e) => e.date < todayStr).length;
+    if (done && done < les.length) box.append(row([`${done} ${done === 1 ? "fatta" : "fatte"}`, `${les.length - done} in programma`]));
+  }
+  if (ses.length) {
+    const durs = [...new Set(ses.map(moMinutes))];
+    const g = ses.filter((e) => e.kind === "guidata").length, a = ses.length - g;
+    const parts = [g && moN(g, "partita guidata", "partite guidate"), a && moN(a, "allenamento", "allenamenti")].filter(Boolean).join(", ");
+    box.append(row([`${moN(ses.length, "sessione", "sessioni")}${durs.length === 1 ? ` da ${durs[0]}'` : ""} (${parts})`]));
+  }
+  if (sq.length) box.append(row([moN(sq.length, "allenamento di squadra", "allenamenti di squadra")]));
+  return box;
+}
+function moRow(e) {
+  const past = e.date < todayStr;
+  const live = !!e.t;
+  const r = el(live ? "button" : "div", "mo-row" + (past ? " past" : "") + (live ? "" : " arch"));
+  if (live) r.type = "button";
+  const { ps, un } = moWho(e);
+  const body = el("span", "mo-body");
+  const l1 = el("span", "mo-l1");
+  l1.append(el("span", "mo-type", moType(e)));
+  if (e.court) l1.append(el("span", "mo-court", e.court));
+  const l2 = el("span", "mo-l2");
+  const showNames = e.kind === "lezione" || ps.length + un.length <= 4;
+  if (showNames) {
+    ps.forEach((c) => l2.append(el("span", "mo-nm", c)));
+    un.forEach((u) => { const s = el("span", "mo-nm mo-un"); s.title = `«${u}» non è tra i giocatori`; s.append(icon("help"), document.createTextNode(u)); l2.append(s); });
+    if (!l2.children.length) l2.append(el("span", "mo-nm mo-none", "Nessun allievo"));
+  } else l2.append(el("span", "mo-nm", `${ps.length + un.length} giocatori`));
+  body.append(l1, l2);
+  r.append(el("span", "mo-time", e.time), body);
+  const lbl = `${e.time}, ${moTypeLong(e)}${e.court ? ", " + e.court : ""}${showNames ? ": " + [...ps, ...un].join(", ") : ""}`;
+  if (live) { r.setAttribute("aria-label", lbl); r.title = "Apri"; r.addEventListener("click", () => openTrainingDialog(e.t.date, e.t)); }
+  else { r.title = "Dall'archivio: solo lettura"; r.setAttribute("role", "group"); r.setAttribute("aria-label", `${lbl} (archivio, solo lettura)`); }
+  return r;
+}
+function moBuild() {
+  const out = [moNav()];
+  const co = coachById(mo.coachId);
+  const c = moArch.get(mo.ym);
+  const list = moMine(mo.ym);
+  if (c && c.st === "loading") { const l = el("p", "mo-state"); l.setAttribute("role", "status"); l.append(icon("progress_activity", "mo-spin"), document.createTextNode(`Leggo l'archivio di ${fmtMonthOnly.format(parse(`${mo.ym}-01`))}…`)); out.push(l); }
+  if (c && c.st === "err") {
+    const l = el("div", "mo-state err");
+    const b = el("button", "dl-act tonal", "Riprova");
+    b.type = "button";
+    b.addEventListener("click", () => { moArch.delete(mo.ym); moEnsure(); });
+    l.append(el("span", "", "Non riesco a leggere l'archivio di questo mese."), b);
+    out.push(l);
+  }
+  if (list.length) {
+    out.push(moSummary(list));
+    if (list.some((e) => !e.t)) out.push(el("p", "mo-note", `${list.filter((e) => !e.t).length} dall'archivio (solo lettura): più vecchie di ${KEEP_DAYS} giorni.`));
+    const days = el("div", "mo-days");
+    let last = null, grp = null;
+    list.forEach((e) => {
+      if (e.date !== last) {
+        last = e.date;
+        grp = el("section", "mo-day");
+        const d = parse(e.date);
+        const h = el("h3", "mo-dh", `${capFirst(fmtWeekday.format(d).replace(".", ""))} ${d.getDate()}`);
+        if (e.date === todayStr) h.append(el("span", "mo-today", "oggi"));
+        grp.append(h);
+        days.append(grp);
+      }
+      grp.append(moRow(e));
+    });
+    out.push(days);
+  } else if (!c || c.st === "ok") out.push(el("p", "mo-empty", (() => { const mn = fmtMonthOnly.format(parse(`${mo.ym}-01`)); return `Nessuna lezione ${/^[aA]/.test(mn) ? "ad" : "a"} ${mn}.`; })()));
+  const foot = el("div", "mo-foot");
+  const dl = el("button", "dl-act tonal");
+  dl.type = "button";
+  dl.append(icon("download"), el("span", "", "Scarica le lezioni del mese"));
+  dl.disabled = !list.length;
+  dl.addEventListener("click", () => moCsv(false));
+  const all = el("p", "mo-all");
+  const ab = el("button", "mo-link", "Scarica tutte le lezioni del mese");
+  ab.type = "button";
+  ab.addEventListener("click", () => moCsv(true));
+  all.append(document.createTextNode("Per tutti gli allenatori: "), ab);
+  foot.append(dl, all);
+  out.push(foot);
+  return out;
+}
+function moCsv(everyone) {
+  const c = moArch.get(mo.ym);
+  if (c && c.st === "loading") { toast("Aspetta: sto ancora leggendo l'archivio", 3000); return; }
+  const list = everyone ? moEntries(mo.ym) : moMine(mo.ym);
+  if (!list.length) { toast("Nessuna lezione da scaricare in questo mese", 3000); return; }
+  const co = coachById(mo.coachId);
+  const dmy = (d) => d.split("-").reverse().join("/");
+  const head = ["Data", "Ora", "Fine", ...(everyone ? ["Allenatore"] : []), "Tipo", "Allievi", "Campo"];
+  const rows = list.map((e) => {
+    const { ps, un } = moWho(e);
+    const names = e.kind === "lezione" || ps.length + un.length <= 4 ? [...ps, ...un].join(", ") : `${ps.length + un.length} giocatori`;
+    return [dmy(e.date), e.time, e.end || "", ...(everyone ? [(e.coachIds || []).map((id) => coachById(id)?.name || id).join(" + ")] : []), moTypeLong(e), names, e.court || ""];
+  });
+  const text = "﻿" + [head, ...rows].map((r) => r.map(impCell).join(";")).join("\r\n") + "\r\n";
+  const slug = (co ? co.name : "allenatore").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  impSave(everyone ? `lezioni-${mo.ym}.csv` : `lezioni-${slug}-${mo.ym}.csv`, text);
+  toast(everyone ? "File con le lezioni di tutti gli allenatori scaricato" : `File con le lezioni di ${co ? co.name : "allenatore"} scaricato`, 3000);
+}
 
 // scheda giocatore: «Su Playtomic anche: Giuli ×» (gli abbinamenti salvati, si tolgono con ×)
 function psAliasRender() {
@@ -9934,6 +10240,7 @@ function lessonCard(t) {
   c.setAttribute("aria-label", `${timeRange(t)}, ${lessonLabel(t).toLowerCase()}${co ? " con " + co.name : ""}`);
   c.title = `${timeRange(t)} · ${lessonLabel(t)}${co ? " · " + co.name : ""}${t.court ? " · " + t.court : ""}\nTocca per vedere o sistemare chi si allena`;
   const av = el("span", "tl-coach", co ? coachInitials(co.name) : "?");
+  coachTap(av, co); // V50
   const n = lessonSize(t);
   const names = el("span", "les-names");
   ps.forEach((p) => {
@@ -9996,6 +10303,7 @@ function tlLessonCard(t) {
   const head = el("div", "tl-mh");
   const av = el("span", "tl-coach", co ? coachInitials(co.name) : "?");
   av.title = co ? co.name : "Allenatore non indicato";
+  coachTap(av, co); // V50
   // tipo per esteso; solo "Individuale" nelle colonne strette diventa "Indiv." (Doppia e Tripla ci stanno sempre)
   const kindName = capFirst(lessonLabel(t).replace(/^Lezione ?/, "") || "Lezione");
   const kind = el("span", "tl-type tl-les-kind");
@@ -10054,7 +10362,9 @@ function renderPtDialog() {
       });
       if (sure) run(() => updateDoc(ptRef, { [`coaches.${co.id}`]: deleteField() }));
     }, "sm");
-    r.append(sw, n, meta, del);
+    const mb = iconBtn("calendar_month", `Vedi il mese di ${co.name}`, () => { $("pt-dialog").close(); dlOpen("month", co.id); }, "sm"); // V50
+    mb.title = `Lezioni del mese di ${co.name}`;
+    r.append(sw, n, meta, mb, del);
     if (ptPaletteFor !== co.id) return [r];
     const pal = el("div", "pt-palette");
     pal.setAttribute("role", "radiogroup");
