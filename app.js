@@ -243,7 +243,8 @@ const state = {
   filterIdle: "",              // "" | giorni minimi dall'ultima partita (14, 28)
   filterSit: "",               // V39: "" | "ok" (nessuna situazione attiva oggi) | "away" (fuori sede, assenti, infortunati)
   filterLunch: "",             // V37b: "" | "1" = solo chi è libero a pranzo (13–15)
-  sortBy: "",                  // "" nome | lv-desc | lv-asc | games | last-old | last-new
+  sortKey: "name", sortDir: "asc", // V51: criterio (name | level | games | last) e direzione (asc | desc)
+  sortBy: "",                  // V51: derivato da sortKey/sortDir: "" = nome A–Z, altrimenti "<criterio>-<direzione>" (name-desc, level-desc, level-asc, games-desc, games-asc, last-desc, last-asc)
   pairs: {},                   // "idA_idB" -> {n, sum}: voti di equilibrio delle partite giocate insieme
   partners: {},                // "idA_idB" -> {g, rn, rsum, w1}: la coppia ha giocato insieme (w1 = vittorie)
   levels: {},                  // idGiocatore -> {lv, n, w, s, up, skip}: indizi dai risultati per rivedere il livello
@@ -721,7 +722,52 @@ for (let l = 0; l <= 7; l += 0.5) {
 $("filter-day").addEventListener("change", (e) => { state.filterDay = e.target.value; renderPlayers(); });
 $("filter-min").addEventListener("change", (e) => { state.filterMin = e.target.value; renderPlayers(); });
 $("filter-max").addEventListener("change", (e) => { state.filterMax = e.target.value; renderPlayers(); });
-$("filter-sort").addEventListener("change", (e) => { state.sortBy = e.target.value; renderPlayers(); });
+// V51: ordine dell'elenco = criterio + direzione, ricordati in localStorage; il controllo visibile e il foglio filtri scrivono qui
+const SORT_STORE = "padel-sort-players";
+const SORT_KEYS = { // d0 = direzione predefinita del criterio; labels per direzione: [etichetta lunga, breve]
+  name: { label: "Nome", d0: "asc", asc: ["dalla A alla Z", "A–Z"], desc: ["dalla Z alla A", "Z–A"] },
+  level: { label: "Livello", d0: "desc", desc: ["dal più alto", "più alto"], asc: ["dal più basso", "più basso"] },
+  games: { label: "Partite", d0: "desc", desc: ["dalle più", "più"], asc: ["dalle meno", "meno"] },
+  last: { label: "Ultima partita", d0: "desc", desc: ["la più lontana", "più lontana"], asc: ["la più recente", "più recente"] },
+};
+function applySort(key, dir) { // niente rendering: lo stato e basta
+  if (!SORT_KEYS[key]) key = "name";
+  if (dir !== "asc" && dir !== "desc") dir = SORT_KEYS[key].d0;
+  state.sortKey = key; state.sortDir = dir;
+  state.sortBy = key === "name" && dir === "asc" ? "" : `${key}-${dir}`;
+  try { localStorage.setItem(SORT_STORE, JSON.stringify({ k: key, d: dir })); } catch { /* ignora */ }
+}
+function setSort(key, dir) { applySort(key, dir); renderPlayers(); }
+try { const o = JSON.parse(localStorage.getItem(SORT_STORE) || "null"); if (o && SORT_KEYS[o.k]) applySort(o.k, o.d); } catch { /* ignora */ }
+$("filter-sort").addEventListener("change", (e) => { // il valore è "" (nome A–Z) o "<criterio>-<direzione>"
+  const [k, d] = e.target.value ? e.target.value.split("-") : ["name", "asc"];
+  setSort(k, d);
+});
+function sortInactive() { return !!state.selectedMatchId && !isMobile() && !!matchById(state.selectedMatchId); } // con una partita selezionata (PC) vincono i consigliati
+function sortUi() {
+  const k = SORT_KEYS[state.sortKey], dl = k[state.sortDir];
+  const off = sortInactive();
+  const b = $("sort-btn"), d = $("sort-dir");
+  $("sort-lbl").textContent = k.label;
+  $("sort-lbl").title = "";
+  const note = off ? "Con una partita selezionata l'ordine è quello dei consigliati" : "";
+  b.title = note || `Ordina per: ${k.label.toLowerCase()}`;
+  b.setAttribute("aria-label", `Ordina per: ${k.label}${off ? ". " + note : ""}`);
+  d.title = note || `${k.label}, ${dl[0]}. Inverti`;
+  d.setAttribute("aria-label", `Ordine: ${dl[0]}. Inverti`);
+  d.querySelector(".material-symbols-outlined").textContent = state.sortDir === "asc" ? "arrow_upward" : "arrow_downward";
+  b.classList.toggle("dim", off); d.classList.toggle("dim", off);
+  b.classList.toggle("set", !!state.sortBy); d.classList.toggle("set", !!state.sortBy);
+}
+$("sort-btn").addEventListener("click", () => {
+  const items = Object.entries(SORT_KEYS).map(([key, k]) => ({
+    icon: state.sortKey === key ? "check" : "", label: k.label,
+    onClick: () => setSort(key, key === state.sortKey ? state.sortDir : k.d0),
+  }));
+  const i = Object.keys(SORT_KEYS).indexOf(state.sortKey);
+  openMenu($("sort-btn"), items, { align: "left", selected: i });
+});
+$("sort-dir").addEventListener("click", () => setSort(state.sortKey, state.sortDir === "asc" ? "desc" : "asc"));
 // FILTRI v8: foglio dal basso (telefono) o popover accanto al pulsante (PC), stesso contenuto
 const filterSheet = $("filter-sheet");
 function placeFilterPop() {
@@ -825,7 +871,8 @@ filterSheet.querySelectorAll(".fp-seg").forEach((g) => g.addEventListener("click
   renderPlayers();
 }));
 $("filter-reset").addEventListener("click", () => {
-  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.filterLunch = state.filterSit = state.sortBy = state.filterSquad = state.freeDate = "";
+  state.filterDay = state.filterMin = state.filterMax = state.filterSex = state.filterSide = state.filterIdle = state.filterLunch = state.filterSit = state.filterSquad = state.freeDate = "";
+  applySort("name", "asc"); // V51: Azzera riporta a Nome A–Z
   $("filter-day").value = $("filter-min").value = $("filter-max").value = $("filter-sort").value = "";
   renderPlayers();
 });
@@ -851,6 +898,7 @@ function renderFilterState() {
   });
   $("filter-toggle").title = n ? `Filtri e ordine (${n} attiv${n === 1 ? "o" : "i"})` : "Filtri e ordine";
   $("filter-reset").disabled = !n && !state.sortBy && !state.filterSex && !state.freeDate; // PLAYERS v6b
+  sortUi(); // V51
   fsumUpdate(); // V13
 }
 
@@ -4392,12 +4440,11 @@ function sortValue(p) {
   const h = playerHistory(p.id);
   const last = h && h.last ? daysFrom(h.last, todayStr) : null;
   const lv = hasLevel(p) ? Number(p.livello) : null;
-  switch (state.sortBy) {
-    case "lv-desc": return lv === null ? 1e9 : -lv;
-    case "lv-asc": return lv === null ? 1e9 : lv;
-    case "games": return -(h ? h.n : 0);
-    case "last-old": return last === null ? 1e9 : -last;
-    case "last-new": return last === null ? 1e9 : last;
+  const desc = state.sortDir === "desc"; // V51: chi non ha il dato (senza livello, mai giocato) resta in fondo in entrambe le direzioni
+  switch (state.sortKey) {
+    case "level": return lv === null ? 1e9 : desc ? -lv : lv;
+    case "games": { const n = h ? h.n : 0; return !n ? 1e9 : desc ? -n : n; }
+    case "last": return last === null ? 1e9 : desc ? -last : last;
     default: return 0;
   }
 }
@@ -4678,6 +4725,7 @@ function renderPlayers() {
       if (d) return d;
     }
     else if (state.sortBy) {
+      if (state.sortKey === "name") return byName(b, a); // V51: Nome Z–A (la A–Z è «nessun ordine»)
       const d = sortValue(a) - sortValue(b);
       if (d) return d;
     }
@@ -4764,7 +4812,7 @@ function renderPlayers() {
   }
   const top = list.scrollTop;
   // PLAYERS v6: elenco in ordine di nome → gruppi per iniziale del cognome (telefono); altrimenti un solo gruppo
-  const alpha = !sel && !day && !state.freeDate && !state.sortBy && !recs.size && cards.length && ordered.length;
+  const alpha = !sel && !day && !state.freeDate && (!state.sortBy || state.sortBy === "name-desc") && !recs.size && cards.length && ordered.length;
   if (ordered.length && state.freeDate && !sel && !recs.size) { // PLAYERS v7: un solo gruppo con intestazione, ordinato per ora
     const sec = el("section", "pl-sec pl-free-sec");
     const h = el("div", "pl-letter", `Liberi ${freeDateLabel(state.freeDate, true)} · ${ordered.length}`);
@@ -6333,7 +6381,7 @@ function fsumText() {
   const sq = state.filterSquad && squadById(state.filterSquad);
   if (sq) bits.push(sq.name);
   if (state.freeDate) bits.push(`Liberi ${dayLabel(state.freeDate).toLowerCase()}`);
-  const SORTS = { "lv-desc": "livello ↓", "lv-asc": "livello ↑", games: "partite", "last-old": "ultima più lontana", "last-new": "ultima più recente" };
+  const SORTS = { "name-desc": "nome Z–A", "level-desc": "livello ↓", "level-asc": "livello ↑", "games-desc": "partite ↓", "games-asc": "partite ↑", "last-desc": "ultima più lontana", "last-asc": "ultima più recente" }; // V51
   const txt = bits.length ? `Filtri: ${bits.join(" · ")}` : "";
   const sort = SORTS[state.sortBy] ? `Ordina: ${SORTS[state.sortBy]}` : "";
   return { on: !!(bits.length || sort), txt: [txt, sort].filter(Boolean).join(" · ") || "Nessun filtro" };

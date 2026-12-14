@@ -4935,3 +4935,19 @@ button.mo-now { min-height: 36px; margin-top: -6px; }
 @media (min-width: 761px) { button.mo-row { padding: 6px 10px; } }
 button.mo-now { min-height: 44px; margin-top: -8px; }
 @media (min-width: 761px) { button.mo-now { min-height: 32px; margin-top: -4px; } }
+
+/* V51: ordine dell'elenco giocatori, visibile accanto alla ricerca: criterio (menu) + freccia che inverte */
+.sort-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 44px; min-width: 44px; padding: 0 10px 0 8px; border: 0; border-radius: 22px; background: var(--surface-2); color: var(--on-surface); font: inherit; font-size: .875rem; font-weight: 500; position: relative; cursor: pointer; }
+.sort-btn .material-symbols-outlined { font-size: 20px; width: 20px; color: var(--on-surface-var); overflow: hidden; }
+.sort-btn.set { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.sort-btn.set .material-symbols-outlined, .sort-dir.set { color: var(--primary); }
+.sort-btn .sort-lbl { white-space: nowrap; }
+button.sort-dir { width: 44px; height: 44px; flex: none; border-radius: 50%; margin-left: -6px; }
+.sort-btn.dim, .sort-btn.set.dim, .sort-dir.dim, .sort-dir.set.dim { background: transparent; color: color-mix(in srgb, var(--on-surface-var) 82%, var(--surface)); } /* attenuato senza opacità: contrasto ≥ 4.5:1 */
+.sort-btn.dim .material-symbols-outlined, .sort-btn.set.dim .material-symbols-outlined, .sort-dir.dim .material-symbols-outlined { color: inherit; }
+@media (hover: hover) { .sort-btn:hover { background: var(--surface-3); } .sort-btn.set:hover { background: color-mix(in srgb, var(--primary) 20%, transparent); } }
+.sort-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* colonna stretta (PC, finestra 1024): solo l'icona (il criterio è nel title e nell'etichetta; il colore dice se l'ordine non è quello di base) */
+.search-row { container-type: inline-size; }
+@container (max-width: 330px) { .sort-btn { width: 44px; padding: 0; justify-content: center; } .sort-btn .sort-lbl { display: none; } }
+@media (prefers-reduced-motion: no-preference) { .sort-btn { transition: background-color .15s; } }

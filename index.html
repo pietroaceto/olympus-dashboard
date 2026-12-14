@@ -149,6 +149,8 @@
               <span class="material-symbols-outlined">search</span>
               <input id="player-search" type="search" placeholder="Cerca giocatore…">
             </div>
+            <button id="sort-btn" class="sort-btn" type="button" aria-haspopup="menu"><span class="material-symbols-outlined">sort</span><span id="sort-lbl" class="sort-lbl">Nome</span></button><!-- V51 -->
+            <button id="sort-dir" class="icon-btn sort-dir" type="button"><span class="material-symbols-outlined">arrow_downward</span></button>
             <button id="filter-toggle" class="icon-btn filter-toggle" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="filter-sheet" title="Filtri e ordine">
               <span class="material-symbols-outlined">tune</span><span id="filter-count" class="filter-count" hidden></span>
             </button>
@@ -649,12 +651,14 @@
         <select id="filter-min" aria-label="Livello da"><option value="">Tutti</option></select>
         <select id="filter-max" aria-label="Livello a"><option value="">Tutti</option></select>
         <select id="filter-sort" aria-label="Ordina per">
-          <option value="">Nome (A–Z)</option>
-          <option value="lv-desc">Livello, dal più alto</option>
-          <option value="lv-asc">Livello, dal più basso</option>
-          <option value="games">Partite giocate, dalle più</option>
-          <option value="last-old">Ultima partita, la più lontana</option>
-          <option value="last-new">Ultima partita, la più recente</option>
+          <option value="">Nome, dalla A alla Z</option>
+          <option value="name-desc">Nome, dalla Z alla A</option>
+          <option value="level-desc">Livello, dal più alto</option>
+          <option value="level-asc">Livello, dal più basso</option>
+          <option value="games-desc">Partite giocate, dalle più</option>
+          <option value="games-asc">Partite giocate, dalle meno</option>
+          <option value="last-desc">Ultima partita, la più lontana</option>
+          <option value="last-asc">Ultima partita, la più recente</option>
         </select>
       </div>
       <h3 class="fs-sub">Squadre</h3>
