@@ -166,33 +166,74 @@ document.addEventListener("keydown", (e) => {
 /* ------------------------------------------------------------------ *
  *  Menu a comparsa (stile Material): un solo menu aperto alla volta
  * ------------------------------------------------------------------ */
-// opts: {cls: classe in più, align: "right" | "left", selected: indice da mostrare (menu che si scorre)}
+// opts: {cls: classe in più, align: "right" | "left", selected: indice da mostrare (menu che si scorre),
+//        title: titolo (al telefono sempre; al PC solo con titlePc: true)}
+// voci: {icon, label, onClick, danger, sep (riga sopra), checked (spunta alla scelta attiva), sub (riga piccola sotto)}
+//       oppure {header: {name, email, initials, uid}} = testata non cliccabile (V52)
 function openMenu(anchor, items, opts = {}) {
   const menu = $("menu");
-  menu.className = "menu" + (opts.cls ? " " + opts.cls : "");
+  const sheet = isMobile(); // V52: al telefono il menu è un foglio dal basso, al PC resta ancorato al pulsante
+  menu.className = "menu" + (opts.cls ? " " + opts.cls : "") + (sheet ? " sheet" : "");
+  menu.setAttribute("role", "menu");
+  menu.removeAttribute("aria-label");
+  if (opts.title) menu.setAttribute("aria-label", opts.title);
   // con una finestra modale aperta il menu deve stare dentro di lei, altrimenti non è cliccabile
   const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
   if (menu.parentElement !== host) host.append(menu);
-  menu.replaceChildren(...items.map(({ icon: ic, label, onClick, danger, sep }) => {
-    const b = el("button", "menu-item" + (danger ? " danger" : "") + (sep ? " sep-top" : "")); // V25: sep = riga di separazione sopra la voce
+  const kids = [];
+  if (sheet) kids.push(el("span", "menu-grip"));
+  if (opts.title && (sheet || opts.titlePc)) kids.push(el("div", "menu-title", opts.title));
+  // V52: la prima voce «pericolosa» sta in fondo e separata da una riga
+  let seenDanger = false;
+  items.forEach((it, idx) => {
+    if (it.header) {
+      const h = el("div", "menu-head");
+      const av = el("span", "avatar", it.header.initials || "");
+      if (it.header.uid && state.collab[it.header.uid] && Number.isInteger(state.collab[it.header.uid].color)) paint(av, it.header.uid);
+      else { av.style.background = "var(--surface-3)"; av.style.color = "var(--on-surface-var)"; }
+      const tx = el("span", "menu-head-tx");
+      if (it.header.name) tx.append(el("strong", "", it.header.name));
+      if (it.header.email) tx.append(el("span", "", it.header.email));
+      h.append(av, tx);
+      kids.push(h);
+      return;
+    }
+    const { icon: ic, label, onClick, danger, checked, sub } = it;
+    const sep = it.sep || (danger && !seenDanger && idx > 0 && !items[idx - 1].danger);
+    if (danger) seenDanger = true;
+    if (sep && kids.length && !kids[kids.length - 1].classList.contains("menu-head") && !kids[kids.length - 1].classList.contains("menu-title") && !kids[kids.length - 1].classList.contains("menu-grip")) kids.push(el("div", "menu-sep")); // V52: riga di separazione (un elemento a parte: il pulsante ritaglia i suoi pseudo-elementi)
+    const b = el("button", "menu-item" + (danger ? " danger" : "") + (checked ? " checked" : "") + (ic ? "" : " no-ic")); // V25: sep = riga di separazione sopra la voce
     b.type = "button";
-    b.append(icon(ic), el("span", "", label));
+    b.setAttribute("role", checked !== undefined ? "menuitemradio" : "menuitem");
+    if (checked !== undefined) b.setAttribute("aria-checked", String(!!checked));
+    const lab = el("span", "menu-lab", label);
+    if (sub) lab.append(el("small", "", sub));
+    b.append(...(ic ? [icon(ic)] : []), lab);
+    if (checked) b.append(icon("check", "menu-check"));
     b.addEventListener("click", (e) => { e.stopPropagation(); menu.hidePopover(); onClick(); });
-    return b;
-  }));
+    kids.push(b);
+  });
+  menu.replaceChildren(...kids);
+  menu.style.transform = "";
   const r = anchor.getBoundingClientRect();
-  // larghezza esplicita: come il campo per gli elenchi a scelta, altrimenti quanto il contenuto
-  menu.style.width = opts.align === "left" ? `${Math.max(r.width, 120)}px` : "max-content";
-  menu.showPopover();
-  // posizione: sotto il pulsante, senza uscire dallo schermo
-  const w = menu.offsetWidth, h = menu.offsetHeight;
-  const x = opts.align === "left" ? r.left : r.right - w;
-  const left = Math.max(8, Math.min(x, innerWidth - w - 8));
-  const top = r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4;
-  Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
+  if (sheet) {
+    // V52: foglio a tutta larghezza in basso (posizione e misure dal CSS)
+    ["left", "top", "width"].forEach((k) => menu.style.removeProperty(k));
+    menu.showPopover();
+  } else {
+    // larghezza esplicita: come il campo per gli elenchi a scelta, altrimenti quanto il contenuto
+    menu.style.width = opts.align === "left" ? `${Math.max(r.width, 120)}px` : "max-content";
+    menu.showPopover();
+    // posizione: sotto il pulsante, senza uscire dallo schermo
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    const x = opts.align === "left" ? r.left : r.right - w;
+    const left = Math.max(8, Math.min(x, innerWidth - w - 8));
+    const top = r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4;
+    Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
+  }
   if (opts.selected >= 0) {
-    const sel = menu.children[opts.selected];
-    if (sel) { menu.scrollTop = sel.offsetTop - (menu.clientHeight - sel.offsetHeight) / 2; sel.focus(); }
+    const sel = menu.querySelectorAll(".menu-item")[opts.selected];
+    if (sel) { menu.scrollTop = sel.offsetTop - (menu.clientHeight - sel.offsetHeight) / 2; if (!sheet) sel.focus(); }
   }
 }
 // lo scorrimento della pagina chiude il menu (ma non quello dentro il menu stesso)
@@ -761,11 +802,11 @@ function sortUi() {
 }
 $("sort-btn").addEventListener("click", () => {
   const items = Object.entries(SORT_KEYS).map(([key, k]) => ({
-    icon: state.sortKey === key ? "check" : "", label: k.label,
+    checked: state.sortKey === key, label: k.label, // V52: spunta al posto del contorno di focus
     onClick: () => setSort(key, key === state.sortKey ? state.sortDir : k.d0),
   }));
   const i = Object.keys(SORT_KEYS).indexOf(state.sortKey);
-  openMenu($("sort-btn"), items, { align: "left", selected: i });
+  openMenu($("sort-btn"), items, { align: "left", selected: i, title: "Ordina per", titlePc: true });
 });
 $("sort-dir").addEventListener("click", () => setSort(state.sortKey, state.sortDir === "asc" ? "desc" : "asc"));
 // FILTRI v8: foglio dal basso (telefono) o popover accanto al pulsante (PC), stesso contenuto
@@ -1145,13 +1186,13 @@ function nbMenu(n, anchor) {
     { icon: "checklist", label: "Trasforma in promemoria", onClick: () => nbToTodo(n) },
     arch ? { icon: "unarchive", label: "Ripristina", onClick: () => nbRestore(n) } : { icon: "archive", label: "Archivia", onClick: () => nbArchive(n) },
     { icon: "delete", label: "Elimina", danger: true, sep: true, onClick: () => nbDelete(n) },
-  ]);
+  ], { title: "Nota" });
 }
 function nbColorMenu(n, anchor) {
   openMenu(anchor, NB_COLORS.map(([k, label]) => ({
-    icon: nbColorOf(n) === k ? "check_circle" : "circle", label,
+    icon: "circle", checked: nbColorOf(n) === k, label,
     onClick: () => { if (nbColorOf(n) !== k) run(() => nbUpd(n.id, { color: k })); },
-  })), { cls: "nb-colors" });
+  })), { cls: "nb-colors", title: "Colore della nota" });
 }
 async function nbArchive(n) {
   if (await run(() => nbUpd(n.id, { archived: true }))) undoToast("Nota archiviata", async () => { await nbUpd(n.id, { archived: false }); });
@@ -1298,7 +1339,7 @@ function nbDayChip(date, cls = "") {
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     if (list.length === 1) goToBoardNote(first.id);
-    else openMenu(b, list.map((n) => ({ icon: "sticky_note_2", label: n.text.replace(/\s+/g, " ").slice(0, 48), onClick: () => goToBoardNote(n.id) })), { align: "left" });
+    else openMenu(b, list.map((n) => ({ icon: "sticky_note_2", label: n.text.replace(/\s+/g, " ").slice(0, 48), onClick: () => goToBoardNote(n.id) })), { align: "left", title: "Note del giorno" });
   });
   return b;
 }
@@ -2145,9 +2186,9 @@ function openWaModeMenu(anchor) {
     toast(mode === "app" ? "WhatsApp si aprirà nell'app installata" : "WhatsApp si aprirà in WhatsApp Web");
   };
   openMenu(anchor, [
-    { icon: waMode === "app" ? "radio_button_checked" : "radio_button_unchecked", label: "WhatsApp: app installata", onClick: () => set("app") },
-    { icon: waMode === "web" ? "radio_button_checked" : "radio_button_unchecked", label: "WhatsApp: WhatsApp Web", onClick: () => set("web") },
-  ]);
+    { icon: "smartphone", checked: waMode === "app", label: "WhatsApp: app installata", onClick: () => set("app") },
+    { icon: "language", checked: waMode === "web", label: "WhatsApp: WhatsApp Web", onClick: () => set("web") },
+  ], { title: "Come aprire WhatsApp", titlePc: true });
 }
 
 // Messaggio da incollare nei gruppi (*grassetto* e _corsivo_ sono la formattazione di WhatsApp)
@@ -2375,7 +2416,7 @@ function moveOrSwap(anchor, m, pid) {
   const cands = teamIds(m, o).filter((x) => m.type !== "X" || state.players.get(x)?.sesso === me?.sesso);
   openMenu(anchor, cands.map((x) => ({
     icon: "swap_horiz", label: `Scambia con ${fullName(state.players.get(x))}`, onClick: () => swapPlayers(m, pid, x),
-  })));
+  })), { title: "Scambia con", titlePc: true });
 }
 
 /* Rimozioni con "Annulla": si ricorda com'era prima e lo rimette su richiesta */
@@ -3004,7 +3045,7 @@ function dayColumn(date, ex = false) {
       } });
     }
     menuItems.push({ icon: "exercise", label: "Nuovo allenamento", onClick: () => openTrainingDialog(date) });
-    const more = iconBtn("more_vert", "Altre azioni del giorno", () => openMenu(more, menuItems));
+    const more = iconBtn("more_vert", "Altre azioni del giorno", () => openMenu(more, menuItems, { title: "Azioni del giorno" }));
     btns.append(more, iconBtn("exercise", "Nuovo allenamento", () => openTrainingDialog(date), "add-match add-tr"),
       iconBtn("add", "Nuova partita", () => openMatchDialog(date), "add-match"));
   }
@@ -4499,10 +4540,10 @@ function openFreeMenu(anchor) {
   const items = freeDays().map((d) => {
     const dt = parse(d), n = freeDateLabel(d);
     const lab = n === "oggi" || n === "domani" ? `${capFirst(n)} · ${DAY_SHORT[dt.getDay()]} ${dt.getDate()}` : capFirst(freeDateLabel(d, true));
-    return { icon: state.freeDate === d ? "check" : "event", label: lab, onClick: () => { state.freeDate = d; renderPlayers(); } };
+    return { icon: "event", checked: state.freeDate === d, label: lab, onClick: () => { state.freeDate = d; renderPlayers(); } };
   });
   if (state.freeDate) items.push({ icon: "close", label: "Nessun filtro", onClick: () => { state.freeDate = ""; renderPlayers(); } });
-  openMenu(anchor, items, { align: "left" });
+  openMenu(anchor, items, { align: "left", title: "Libero il giorno", titlePc: true });
 }
 // PLAYERS v6: «L M M G V S» con i giorni abituali in evidenza (giorni + orari per giorno)
 const DAY_LET = ["L", "M", "M", "G", "V", "S"];
@@ -4917,7 +4958,7 @@ function injuryRow(p) {
   ok.addEventListener("click", () => injuryHealed(p));
   const still = el("button", "ghost small", "Ancora");
   still.type = "button"; still.title = "È ancora infortunato: te lo richiedo più avanti";
-  still.addEventListener("click", () => openMenu(still, SIT_RECHECK.map((n) => ({ icon: "event_repeat", label: `Ancora ${n} giorni`, onClick: () => injuryStill(p, n) })), { align: "right" }));
+  still.addEventListener("click", () => openMenu(still, SIT_RECHECK.map((n) => ({ icon: "event_repeat", label: `Ancora ${n} giorni`, onClick: () => injuryStill(p, n) })), { align: "right", title: "È ancora infortunato" }));
   acts.append(ok, still);
   row.append(main, acts, why);
   return row;
@@ -6642,8 +6683,8 @@ $("time-btn").addEventListener("click", (e) => {
   let near = 0;
   if (cur) timeSlots.forEach((t, i) => { if (Math.abs(toMin(t) - toMin(cur)) < Math.abs(toMin(timeSlots[near]) - toMin(cur))) near = i; });
   openMenu($("time-field"), timeSlots.map((t) => ({
-    icon: t === cur ? "check" : "", label: t, onClick: () => { setMatchTime(t); timeInput.focus(); },
-  })), { cls: "scroll", align: "left", selected: near });
+    checked: t === cur, label: t, onClick: () => { setMatchTime(t); timeInput.focus(); },
+  })), { cls: "scroll", align: "left", selected: near, title: "Orario" });
 });
 
 // V31: tipo = tre pulsanti (radio con lo stesso nome «type»); sotto, in piccolo, chi serve
@@ -7521,7 +7562,7 @@ function offerNotify(uids, verb) {
     label: "Avvisa su WhatsApp",
     onClick: (btn) => {
       if (ids.length === 1) { notifyCollab(ids[0]); return; }
-      openMenu(btn, ids.map((u) => ({ icon: "chat", label: `Avvisa ${state.collab[u].name}`, onClick: () => notifyCollab(u) })));
+      openMenu(btn, ids.map((u) => ({ icon: "chat", label: `Avvisa ${state.collab[u].name}`, onClick: () => notifyCollab(u) })), { title: "Avvisa su WhatsApp" });
     },
   });
 }
@@ -7671,8 +7712,8 @@ function renderTodos() {
         const has = (t.assignees || []).includes(c.uid);
         return { icon: has ? "person_remove" : "person_add", label: `${has ? "Togli" : "Assegna a"} ${c.name}`, onClick: () => toggleAssignee(t, c.uid) };
       }),
-      { icon: "delete", label: "Elimina", onClick: () => editTodos((xs) => xs.filter((y) => y.id !== t.id)) },
-    ]), "sm");
+      { icon: "delete", label: "Elimina", danger: true, sep: true, onClick: () => editTodos((xs) => xs.filter((y) => y.id !== t.id)) },
+    ], { title: "Promemoria" }), "sm");
     const txt = el("span", "todo-text");
     // chi è assegnato si vede dall'avatar a destra: nel testo il "@Nome" non si ripete
     let shown = t.text;
@@ -7857,11 +7898,11 @@ function dfRow(r, pc) {
       const has = (t.assignees || []).includes(c.uid);
       return { icon: has ? "person_remove" : "person_add", label: `${has ? "Togli" : "Assegna a"} ${c.name}`, onClick: () => toggleAssignee(t, c.uid) };
     }),
-    { icon: "delete", label: "Elimina", onClick: () => editTodos((xs) => xs.filter((y) => y.id !== t.id)) },
+    { icon: "delete", label: "Elimina", danger: true, sep: true, onClick: () => editTodos((xs) => xs.filter((y) => y.id !== t.id)) },
   ];
   li.append(cb, txt, who);
   // REDESIGN v4: «⋯» su ogni riga manuale (PC piccolo, telefono con target 44px); al telefono il tocco sul testo apre lo stesso menu
-  const more = iconBtn(pc ? "more_vert" : "more_horiz", "Altre azioni", () => openMenu(more, menu()), pc ? "sm" : "");
+  const more = iconBtn(pc ? "more_vert" : "more_horiz", "Altre azioni", () => openMenu(more, menu(), { title: "Promemoria" }), pc ? "sm" : "");
   if (!pc) more.classList.add("df-more-btn");
   li.append(more);
   // V23: il tocco/clic sul testo modifica (PC: nella riga; telefono: foglio «Modifica promemoria»); il menu assegna/elimina resta nel «⋯»
@@ -8462,13 +8503,13 @@ function timeField(name, value = "") {
     const cur = normTime(inp.value);
     let near = AVAIL_SLOTS.indexOf("18:00");
     if (cur) AVAIL_SLOTS.forEach((t, i) => { if (Math.abs(toMin(t) - toMin(cur)) < Math.abs(toMin(AVAIL_SLOTS[near]) - toMin(cur))) near = i; });
-    const items = AVAIL_SLOTS.map((t) => ({ icon: t === cur ? "check" : "", label: t, onClick: () => {
+    const items = AVAIL_SLOTS.map((t) => ({ checked: t === cur, label: t, onClick: () => {
       inp.value = t;
       inp.classList.remove("invalid");
       inp.dispatchEvent(new Event("change", { bubbles: true }));
     } }));
     if (cur || inp.value) items.unshift({ icon: "backspace", label: "Nessun orario", onClick: () => { inp.value = ""; inp.classList.remove("invalid"); } });
-    openMenu(wrap, items, { cls: "scroll", align: "left", selected: near + (items.length > AVAIL_SLOTS.length ? 1 : 0) });
+    openMenu(wrap, items, { cls: "scroll", align: "left", selected: near + (items.length > AVAIL_SLOTS.length ? 1 : 0), title: "Orario" });
   }, "sm");
   inp.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); btn.click(); } });
   wrap.append(inp, btn);
@@ -8643,15 +8684,15 @@ window.visualViewport?.addEventListener("resize", () => {
 function openAccountMenu(anchor) {
   const dark = document.documentElement.dataset.theme === "dark";
   openMenu(anchor, [
-    { icon: "account_circle", label: [state.collab[auth.currentUser?.uid]?.name, auth.currentUser?.email].filter(Boolean).join(" · ") || "Account", onClick: () => {} },
+    { header: { name: state.collab[auth.currentUser?.uid]?.name || "", email: auth.currentUser?.email || "", initials: initials(state.collab[auth.currentUser?.uid]?.name || auth.currentUser?.email || "?"), uid: auth.currentUser?.uid } }, // V52: testata non cliccabile
     { icon: dark ? "light_mode" : "dark_mode", label: dark ? "Tema chiaro" : "Tema scuro", onClick: () => $("theme-btn").click() },
-    { icon: "group", label: "Collaboratori", onClick: () => $("collab-btn").click() },
+    { icon: "group", label: "Collaboratori", sep: true, onClick: () => $("collab-btn").click() },
     { icon: "sports_tennis", label: "Allenatori", onClick: () => openPtDialog() },
-    { icon: "upload", label: "Importa giocatori", onClick: () => openImportDialog() }, // V48
+    { icon: "upload", label: "Importa giocatori", sep: true, onClick: () => openImportDialog() }, // V48
     { icon: "download", label: "Scarica giocatori", onClick: () => downloadPlayers() }, // V48
-    { icon: "chat", label: "Come aprire WhatsApp", onClick: () => openWaModeMenu(anchor) },
+    { icon: "chat", label: "Come aprire WhatsApp", sep: true, onClick: () => openWaModeMenu(anchor) },
     { icon: "cleaning_services", label: "Pulizia dati vecchi", onClick: () => $("cleanup").click() },
-    { icon: "logout", label: "Esci", onClick: () => signOut(auth) },
+    { icon: "logout", label: "Esci", sep: true, onClick: () => signOut(auth) },
   ]);
 }
 $("more-btn").addEventListener("click", () => openAccountMenu($("avatar-btn")));
@@ -8768,8 +8809,9 @@ const scrolledAbove = (t, dlg) => {
   for (let n = t; n && n !== dlg.parentNode; n = n.parentElement) if (n.scrollTop > 0) return true;
   return false;
 };
-document.querySelectorAll("dialog:not(.day-dialog)").forEach(swipeToClose);
-function swipeToClose(dlg) {
+document.querySelectorAll("dialog:not(.day-dialog)").forEach((d) => swipeToClose(d));
+swipeToClose($("menu"), () => { try { $("menu").hidePopover(); } catch { /* già chiuso */ } }, true); // V52
+function swipeToClose(dlg, closeFn = () => dlg.close(), keepFocus = false) { // V52: closeFn per il foglio del menu (popover)
   const CLOSE_DIST = 110, CLOSE_SPEED = 0.6; // px, px/ms
   let g = null;
   const reset = () => { dlg.style.transition = ""; dlg.style.transform = ""; };
@@ -8788,7 +8830,7 @@ function swipeToClose(dlg) {
       g.drag = true;
       g.y0 += dy; // parte da qui, senza scatto
       dlg.style.transition = "none";
-      document.activeElement?.blur?.(); // chiude la tastiera se aperta
+      if (!keepFocus) document.activeElement?.blur?.(); // chiude la tastiera se aperta (non per il foglio del menu: il fuoco deve tornare al pulsante)
     }
     e.preventDefault(); // niente rimbalzo della lista mentre si trascina
     g.dy = Math.max(0, e.touches[0].clientY - g.y0);
@@ -8802,7 +8844,7 @@ function swipeToClose(dlg) {
     dlg.style.transition = "transform .2s ease-out";
     if (!close) { dlg.style.transform = ""; setTimeout(reset, 220); return; }
     dlg.style.transform = "translateY(100%)";
-    setTimeout(() => { dlg.close(); reset(); }, 200);
+    setTimeout(() => { closeFn(); reset(); }, 200);
   };
   dlg.addEventListener("touchend", end);
   dlg.addEventListener("touchcancel", end);
@@ -11749,7 +11791,7 @@ function agMatchActs(m) {
   const more = iconBtn("more_vert", "Altre azioni della partita", () => openMenu(more, [
     { icon: "content_copy", label: "Copia il messaggio per WhatsApp", onClick: () => copyMatch(m) },
     { icon: "delete", label: `Elimina la partita delle ${m.time}`, danger: true, sep: true, onClick: () => deleteMatch(m) },
-  ]));
+  ], { title: "Partita" }));
   more.setAttribute("aria-haspopup", "menu");
   acts.append(more);
   return acts;

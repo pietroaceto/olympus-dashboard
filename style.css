@@ -4624,14 +4624,14 @@ dialog.form-dialog label.nb-pinrow { display: flex; margin: 10px 0 0; padding: 0
 
 /* menu Colore: pallino nel colore della nota */
 .menu.nb-colors .menu-item .material-symbols-outlined { font-variation-settings: "FILL" 1; }
-.menu.nb-colors .menu-item:nth-child(1) .material-symbols-outlined { color: #a67c00; }
-.menu.nb-colors .menu-item:nth-child(2) .material-symbols-outlined { color: #2e7d32; }
-.menu.nb-colors .menu-item:nth-child(3) .material-symbols-outlined { color: #1b6fb5; }
-.menu.nb-colors .menu-item:nth-child(4) .material-symbols-outlined { color: #c2378a; }
-:root[data-theme="dark"] .menu.nb-colors .menu-item:nth-child(1) .material-symbols-outlined { color: #e8c547; }
-:root[data-theme="dark"] .menu.nb-colors .menu-item:nth-child(2) .material-symbols-outlined { color: #6fcf7a; }
-:root[data-theme="dark"] .menu.nb-colors .menu-item:nth-child(3) .material-symbols-outlined { color: #6db3f0; }
-:root[data-theme="dark"] .menu.nb-colors .menu-item:nth-child(4) .material-symbols-outlined { color: #f07aa8; }
+.menu.nb-colors .menu-item:nth-of-type(1) .material-symbols-outlined { color: #a67c00; }
+.menu.nb-colors .menu-item:nth-of-type(2) .material-symbols-outlined { color: #2e7d32; }
+.menu.nb-colors .menu-item:nth-of-type(3) .material-symbols-outlined { color: #1b6fb5; }
+.menu.nb-colors .menu-item:nth-of-type(4) .material-symbols-outlined { color: #c2378a; }
+:root[data-theme="dark"] .menu.nb-colors .menu-item:nth-of-type(1) .material-symbols-outlined { color: #e8c547; }
+:root[data-theme="dark"] .menu.nb-colors .menu-item:nth-of-type(2) .material-symbols-outlined { color: #6fcf7a; }
+:root[data-theme="dark"] .menu.nb-colors .menu-item:nth-of-type(3) .material-symbols-outlined { color: #6db3f0; }
+:root[data-theme="dark"] .menu.nb-colors .menu-item:nth-of-type(4) .material-symbols-outlined { color: #f07aa8; }
 
 @media (max-width: 760px) {
   .nb-add { display: none; }
@@ -4951,3 +4951,73 @@ button.sort-dir { width: 44px; height: 44px; flex: none; border-radius: 50%; mar
 .search-row { container-type: inline-size; }
 @container (max-width: 330px) { .sort-btn { width: 44px; padding: 0; justify-content: center; } .sort-btn .sort-lbl { display: none; } }
 @media (prefers-reduced-motion: no-preference) { .sort-btn { transition: background-color .15s; } }
+
+/* ------------------------------------------------------------------
+ *  V52: menu e popup con lo stesso linguaggio dei fogli recenti
+ *  PC = popover ancorato (scheda chiara, bordo sottile, raggio 16); telefono = foglio dal basso
+ * ------------------------------------------------------------------ */
+:root { --e-pop: 0 8px 24px rgba(0, 0, 0, .14), 0 2px 6px rgba(0, 0, 0, .10); } /* V52: ombra morbida dei popover */
+:root[data-theme="dark"] { --e-pop: 0 8px 24px rgba(0, 0, 0, .38), 0 2px 6px rgba(0, 0, 0, .28); }
+.menu { padding: 6px; min-width: 200px; border: 1px solid var(--outline-var); border-radius: var(--r-lg);
+  background: var(--surface); box-shadow: var(--e-pop); }
+.menu .menu-item { height: 40px; border-radius: var(--r-sm); padding: 0 12px; gap: 12px; font-size: .9375rem; text-align: left; }
+.menu .menu-item .menu-lab { flex: 1; min-width: 0; text-align: left; }
+.menu .menu-item .menu-lab small { display: block; font-size: .75rem; color: var(--on-surface-var); line-height: 1.2; }
+.menu .menu-item .menu-check { margin: 0 0 0 auto; font-size: 20px; width: 20px; color: var(--primary); font-variation-settings: "FILL" 0, "wght" 600, "GRAD" 0, "opsz" 20; }
+.menu .menu-item.checked { font-weight: 500; }
+.menu .menu-item:focus { outline: none; }
+.menu .menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; } /* anello solo da tastiera */
+.menu.scroll .menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; background: var(--secondary-container); }
+.menu .menu-sep { height: 1px; margin: 5px 6px; background: var(--outline-var); flex: none; }
+.menu .menu-title { padding: 6px 12px 4px; font-size: .75rem; font-weight: 600; letter-spacing: .02em; color: var(--on-surface-var); }
+.menu .menu-grip { display: none; }
+.menu .menu-head { display: flex; align-items: center; gap: 12px; padding: 8px 12px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--outline-var); cursor: default; }
+.menu .menu-head .avatar { width: 40px; height: 40px; font-size: .875rem; }
+.menu .menu-head-tx { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.menu .menu-head-tx strong { font-size: 1rem; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu .menu-head-tx span { font-size: .8125rem; color: var(--on-surface-var); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu .menu-item.active { background: var(--secondary-container); color: var(--on-secondary-container); }
+.mention-menu { padding: 6px; min-width: 240px; }
+.mention-menu .menu-item { height: 40px; gap: 10px; }
+.mention-menu .menu-item .muted { margin-left: auto; font-size: .75rem; color: var(--on-surface-var); }
+.mention-menu .menu-item.active .muted { color: var(--on-secondary-container); }
+.menu.sheet::backdrop, #menu::backdrop { background: transparent; }
+
+/* telefono: foglio dal basso (come #dl-dialog, #filter-sheet, #match-sheet) */
+@media (max-width: 760px) {
+  #menu.menu.sheet { inset: auto 0 0 0; width: 100%; max-width: 100%; min-width: 0; max-height: 80vh; overflow-y: auto; overscroll-behavior: contain;
+    border: 0; border-radius: 28px 28px 0 0; padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); background: var(--surface-2); box-shadow: var(--e3);
+    animation: sheet-in .22s ease-out; touch-action: pan-y; }
+  #menu.menu.sheet::backdrop { background: rgba(0, 0, 0, .4); }
+  .menu.sheet .menu-grip { display: block; flex: none; width: 32px; height: 4px; border-radius: 2px; background: var(--outline-var); margin: 4px auto 12px; }
+  .menu.sheet .menu-title { padding: 0 16px 8px; font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; color: var(--on-surface); }
+  .menu.sheet .menu-item { height: 52px; padding: 0 16px; gap: 16px; border-radius: var(--r-md); font-size: 1rem; font-weight: 500; letter-spacing: 0; }
+  .menu.sheet .menu-item .material-symbols-outlined { font-size: 24px; width: 24px; }
+  .menu.sheet .menu-item .menu-check { font-size: 24px; width: 24px; }
+  .menu.sheet .menu-item:active { background: color-mix(in srgb, var(--on-surface) 10%, transparent); }
+  .menu.sheet .menu-item.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--on-surface); }
+  .menu.sheet .menu-sep { margin: 6px 16px; }
+  .menu.sheet.scroll { max-height: 80vh; }
+  .menu.sheet.scroll .menu-item { height: 52px; }
+  .menu.sheet .menu-head { padding: 4px 16px 14px; margin: 0 8px 4px; }
+  .menu.sheet .menu-head .avatar { width: 44px; height: 44px; font-size: .9375rem; }
+}
+@media (prefers-reduced-motion: reduce) { #menu.menu.sheet { animation: none; } }
+
+/* V52 (punto 5): gli altri popup allineati al linguaggio comune (scheda chiara, bordo sottile, ombra morbida, titoli 1.375rem/600) */
+.notif-panel { border: 1px solid var(--outline-var); box-shadow: var(--e-pop); }
+.notif-head { padding: 12px 8px 8px 16px; }
+.notif-head strong, .notif-head h2 { font-size: 1rem; font-weight: 600; }
+.notif-list { padding: 6px; }
+.notif-item { border-radius: var(--r-sm); }
+@media (min-width: 761px) {
+  dialog.filter-sheet.pop { border-radius: var(--r-lg); border: 1px solid var(--outline-var); box-shadow: var(--e-pop); }
+  .toast { border-radius: var(--r-md); box-shadow: var(--e-pop); }
+}
+/* titoli: i dialog più vecchi (24px/400) prendono il titolo dei fogli recenti (dl-dialog, filtri, ospite) */
+dialog.training-dialog:not(.form-dialog) h2, dialog.score-dialog h2, dialog.todo-sheet h2, dialog.note-dialog h2,
+dialog.collab-dialog h2, dialog.confirm-dialog h2 { font-size: 1.375rem; font-weight: 600; letter-spacing: -.01em; }
+.sheet-title h2 { font-size: 1.375rem; font-weight: 600; letter-spacing: -.01em; } /* scelta giocatore / partita: titolo come i fogli recenti */
+@media (max-width: 760px) {
+  .menu.sheet.scroll .menu-title { position: sticky; top: 0; z-index: 1; background: var(--surface-2); padding-top: 8px; }
+}
